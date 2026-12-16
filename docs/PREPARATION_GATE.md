@@ -11,7 +11,7 @@ Checkpoint: 2026-12-16. Status: OPEN / architecture preparation. No implementati
 | P03 | UI/UX | Open | Six-stage wizard and every supporting screen; navigation, states, responsive layouts, keyboard/accessibility/RTL; owner approval on UX |
 | P04 | Quality and testing | Open | Per-function acceptance criteria, test IDs and evidence matrix; security and calculation correctness; representative datasets, measurable performance budgets and platform packaging validation |
 | P05 | Engineering governance | Workflow approved; enforcement pending | Final package ownership, naming/analyzer rules, dependency guards, integration policy, review and branch policy, test execution policy and decision log |
-| P06 | Execution plan | Ten-stage allocation drafted; detailed work packages pending | Work breakdown by engine and F-ID, dependency order, contracts, acceptance criteria, deliverables, handoff and integration gates; assignments to ten proposed teams |
+| P06 | Execution plan | Ten-stage allocation and conditional four-manager schedule drafted; detailed work packages pending | Work breakdown by engine and F-ID, dependency order, contracts, acceptance criteria, deliverables, handoff and integration gates; assignments to ten proposed teams |
 
 ## Working rules
 
@@ -41,3 +41,4 @@ Start P01/P02 architecture detailing and feasibility verification. No engineer s
 - [Master architecture](MASTER_ARCHITECTURE.md): proposed technical architecture; not final.
 - [Engineering governance](ENGINEERING_GOVERNANCE.md): approved execution rules.
 - [Development plan D01–D10](DEVELOPMENT_PLAN.md): proposed allocation of all 150 requirements; detailed contracts and acceptance pending.
+- [Parallel execution V2.0](PARALLEL_EXECUTION.md): proposed five-wave schedule, ownership and maintainability standards; enforceable paths, contract DAG and tooling pending.
