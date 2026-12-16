@@ -33,7 +33,7 @@ Product owner approves product functionality, user experience, costs and materia
 
 ## Next action
 
-Review the [G0 readiness package](g0/README.md), resolve material compatibility/gateway decisions and operational prerequisites; obtain explicit D01 authorization. No engineer should be assigned coding tasks until applicable G0 conditions are approved. Record every material decision in the new repository and keep owner summaries concise without reducing functional scope.
+Review the [G0 readiness package](g0/README.md), three owner decisions are recorded in [owner decisions](g0/07_OWNER_DECISIONS.md); resolve remaining technical and operational prerequisites; obtain explicit D01 authorization. No engineer should be assigned coding tasks until applicable G0 conditions are approved. Record every material decision in the new repository and keep owner summaries concise without reducing functional scope.
 
 ## Reference documents
 
