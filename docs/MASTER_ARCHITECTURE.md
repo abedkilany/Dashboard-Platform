@@ -90,6 +90,8 @@ Ledger per F001–F150: ID, owner, contract, implementation, test ID, supported 
 
 ## 10. Proposed delivery gates and parallel work
 
+**Supersession note (2026-12-17):** [Engineering Governance V1.0](ENGINEERING_GOVERNANCE.md) is authoritative for execution. G1–G6 below are conceptual technical dependency groups only, not approved execution stages. Replace them with exactly ten development stages (no test execution; static analysis allowed), then a separate full regression, targeted repair, final regression and practical validation phase. No runtime acceptance in Part A.
+
 - G0: freeze functional ledger, source/platform matrix, verified libraries, API signatures, dependency DAG, storage schema, UX wireframes, acceptance and engineering plan; T01 coordinates all teams.
 - G1: contracts, skeleton, fixture adapters and CI checks. Independent work starts after applicable contract freeze.
 - G2: connectors, permissions, discovery, model, transformation.
