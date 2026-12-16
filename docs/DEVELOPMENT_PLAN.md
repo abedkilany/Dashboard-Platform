@@ -4,6 +4,8 @@ Status: proposed for owner review; G0 remains OPEN. This document allocates the 
 
 ## Delivery sequence
 
+**Scheduling revision V2.0:** [Parallel Execution and Code Maintainability](PARALLEL_EXECUTION.md) proposes five conditional waves with up to four concurrent cloud managers. It supersedes the serial entry/prerequisite schedule below for planning purposes; all F-ID and worker-lane allocations remain unchanged. Contract-readiness, exact file ownership and wave integration gates must be finalized in G0. No parallel start without those gates.
+
 | Stage | Scope | Primary F-IDs | Count | Prerequisites |
 |---|---|---|---:|---|
 | D01 | Foundation, project storage and connection profiles | F004–F005, F014–F015; F118; F129–F130, F137 | 8 | G0 |
@@ -164,7 +166,7 @@ Review: all assigned code and test sources present; analyzer evidence recorded; 
 
 ## Staffing and scheduling
 
-The lanes above define a maximum of three worker scopes, not a mandatory headcount. The manager may combine lanes under one or two workers if practical; one manager only, never more than three workers, Luna 6 High for all. No manager coding. Fresh manager conversation and workers per stage. A session is at most 180 minutes including the final 15 minutes for integration and reporting. Large stages (especially multi-source adapters, M/DAX, advanced visuals) may require multiple fresh sessions; no stage is guaranteed to finish in one session. The deadline is a hard session cap, not an instruction to truncate scope. Stop and checkpoint on GitHub before the deadline; resume unfinished work in a fresh conversation. No next stage until independent architect acceptance. Do not run tests during D01–D10; static analysis allowed.
+The lanes above define a maximum of three worker scopes, not a mandatory headcount. The manager may combine lanes under one or two workers if practical; one manager only, never more than three workers, Luna 6 High for all. No manager coding. Fresh manager conversation and workers per stage. A session is at most 180 minutes including the final 15 minutes for integration and reporting. Large stages (especially multi-source adapters, M/DAX, advanced visuals) may require multiple fresh sessions; no stage is guaranteed to finish in one session. The deadline is a hard session cap, not an instruction to truncate scope. Stop and checkpoint on GitHub before the deadline; resume unfinished work in a fresh conversation. No dependent stage before its required gate is accepted; independent parallel stages follow the V2.0 wave plan, subject to G0 validation. Do not run tests during D01–D10; static analysis allowed.
 
 ## G0 prerequisites and unresolved engineering decisions
 
