@@ -14,10 +14,11 @@ Status: **design package prepared; G0 NOT CLOSED; no implementation authorizatio
 
 Repository templates: [manager mission](../../.github/ISSUE_TEMPLATE/manager-mission.md), [stage report](../../.github/ISSUE_TEMPLATE/stage-report.md), [practical defect](../../.github/ISSUE_TEMPLATE/practical-defect.md), [agent rules](../../AGENTS.md). No tests, builds, source code, old-code migration or agents started.
 
-## Material decisions requiring owner approval
-1. Compatibility scope: M and DAX subsets covering approved functions rather than full Microsoft language/library parity; declarative custom visuals instead of Power BI binary plugin ABI; documented supported PBIDS export. All F-IDs retained; no silent scope reduction. If full parity is required, redesign and re-estimate before coding.
-2. Gateway for Web/mobile server databases; Windows remains standalone using bundled provider host. No service purchase authorized; deployment/cost and reachable gateway must be decided before affected platform release. Flutter/Dart remains core.
-3. Approve proposed UI workflow/screens and performance/security defaults as initial specification, not measured claims.
+## Owner decisions and remaining specification details
+1. **Approved:** M/DAX support for the required functional scope, not full parity. Other proposed compatibility details: M and DAX subsets covering approved functions rather than full Microsoft language/library parity; declarative custom visuals instead of Power BI binary plugin ABI; documented supported PBIDS export. All F-IDs retained; no silent scope reduction. If full parity is required, redesign and re-estimate before coding.
+2. **Approved:** gateway for Web/mobile server databases; Windows remains standalone using bundled provider host. No service purchase authorized; deployment/cost and reachable gateway must be decided before affected platform release. Flutter/Dart remains core.
+3. **Approved:** main protection and reviewed merges; actual settings pending.
+4. UI workflow/screens and performance/security defaults remain proposed initial specifications, not measured claims. See [owner decisions](07_OWNER_DECISIONS.md).
 
 ## Operational gates and evidence
 - Owner/authorized admin configures main protection and records settings; available GitHub connector cannot mutate/verify rulesets. Do not claim enabled.
@@ -25,6 +26,6 @@ Repository templates: [manager mission](../../.github/ISSUE_TEMPLATE/manager-mis
 - Resolve exact SDK/dependency versions, provider redistribution/Oracle compatibility, and manifest/lockfile in a controlled preflight or D01 under explicit authorization. No runtime or test execution in Part A. If unresolved, affected implementation is blocked and reported.
 - Before parallel W02: D01 approved, actual package/import DAG, public contracts, fixture adapters, ownership manifest, static guard and PR enforcement ready. Exact worker paths and baseline SHA filled per mission. No independent stage starts if dependency cannot be isolated.
 - Before Part B: ten stages accepted by architect and inventory complete; owner authorizes execution. No runtime verification claimed now.
-- Final authorization: owner approves material decisions and the G0 entry conditions, then architect issues exact D01 mission. Do not dispatch based on design completion alone.
+- Final authorization: three owner decisions recorded; resolve remaining material details and G0 entry conditions, then architect issues exact D01 mission. Do not dispatch based on design completion alone.
 
 Validation performed: acceptance table read back from main; 150 unique F-IDs, 150 corresponding AC IDs, labels identical to original baseline, stage/worker allocations matched; no missing or duplicate IDs. This was documentation reconciliation only, not software test execution.
