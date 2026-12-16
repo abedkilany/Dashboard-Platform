@@ -23,6 +23,7 @@ Owner-approved direction:
 - [Development Plan D01–D10 — proposed](docs/DEVELOPMENT_PLAN.md)
 - [Parallel Execution and Code Maintainability V2.0](docs/PARALLEL_EXECUTION.md)
 - [G0 readiness review and technical specifications](docs/g0/README.md)
+- [Approved G0 owner decisions](docs/g0/07_OWNER_DECISIONS.md)
 - [Agent instructions](AGENTS.md)
 
 Execution governance is approved: ten development stages without test execution (static analysis permitted), followed by a separate regression/validation phase. Up to four concurrent cloud managers, one per active stage, each with 1–3 workers per session, Luna 6 High, hard 180-minute cap including reporting. No source code, builds, tests or implementation assignments are authorized by this checkpoint. The product owner decides functionality, cost and user experience; the lead architect prepares technical choices and escalates material tradeoffs. Engineering managers and engineers execute only approved work packages.
