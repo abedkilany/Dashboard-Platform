@@ -4,6 +4,8 @@ Approved 2026-12-17. Applies to the greenfield Dashboard-Platform project. This 
 
 ## 1. Roles and staffing
 
+Owner-approved amendment (2026-12-17): up to four concurrent cloud managers, one per independent active stage, each with at most three workers. The [V2.0 parallel plan](PARALLEL_EXECUTION.md) defines proposed waves and ownership rules pending G0 readiness. The existing 180-minute cap, no-test rule and architect review apply separately to every manager/stage. The serial stage gate is replaced by accepted dependency and wave gates: independent stages may overlap; no dependent stage advances without its required acceptance. Each manager integrates only their stage branch; final main merges are centrally serialized.
+
 - Product Owner: approves product functionality, cost, UX, material scope decisions and start authorization.
 - Lead Architect (ChatGPT): prepares work packages and contracts; independently reviews each stage; repairs small deficiencies directly when the necessary editing capability is available; returns substantial deficiencies to a manager and the responsible worker role; verifies corrections before accepting a stage.
 - Exactly one manager per development stage/session. Manager and all workers use the owner-designated **Luna 6 High** model. Verify the model selection is actually available when launching each session; do not silently substitute.
@@ -24,7 +26,7 @@ Before assignments, freeze relevant public contracts and define exact permitted 
 - Reserve the final 15 minutes (minute 165–180) for safe integration, GitHub checkpoint and report, rather than new implementation.
 - If unfinished, stop all current-session work at the deadline; report completed and pending scope, exact reason for missing the deadline, per-worker results, defects, commit SHA, branch/PR references, file ownership, static analysis evidence, and actionable continuation. Publish before the deadline; do not claim unfinished work is complete.
 - Continue unfinished stages in a fresh manager conversation using the GitHub checkpoint, not the prior conversation. New stages always start with a fresh manager conversation and fresh workers. Major defects return to the original responsible worker's assignment/role via the manager; if that worker context cannot be resumed within the timebox, give its exact scope and evidence to a new worker. Never use continuity as a reason to exceed the cap.
-- Manager publishes the integrated stage and report for independent architect review. Architect assesses scope coverage, contracts, code quality, test presence and static analysis. Minor fixes may be handled by the architect; major defects go back through manager to responsible worker. Re-review all corrections. No next stage until previous stage is explicitly accepted. Stage acceptance in Part A means source/static acceptance only, never runtime verification.
+- Manager publishes the integrated stage and report for independent architect review. Architect assesses scope coverage, contracts, code quality, test presence and static analysis. Minor fixes may be handled by the architect; major defects go back through manager to responsible worker. Re-review all corrections. No dependent stage until its required predecessor/wave is explicitly accepted; independent stages may overlap under the approved concurrency cap. Stage acceptance in Part A means source/static acceptance only, never runtime verification.
 
 ## 3. Part B — Testing and validation
 
