@@ -10,10 +10,12 @@ Checkpoint: 2026-12-16. Status: OPEN / architecture preparation. No implementati
 | P02 | Technical specifications | Open | Concrete typed Dart contracts, error/cancellation semantics, source-by-platform capability matrix, evidence-based library/SDK/license selection, gateway feasibility, physical storage schema and migrations |
 | P03 | UI/UX | Open | Six-stage wizard and every supporting screen; navigation, states, responsive layouts, keyboard/accessibility/RTL; owner approval on UX |
 | P04 | Quality and testing | Open | Per-function acceptance criteria, test IDs and evidence matrix; security and calculation correctness; representative datasets, measurable performance budgets and platform packaging validation |
-| P05 | Engineering governance | Open | Final package ownership, naming/analyzer rules, dependency guards, integration policy, review and branch policy, test execution policy and decision log |
-| P06 | Execution plan | Open | Work breakdown by engine and F-ID, dependency order, contracts, acceptance criteria, deliverables, handoff and integration gates; assignments to ten proposed teams |
+| P05 | Engineering governance | Workflow approved; enforcement pending | Final package ownership, naming/analyzer rules, dependency guards, integration policy, review and branch policy, test execution policy and decision log |
+| P06 | Execution plan | Open — ten development stages required | Work breakdown by engine and F-ID, dependency order, contracts, acceptance criteria, deliverables, handoff and integration gates; assignments to ten proposed teams |
 
 ## Working rules
+
+[Engineering Governance V1.0](ENGINEERING_GOVERNANCE.md) is owner-approved and governs all future development and validation. The exact ten development-stage contents, enforcement controls and acceptance criteria remain open.
 
 Product owner approves product functionality, user experience, costs and material scope or delivery tradeoffs. Lead architect prepares technical decisions, interfaces and dependency rules. Managers coordinate work packages. Engineers implement only their assigned files and public contracts. No cross-team private imports or unreviewed shared contract changes. Architecture is cross-platform from inception; Windows is the first release, not the only target. No old code migration. No source database writes. No real credentials or customer data in this public repository.
 
@@ -37,3 +39,4 @@ Start P01/P02 architecture detailing and feasibility verification. No engineer s
 
 - [Functional baseline](FUNCTIONAL_BASELINE.md): 150 owner-approved requirements and six-stage workflow.
 - [Master architecture](MASTER_ARCHITECTURE.md): proposed technical architecture; not final.
+- [Engineering governance](ENGINEERING_GOVERNANCE.md): approved execution rules.
