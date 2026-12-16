@@ -1,17 +1,17 @@
 # G0 — Preparation and execution gate
 
-Checkpoint: 2026-12-16. Status: OPEN / architecture preparation. No implementation assignment, source coding, build, test execution or migration from the old application is authorized.
+Checkpoint: 2026-12-16. Status: OPEN / design package prepared; see [G0 readiness review](g0/README.md) for exact remaining gates. No implementation assignment, source coding, build, test execution or migration from the old application is authorized.
 
 ## Six preparation workstreams
 
 | ID | Workstream | Current status | Required deliverable before implementation |
 |---|---|---|---|
-| P01 | Architecture | Draft V1.0 recorded | Review engine boundaries, all 150 assignments, import dependency DAG, cross-platform boundaries, versioned storage design |
-| P02 | Technical specifications | Open | Concrete typed Dart contracts, error/cancellation semantics, source-by-platform capability matrix, evidence-based library/SDK/license selection, gateway feasibility, physical storage schema and migrations |
-| P03 | UI/UX | Open | Six-stage wizard and every supporting screen; navigation, states, responsive layouts, keyboard/accessibility/RTL; owner approval on UX |
-| P04 | Quality and testing | Open | Per-function acceptance criteria, test IDs and evidence matrix; security and calculation correctness; representative datasets, measurable performance budgets and platform packaging validation |
-| P05 | Engineering governance | Workflow approved; enforcement pending | Final package ownership, naming/analyzer rules, dependency guards, integration policy, review and branch policy, test execution policy and decision log |
-| P06 | Execution plan | Ten-stage allocation and conditional four-manager schedule drafted; detailed work packages pending | Work breakdown by engine and F-ID, dependency order, contracts, acceptance criteria, deliverables, handoff and integration gates; assignments to ten proposed teams |
+| P01 | Architecture | Detailed design prepared | Review engine boundaries, all 150 assignments, import dependency DAG, cross-platform boundaries, versioned storage design |
+| P02 | Technical specifications | Design prepared; dependency/license verification pending | Concrete typed Dart contracts, error/cancellation semantics, source-by-platform capability matrix, evidence-based library/SDK/license selection, gateway feasibility, physical storage schema and migrations |
+| P03 | UI/UX | Specification prepared; owner review pending | Six-stage wizard and every supporting screen; navigation, states, responsive layouts, keyboard/accessibility/RTL; owner approval on UX |
+| P04 | Quality and testing | 150/150 acceptance specifications prepared; not run | Per-function acceptance criteria, test IDs and evidence matrix; security and calculation correctness; representative datasets, measurable performance budgets and platform packaging validation |
+| P05 | Engineering governance | Workflow approved, templates prepared; enforcement pending | Final package ownership, naming/analyzer rules, dependency guards, integration policy, review and branch policy, test execution policy and decision log |
+| P06 | Execution plan | Ten-stage allocation and conditional four-manager schedule prepared; exact assignment paths and preflight pending | Work breakdown by engine and F-ID, dependency order, contracts, acceptance criteria, deliverables, handoff and integration gates; assignments to ten proposed teams |
 
 ## Working rules
 
@@ -33,7 +33,7 @@ Product owner approves product functionality, user experience, costs and materia
 
 ## Next action
 
-Start P01/P02 architecture detailing and feasibility verification. No engineer should be assigned coding tasks until applicable contracts and G0 are approved. Record every material decision in the new repository and keep owner summaries concise without reducing functional scope.
+Review the [G0 readiness package](g0/README.md), resolve material compatibility/gateway decisions and operational prerequisites; obtain explicit D01 authorization. No engineer should be assigned coding tasks until applicable G0 conditions are approved. Record every material decision in the new repository and keep owner summaries concise without reducing functional scope.
 
 ## Reference documents
 
@@ -41,4 +41,5 @@ Start P01/P02 architecture detailing and feasibility verification. No engineer s
 - [Master architecture](MASTER_ARCHITECTURE.md): proposed technical architecture; not final.
 - [Engineering governance](ENGINEERING_GOVERNANCE.md): approved execution rules.
 - [Development plan D01–D10](DEVELOPMENT_PLAN.md): proposed allocation of all 150 requirements; detailed contracts and acceptance pending.
-- [Parallel execution V2.0](PARALLEL_EXECUTION.md): proposed five-wave schedule, ownership and maintainability standards; enforceable paths, contract DAG and tooling pending.
+- [Parallel execution V2.0](PARALLEL_EXECUTION.md): proposed five-wave schedule, ownership and maintainability standards; enforceable paths and tooling pending.
+- [G0 readiness and specifications](g0/README.md): six prepared technical specifications, acceptance matrix, templates and explicit remaining gates.
