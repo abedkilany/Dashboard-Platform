@@ -1,2 +1,25 @@
-# Dashboard-Platform
-Dashboard Platform
+# Dashboard Platform
+
+Greenfield cross-platform business intelligence application built with Flutter and Dart.
+
+## Project checkpoint — 2026-12-16
+
+**Status: architecture preparation (G0); implementation not authorized.** This repository is the new project reference. Do not migrate old application code, dependencies, database schemas, tests, or architecture. Retain the approved functional requirements only.
+
+Owner-approved direction:
+- Generic BI platform, independent of any particular business or database schema.
+- 150 stable functional requirements, using Microsoft Power BI Desktop as the sole functional reference plus 13 Dashboard-specific requirements.
+- Windows first; Android, iOS, Web, Linux and macOS are architectural targets from day one, not future redesigns.
+- Flutter/Dart modular monorepo; proposed 21 engines and 10 engineering workstreams.
+- Multiple data sources; source databases are read-only. Windows client must not require separately installed runtime, driver or server infrastructure.
+- Six-stage workflow: connect to server; discover databases and effective permissions; select databases; select KPIs; map and validate tables/columns/relationships; design dashboard.
+- Full scope retained. Priorities are sequencing, not permission to remove functionality.
+
+## Documentation
+- [Functional baseline F001–F150](docs/FUNCTIONAL_BASELINE.md)
+- [Master Architecture V1.0 (draft)](docs/MASTER_ARCHITECTURE.md)
+- [Preparation and execution gate](docs/PREPARATION_GATE.md)
+
+No source code, builds, tests or implementation assignments are authorized by this checkpoint. The product owner decides functionality, cost and user experience; the lead architect prepares technical choices and escalates material tradeoffs. Engineering managers and engineers execute only approved work packages.
+
+Repository is public: never commit passwords, real business data, private connection details or secrets.
