@@ -19,7 +19,8 @@ Owner-approved direction:
 - [Functional baseline F001–F150](docs/FUNCTIONAL_BASELINE.md)
 - [Master Architecture V1.0 (draft)](docs/MASTER_ARCHITECTURE.md)
 - [Preparation and execution gate](docs/PREPARATION_GATE.md)
+- [Engineering Governance V1.0 — owner-approved](docs/ENGINEERING_GOVERNANCE.md)
 
-No source code, builds, tests or implementation assignments are authorized by this checkpoint. The product owner decides functionality, cost and user experience; the lead architect prepares technical choices and escalates material tradeoffs. Engineering managers and engineers execute only approved work packages.
+Execution governance is approved: ten development stages without test execution (static analysis permitted), followed by a separate regression/validation phase. One manager with 1–3 workers per session, Luna 6 High, hard 180-minute cap including reporting. No source code, builds, tests or implementation assignments are authorized by this checkpoint. The product owner decides functionality, cost and user experience; the lead architect prepares technical choices and escalates material tradeoffs. Engineering managers and engineers execute only approved work packages.
 
 Repository is public: never commit passwords, real business data, private connection details or secrets.
