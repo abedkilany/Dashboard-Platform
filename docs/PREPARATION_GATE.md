@@ -1,0 +1,39 @@
+# G0 — Preparation and execution gate
+
+Checkpoint: 2026-12-16. Status: OPEN / architecture preparation. No implementation assignment, source coding, build, test execution or migration from the old application is authorized.
+
+## Six preparation workstreams
+
+| ID | Workstream | Current status | Required deliverable before implementation |
+|---|---|---|---|
+| P01 | Architecture | Draft V1.0 recorded | Review engine boundaries, all 150 assignments, import dependency DAG, cross-platform boundaries, versioned storage design |
+| P02 | Technical specifications | Open | Concrete typed Dart contracts, error/cancellation semantics, source-by-platform capability matrix, evidence-based library/SDK/license selection, gateway feasibility, physical storage schema and migrations |
+| P03 | UI/UX | Open | Six-stage wizard and every supporting screen; navigation, states, responsive layouts, keyboard/accessibility/RTL; owner approval on UX |
+| P04 | Quality and testing | Open | Per-function acceptance criteria, test IDs and evidence matrix; security and calculation correctness; representative datasets, measurable performance budgets and platform packaging validation |
+| P05 | Engineering governance | Open | Final package ownership, naming/analyzer rules, dependency guards, integration policy, review and branch policy, test execution policy and decision log |
+| P06 | Execution plan | Open | Work breakdown by engine and F-ID, dependency order, contracts, acceptance criteria, deliverables, handoff and integration gates; assignments to ten proposed teams |
+
+## Working rules
+
+Product owner approves product functionality, user experience, costs and material scope or delivery tradeoffs. Lead architect prepares technical decisions, interfaces and dependency rules. Managers coordinate work packages. Engineers implement only their assigned files and public contracts. No cross-team private imports or unreviewed shared contract changes. Architecture is cross-platform from inception; Windows is the first release, not the only target. No old code migration. No source database writes. No real credentials or customer data in this public repository.
+
+## G0 completion checklist
+
+- [ ] Review and freeze full F001–F150 traceability ledger (no omissions or renumbering).
+- [ ] Finalize package dependency DAG, API signatures, DTOs, errors, cancellation and contracts.
+- [ ] Verify source/platform compatibility, security, licensing and deployment constraints.
+- [ ] Finalize storage schema, migrations, credential boundaries and gateway design.
+- [ ] Review screen specifications and user flows.
+- [ ] Define per-function acceptance and measurable reliability/performance targets.
+- [ ] Adopt engineering governance and exact ownership rules.
+- [ ] Prepare parallel execution assignments and integration order.
+- [ ] Resolve material decisions with owner; obtain explicit authorization to begin implementation.
+
+## Next action
+
+Start P01/P02 architecture detailing and feasibility verification. No engineer should be assigned coding tasks until applicable contracts and G0 are approved. Record every material decision in the new repository and keep owner summaries concise without reducing functional scope.
+
+## Reference documents
+
+- [Functional baseline](FUNCTIONAL_BASELINE.md): 150 owner-approved requirements and six-stage workflow.
+- [Master architecture](MASTER_ARCHITECTURE.md): proposed technical architecture; not final.
