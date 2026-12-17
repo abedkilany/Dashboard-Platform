@@ -60,6 +60,27 @@ void main() {
     );
     expect(updated.revision, 2);
     expect(invalidator.calls, 1);
+    expect(invalidator.request?.reason, SourceInvalidationReason.profileReplaced);
+    expect(invalidator.request?.previous.profileRevision, 1);
+    expect(invalidator.request?.current.profileRevision, 2);
+    expect(store.items['p1']?.revision, 2);
+  });
+
+  test('replacement invalidation failure reports the persisted generation', () async {
+    final store = _Profiles()..items['p1'] = _profile('p1', 'Warehouse');
+    final invalidator = _Invalidator()..failure = StateError('closed');
+    final service = ProfileLifecycleService(profiles: store, invalidator: invalidator);
+    await expectLater(
+      service.replace(_draft('p1', 'Warehouse', host: 'new.example'), 1, _context()),
+      throwsA(
+        isA<ProfileInvalidationException>().having(
+          (error) => error.persistedProfile.revision,
+          'persisted revision',
+          2,
+        ),
+      ),
+    );
+    expect(store.items['p1']?.revision, 2);
   });
 }
 
@@ -150,14 +171,18 @@ final class _Profiles implements ConnectionProfilePort {
   }
 }
 
-final class _Invalidator implements ProfileInvalidationPort {
+final class _Invalidator implements SourceInvalidationPort {
   int calls = 0;
+  SourceInvalidationRequest? request;
+  Object? failure;
 
   @override
   Future<void> invalidate(
-    ProfileReplacement change,
+    SourceInvalidationRequest request,
     OperationContext context,
   ) async {
     calls++;
+    this.request = request;
+    if (failure != null) throw failure!;
   }
 }

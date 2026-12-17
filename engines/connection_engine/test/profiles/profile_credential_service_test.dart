@@ -261,10 +261,10 @@ final class _Connector implements ConnectorPort {
   );
 }
 
-final class _Invalidator implements ProfileInvalidationPort {
+final class _Invalidator implements SourceInvalidationPort {
   @override
   Future<void> invalidate(
-    ProfileReplacement change,
+    SourceInvalidationRequest request,
     OperationContext context,
   ) async {}
 }

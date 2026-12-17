@@ -3,11 +3,6 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'connection_profile_rules.dart';
 import 'profile_replacement.dart';
 
-/// Port for invalidating sessions, schema-bound work, and scoped caches.
-abstract interface class ProfileInvalidationPort {
-  Future<void> invalidate(ProfileReplacement change, OperationContext context);
-}
-
 /// Coordinates profile validation/persistence and mandatory source invalidation.
 final class ProfileLifecycleService {
   const ProfileLifecycleService({
@@ -16,7 +11,7 @@ final class ProfileLifecycleService {
   });
 
   final ConnectionProfilePort profiles;
-  final ProfileInvalidationPort invalidator;
+  final SourceInvalidationPort invalidator;
 
   Future<ConnectionProfile> create(
     ConnectionProfileDraft draft,
@@ -79,7 +74,7 @@ final class ProfileLifecycleService {
     final change = ProfileReplacement(previous: existing, current: updated);
     if (change.requiresInvalidation) {
       try {
-        await invalidator.invalidate(change, context);
+        await invalidator.invalidate(change.toRequest(), context);
       } on Object catch (error) {
         throw ProfileInvalidationException(
           updated,

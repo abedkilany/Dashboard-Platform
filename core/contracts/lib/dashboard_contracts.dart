@@ -10,6 +10,7 @@ export 'src/profiles/connection_profile.dart';
 export 'src/profiles/connection_profile_port.dart';
 export 'src/security/credential_reference.dart';
 export 'src/security/credential_vault_port.dart';
+export 'src/security/source_invalidation.dart';
 export 'src/storage/project_document.dart';
 export 'src/storage/storage_exception.dart';
 export 'src/storage/storage_port.dart';

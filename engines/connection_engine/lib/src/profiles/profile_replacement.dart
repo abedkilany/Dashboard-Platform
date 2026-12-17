@@ -9,4 +9,20 @@ final class ProfileReplacement {
   /// Every accepted replacement advances the profile revision, so old sessions
   /// and derived results must be discarded even for a display-only edit.
   bool get requiresInvalidation => previous.revision != current.revision;
+
+  SourceInvalidationRequest toRequest() => SourceInvalidationRequest(
+    previous: SourceGenerationStamp(
+      projectId: previous.projectId,
+      profileId: previous.id,
+      profileRevision: previous.revision,
+    ),
+    current: SourceGenerationStamp(
+      projectId: current.projectId,
+      profileId: current.id,
+      profileRevision: current.revision,
+    ),
+    reason: SourceInvalidationReason.profileReplaced,
+    previousCredential: previous.credential,
+    currentCredential: current.credential,
+  );
 }
