@@ -1,6 +1,6 @@
 # F012 relational provider checkpoint (W1)
 
-Status: implementation blocked at native-provider binding; contracts and acceptance cases are recorded here. This checkpoint does not claim any connector works.
+Status: native-provider binding is blocked; bounded source policies and acceptance cases are recorded here. This checkpoint does not claim any connector works.
 
 ## Provider and redistribution matrix
 
@@ -33,4 +33,4 @@ Provider capability metadata must include provider identity, server product/vers
 7. Capability report records server and provider versions; unknown features are not reported as supported.
 8. Oracle remains explicitly blocked until official redistribution rights, supported platforms, provider/runtime versions, and package hashes are reviewed and recorded.
 
-These cases are test specifications, not executed tests. Native provider integration and AC implementation are pending the authorized host dependency/project binding and Oracle legal evidence.
+The current source subset is deliberately limited: SQLite has a path/read-only policy DTO (empty paths rejected; adapter still must enforce read-only open and no-create), and PostgreSQL has a stable redacted failure vocabulary (driver-to-category mapping remains adapter work). Authored tests cover those pure policies and are **NOT RUN**. The remaining cases above are test specifications. No network connection, TLS handshake, database access, native compilation, or end-to-end query behavior is implemented or verified. MySQL/MariaDB/Oracle provider source remains absent. Native provider integration and query-level AC implementation are pending authorized host dependency/project binding; Oracle additionally needs official redistribution evidence.
