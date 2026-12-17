@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -102,6 +103,11 @@ def worktree_symlink_paths(paths: list[str]) -> set[str]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", required=True)
+    parser.add_argument(
+        "--expected-manifest-sha256",
+        required=True,
+        help="SHA-256 recorded by the manager outside this checkout before worker dispatch",
+    )
     parser.add_argument("--worker", required=True)
     parser.add_argument("--expected-workers", required=True, nargs="+")
     parser.add_argument("--stage", required=True)
@@ -117,7 +123,17 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        data = json.loads(Path(args.manifest).read_text())
+        expected_digest = args.expected_manifest_sha256.lower()
+        if len(expected_digest) != 64 or any(c not in "0123456789abcdef" for c in expected_digest):
+            raise ValueError("--expected-manifest-sha256 must be 64 hexadecimal characters")
+        manifest_bytes = Path(args.manifest).read_bytes()
+        actual_digest = hashlib.sha256(manifest_bytes).hexdigest()
+        if actual_digest != expected_digest:
+            raise ValueError(
+                "manifest SHA-256 does not match the independently supplied manager anchor "
+                f"(expected {expected_digest}, got {actual_digest})"
+            )
+        data = json.loads(manifest_bytes)
         if data.get("schemaVersion") != 1:
             raise ValueError("unsupported ownership manifest schema")
         if data.get("stage") != args.stage or data.get("session") != args.session:
