@@ -95,4 +95,28 @@ final class ProfileSourceResolver {
     }
     return List<ResolvedSourceProfile>.unmodifiable(resolved);
   }
+
+  /// Rechecks the authoritative generation immediately before provider I/O.
+  /// This closes the resolve/connect gap, including delete/recreate ABA.
+  Future<void> validateCurrent(
+    ResolvedSourceProfile expected,
+    OperationContext context,
+  ) async {
+    context.checkActive();
+    if (context.projectId != expected.projectId || expected.profileId.isEmpty) {
+      throw const SourceProfileResolutionException('profile_scope_mismatch');
+    }
+    final current = await _profiles.getById(expected.profileId, context);
+    context.checkActive();
+    if (current == null ||
+        current.projectId != expected.projectId ||
+        current.id != expected.profileId ||
+        current.providerId != expected.providerId ||
+        current.incarnationId != expected.incarnationId ||
+        current.revision != expected.profileRevision ||
+        current.credential?.id != expected.credential?.id ||
+        current.credential?.providerId != expected.credential?.providerId) {
+      throw const SourceProfileResolutionException('profile_generation_changed');
+    }
+  }
 }
