@@ -63,6 +63,46 @@ Uri validateApiRequest(
   );
 }
 
+
+/// Transport redirect gate: only the original HTTPS origin and configured
+/// base-path subtree are permitted. Transport must disable auto-redirects and
+/// call this for every hop before issuing the next request.
+bool isAllowedApiRedirect(Uri configuredBase, Uri candidate) =>
+    isContainedApiPath(configuredBase, candidate);
+
+/// Checks same-origin path containment after strict percent decoding. Encoded
+/// separators, dot segments and backslashes fail closed.
+bool isContainedApiPath(Uri configuredBase, Uri candidate) {
+  if (configuredBase.scheme != 'https' || candidate.scheme != 'https' ||
+      configuredBase.host.toLowerCase() != candidate.host.toLowerCase() ||
+      configuredBase.port != candidate.port || candidate.userInfo.isNotEmpty ||
+      candidate.hasFragment) return false;
+  final base = _safePathSegments(configuredBase.path);
+  final path = _safePathSegments(candidate.path);
+  if (base == null || path == null || path.length < base.length) return false;
+  for (var i = 0; i < base.length; i++) {
+    if (base[i] != path[i]) return false;
+  }
+  return true;
+}
+
+List<String>? _safePathSegments(String path) {
+  final parts = path.split('/').where((part) => part.isNotEmpty).toList();
+  final decoded = <String>[];
+  try {
+    for (final part in parts) {
+      final value = Uri.decodeComponent(part);
+      if (value.isEmpty || value == '.' || value == '..' ||
+          value.contains('/') || value.contains('\\') ||
+          value.contains(RegExp(r'[\r\n\x00]'))) return null;
+      decoded.add(value);
+    }
+  } on FormatException {
+    return null;
+  }
+  return decoded;
+}
+
 /// Enforces a byte ceiling before a transport or decoder retains a body.
 void enforceApiResponseLimit(int receivedBytes, {int maxBytes = maxApiResponseBytes}) {
   if (maxBytes < 0 || receivedBytes < 0 || receivedBytes > maxBytes) {
@@ -91,7 +131,8 @@ void _validateBase(Uri base) {
   if (!base.isAbsolute || base.scheme != 'https' || host.isEmpty ||
       base.userInfo.isNotEmpty || base.hasQuery || base.hasFragment ||
       host == 'localhost' || host.endsWith('.localhost') ||
-      host.endsWith('.local') || _isIpLiteral(host)) {
+      host.endsWith('.local') || _isIpLiteral(host) ||
+      _safePathSegments(base.path) == null) {
     throw const ApiPolicyException('invalid_base');
   }
 }

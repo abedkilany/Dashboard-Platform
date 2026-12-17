@@ -45,7 +45,7 @@ void _preflight(String text, {required int maxRows, required int maxDepth}) {
   var escaped = false;
   var rootStarted = false;
   var rootClosed = false;
-  var hasRootValue = false;
+  var expectRow = true;
   var rowCount = 0;
   for (var i = 0; i < text.length; i++) {
     final c = text[i];
@@ -74,29 +74,45 @@ void _preflight(String text, {required int maxRows, required int maxDepth}) {
       if (c.trim().isNotEmpty) throw const FormatException('Trailing JSON content');
       continue;
     }
+    if (depth == 1) {
+      if (c.trim().isEmpty) continue;
+      if (expectRow) {
+        if (c == ']' && rowCount == 0) {
+          depth = 0;
+          rootClosed = true;
+          continue;
+        }
+        if (c != '{') {
+          throw const FormatException('JSON rows must be objects with string keys');
+        }
+        rowCount++;
+        if (rowCount > maxRows) throw const FormatException('JSON exceeds row limit');
+        expectRow = false;
+        depth++;
+        if (depth > maxDepth) throw const FormatException('JSON exceeds nesting limit');
+        continue;
+      }
+      if (c == ',') {
+        expectRow = true;
+        continue;
+      }
+      if (c == ']') {
+        depth = 0;
+        rootClosed = true;
+        continue;
+      }
+      throw const FormatException('Malformed JSON array');
+    }
     if (c == '[' || c == '{') {
       depth++;
       if (depth > maxDepth) throw const FormatException('JSON exceeds nesting limit');
-      if (depth == 2 && !hasRootValue) {
-        hasRootValue = true;
-        rowCount++;
-      }
     } else if (c == ']' || c == '}') {
       depth--;
-      if (depth < 0) throw const FormatException('Malformed JSON structure');
-      if (depth == 0) rootClosed = true;
-    } else if (c == ',' && depth == 1) {
-      rowCount++;
-      if (rowCount > maxRows) throw const FormatException('JSON exceeds row limit');
-    } else if (depth == 1 && c.trim().isNotEmpty && c != ',') {
-      if (!hasRootValue) {
-        hasRootValue = true;
-        rowCount++;
-      }
+      if (depth < 1) throw const FormatException('Malformed JSON structure');
     }
-    if (rowCount > maxRows) throw const FormatException('JSON exceeds row limit');
   }
-  if (!rootStarted || !rootClosed || depth != 0 || inString || escaped) {
+  if (!rootStarted || !rootClosed || depth != 0 || inString || escaped ||
+      (expectRow && rowCount > 0)) {
     throw const FormatException('Malformed JSON structure');
   }
 }

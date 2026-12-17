@@ -47,6 +47,14 @@ void main() {
     ), throwsA(isA<ApiPolicyException>()));
   });
 
+  test('redirects stay on the configured origin and normalized path subtree', () {
+    final base = Uri.parse('https://api.example.test/v1/');
+    expect(isAllowedApiRedirect(base, Uri.parse('https://api.example.test/v1/next')), isTrue);
+    expect(isAllowedApiRedirect(base, Uri.parse('https://evil.test/v1/next')), isFalse);
+    expect(isAllowedApiRedirect(base, Uri.parse('https://api.example.test/v10/next')), isFalse);
+    expect(isAllowedApiRedirect(base, Uri.parse('https://api.example.test/v1/%2e%2e/admin')), isFalse);
+  });
+
   test('bounds responses and diagnostics contain no request data', () {
     expect(() => enforceApiResponseLimit(maxApiResponseBytes), returnsNormally);
     expect(() => enforceApiResponseLimit(maxApiResponseBytes + 1),
