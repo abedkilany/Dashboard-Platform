@@ -58,13 +58,17 @@ jobs:
     env:
       CI: 'true'
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
-      PUB_CACHE: ${{ runner.temp }}/dashboard-pub-cache
       HEAD_SHA: ${{ needs.authorize.outputs.head }}
       BASE_SHA: ${{ needs.authorize.outputs.base }}
     defaults:
       run:
         shell: bash
     steps:
+      - name: Configure isolated package cache
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dashboard-pub-cache"
+          printf 'PUB_CACHE=%s\n' "$RUNNER_TEMP/dashboard-pub-cache" >> "$GITHUB_ENV"
       - name: Fetch public repository at pinned commits without credentials
         id: checkout
         run: |
