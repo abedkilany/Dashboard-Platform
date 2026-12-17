@@ -6,10 +6,10 @@ import 'src/platform_factory.dart'
     if (dart.library.js_interop) 'src/platform_factory_web.dart'
     as platformFactory;
 
-export 'src/native_secure_secret_store.dart'
-    show NativeSecureStorageDriver, NativeSecureSecretStore;
 export 'src/browser_secure_secret_store.dart'
     show BrowserCredentialStorageUnavailable, BrowserSecureSecretStore;
+export 'src/native_secure_secret_store.dart'
+    show NativeSecureStorageDriver, NativeSecureSecretStore;
 
 /// Creates the secure-vault backend selected for the current target.
 ///

@@ -1,4 +1,4 @@
-import 'package:dashboard_security_engine/dashboard_security_engine.dart'
+import 'package:dashboard_security_engine/security_engine.dart'
     show SecureSecretStore;
 
 import 'native_secure_secret_store.dart';
