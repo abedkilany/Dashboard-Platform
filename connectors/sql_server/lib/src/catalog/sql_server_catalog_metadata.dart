@@ -86,7 +86,6 @@ abstract final class SqlServerTypeMapper {
       'date' => 'date',
       'datetime' || 'datetime2' || 'smalldatetime' || 'datetimeoffset' =>
         'datetime',
-      'time' => 'time',
       'binary' || 'varbinary' || 'image' || 'rowversion' || 'timestamp' =>
         'binary',
       _ => null,

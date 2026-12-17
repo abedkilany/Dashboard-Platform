@@ -19,6 +19,7 @@ final class CatalogPreviewService {
   final ConnectorPort _connector;
   final DiscoveryPort _discovery;
   final CatalogAccessGuard _access;
+  static const _maximumPreviewBytes = 1_048_576;
 
   Stream<EngineResult<QueryBatch>> preview({
     required String profileId,
@@ -111,6 +112,8 @@ final class CatalogPreviewService {
     final iterator = StreamIterator<EngineResult<QueryBatch>>(
       _discovery.preview(tableId, projection, page, context),
     );
+    var deliveredRows = 0;
+    var deliveredBytes = 0;
     void cancel() => unawaited(iterator.cancel());
     context.cancellation.addListener(cancel);
     try {
@@ -158,10 +161,16 @@ final class CatalogPreviewService {
           return;
         }
         final batch = (result as EngineSuccess<QueryBatch>).value;
-        if (!_access.validBatch(batch, projection, page.limit)) {
+        final batchBytes = _access.estimatedBytes(batch);
+        final maximumBytes = context.budget?.maxBytes ?? _maximumPreviewBytes;
+        if (!_access.validBatch(batch, projection, page.limit) ||
+            batch.rows.length > page.limit - deliveredRows ||
+            batchBytes > maximumBytes - deliveredBytes) {
           yield _access.rejected<QueryBatch>('preview.response.invalid');
           return;
         }
+        deliveredRows += batch.rows.length;
+        deliveredBytes += batchBytes;
         yield EngineResult<QueryBatch>.success(batch);
       }
     } on OperationCancelled {

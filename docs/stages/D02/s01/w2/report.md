@@ -12,6 +12,8 @@ Worker: W2, branch `dev/D02/s01/w2`, based on reservation commit `e6a153755dabb6
 | F017 / AC-F017 | SQL Server type mapper preserves decimal precision/scale and marks unknown provider types as `unsupported:<type>`. Host response carries provider type, mapped type, nullability, precision, scale and ordinal. Test source covers decimal and unknown types plus invalid scale. | Source authored; test NOT RUN |
 | F138 / AC-F138 | Host lists visible databases with `HAS_DBACCESS` true/false/null mapped to accessible/inaccessible/unknown, without inferring denial from an omitted row. Catalog picker renders the state and defaults missing metadata to Unknown. Test source covers all three states and missing metadata. | Source authored; test NOT RUN |
 
+Authored test files: `connectors/sql_server/test/catalog/sql_server_catalog_metadata_test.dart` covers AC-F016/F017/F138 and projection fingerprint; `connectors/sql_server/host_tests/src/cases/catalog/SqlServerCatalogIdentityCases.cs` covers stable source-scoped IDs, identifier quoting and invalid cursors; `engines/discovery_engine/test/catalog/catalog_discovery_service_test.dart` covers AC-F006 permissions/page scope and stale generation; `engines/discovery_engine/test/catalog/catalog_preview_service_test.dart` covers AC-F007 bounded success, over-limit rejection and cancellation. All are **NOT RUN**.
+
 ## Changed path intent
 
 - `connectors/sql_server/lib/src/catalog/**`: stable IDs, safe component quoting, type mapping, page limits, visibility parser.
@@ -31,4 +33,5 @@ No project manifest, public barrel, host project file, entry point, router, root
 - D01 `SchemaTable` carries no table/view kind, and `SchemaSnapshot` carries no continuation cursor. The host keeps `objectKind` in private transport metadata and fingerprints kind changes, but accurate kind presentation and multi-page schema enumeration are blocked pending architect-approved shared contract extension/serial integration.
 - The checkout has no `apps/dashboard` package shell or package registration. Feature sources are therefore unregistered and cannot receive package analyzer coverage until serial app integration.
 - Discovery engine and native host test project manifests are reserved and cannot be edited in W2. `package:test` and xUnit test source registration is pending serial integration. `dart`, `flutter`, and `dotnet` are unavailable on PATH in this worker environment; formatting/analyzer/native checks were NOT RUN.
+- The native host test helper currently requires its eventual test assembly to grant access to the host-internal identity helper (for example, an explicit friend assembly entry in the reserved project configuration). No project file was changed to add that wiring.
 - Test/build/app commands, dependency restore, database access, and runtime execution were NOT RUN.

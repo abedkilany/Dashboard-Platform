@@ -33,8 +33,8 @@ void main() {
         '[sales].[Order]]Items]',
       );
       expect(
-        () => SqlServerIdentifier.quote('x]. DROP TABLE t;--'),
-        returnsNormally,
+        SqlServerIdentifier.quote('x]; DROP TABLE t;--'),
+        '[x]]; DROP TABLE t;--]',
       );
       expect(() => SqlServerIdentifier.quote(''), throwsArgumentError);
     });

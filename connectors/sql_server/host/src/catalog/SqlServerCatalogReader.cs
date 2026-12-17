@@ -1,6 +1,12 @@
+using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Data.SqlClient;
 
 namespace DashboardPlatform.Connectors.SqlServer.Host;
@@ -46,7 +52,7 @@ internal static class SqlServerCatalogReader
                     item = new CatalogObjectBuilder(
                         reader.GetString(1),
                         reader.GetString(2),
-                        reader.GetString(3) == "V" ? "view" : "table");
+                        reader.GetString(3).Trim() == "V" ? "view" : "table");
                     builders.Add(objectId, item);
                 }
                 if (!reader.IsDBNull(4))
@@ -105,7 +111,6 @@ internal static class SqlServerCatalogReader
             or "uniqueidentifier" or "xml" => "text",
         "date" => "date",
         "datetime" or "datetime2" or "smalldatetime" or "datetimeoffset" => "datetime",
-        "time" => "time",
         "binary" or "varbinary" or "image" or "rowversion" or "timestamp" => "binary",
         _ => "unsupported:" + name.ToLowerInvariant(),
     };

@@ -1,3 +1,4 @@
+using System.IO;
 using DashboardPlatform.Connectors.SqlServer.Host;
 using Xunit;
 

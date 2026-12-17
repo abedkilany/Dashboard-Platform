@@ -1,5 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+import 'catalog_batch_sizer.dart';
+
 typedef SessionGenerationReader = Future<SourceGenerationStamp?> Function(
   SessionRef session,
   OperationContext context,
@@ -69,7 +71,7 @@ final class CatalogAccessGuard {
       return profile != null &&
           profile.id == generation.profileId &&
           profile.projectId == generation.projectId &&
-          profile.providerId.isNotEmpty &&
+          profile.providerId == 'sql_server' &&
           profile.incarnationId == generation.incarnationId &&
           profile.revision == generation.profileRevision &&
           activeSession != null &&
@@ -165,6 +167,10 @@ final class CatalogAccessGuard {
       return false;
     }
     return batch.rows.every((row) => row.length == batch.columns.length);
+  }
+
+  int estimatedBytes(QueryBatch batch) {
+    return CatalogBatchSizer.estimateBytes(batch);
   }
 
   bool projectionMatchesSchema(
