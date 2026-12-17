@@ -26,15 +26,22 @@ final class QueryDiagnostic {
   SafeEvent toSafeEvent() => SafeEvent(schemaVersion: 1, fields: {
     'kind': 'query',
     'correlationId': _safe(correlationId, 128),
-    'sourceAlias': _safe(sourceAlias, 80),
+    'sourceAlias': 'source',
     'dialect': _safe(dialect, 40),
-    'planSummary': _safe(planSummary, 512),
+    'planSummary': _safePlan(planSummary),
     'elapsedMicros': elapsed.inMicroseconds,
     'outcome': _safe(outcome, 64),
     'rows': rows,
     'bytes': bytes,
     'cancelled': cancelled,
   });
+
+  static String _safePlan(String value) {
+    const allowed = <String>{'scan', 'project', 'filter', 'aggregate', 'sort',
+      'limit', 'parameterized', 'batch'};
+    return value.toLowerCase().split(RegExp(r'[^a-z]+'))
+        .where(allowed.contains).take(16).join(' ');
+  }
 
   static String _safe(String value, int maxLength) {
     // Keep only conservative diagnostic label characters; never pass SQL text.
