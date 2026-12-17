@@ -1,5 +1,4 @@
 import 'package:dashboard_connection_engine/connection_engine.dart';
-import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -1,5 +1,5 @@
-import 'connection_parameter_value.dart';
 import '../security/credential_reference.dart';
+import 'connection_parameter_value.dart';
 
 /// Persistable connection metadata. Credentials are referenced by opaque ID only.
 final class ConnectionProfile {

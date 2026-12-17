@@ -10,7 +10,10 @@ abstract interface class ProfileInvalidationPort {
 
 /// Coordinates profile validation/persistence and mandatory source invalidation.
 final class ProfileLifecycleService {
-  const ProfileLifecycleService({required this.profiles, required this.invalidator});
+  const ProfileLifecycleService({
+    required this.profiles,
+    required this.invalidator,
+  });
 
   final ConnectionProfilePort profiles;
   final ProfileInvalidationPort invalidator;
@@ -43,7 +46,9 @@ final class ProfileLifecycleService {
     final names = await profiles.list(context);
     final issues = validateConnectionProfile(
       draft,
-      existingNames: names.where((profile) => profile.id != draft.id).map((profile) => profile.name),
+      existingNames: names
+          .where((profile) => profile.id != draft.id)
+          .map((profile) => profile.name),
       parameterSpecs: parameterSpecs,
     );
     if (issues.isNotEmpty) throw ProfileValidationException(issues);
@@ -65,7 +70,10 @@ final class ProfileLifecycleService {
       try {
         await invalidator.invalidate(change, context);
       } on Object catch (error) {
-        throw ProfileInvalidationException(updated, error.runtimeType.toString());
+        throw ProfileInvalidationException(
+          updated,
+          error.runtimeType.toString(),
+        );
       }
     }
     return updated;

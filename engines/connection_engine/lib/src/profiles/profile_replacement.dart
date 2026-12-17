@@ -6,9 +6,7 @@ final class ProfileReplacement {
   final ConnectionProfile previous;
   final ConnectionProfile current;
 
-  bool get requiresInvalidation =>
-      previous.providerId != current.providerId ||
-      previous.endpoint != current.endpoint ||
-      previous.credential?.id != current.credential?.id ||
-      previous.parameters.toString() != current.parameters.toString();
+  /// Every accepted replacement advances the profile revision, so old sessions
+  /// and derived results must be discarded even for a display-only edit.
+  bool get requiresInvalidation => previous.revision != current.revision;
 }

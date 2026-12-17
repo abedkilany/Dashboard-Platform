@@ -19,6 +19,7 @@
       "paths": [
         "pubspec.yaml",
         "pubspec.lock",
+      ".gitignore",
         "analysis_options.yaml",
         "engines/connection_engine/pubspec.yaml",
         "engines/connection_engine/lib/connection_engine.dart",

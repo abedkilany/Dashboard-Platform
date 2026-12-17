@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
+from datetime import datetime, timezone
 
 
 def normalize(grant: str) -> str:
@@ -43,8 +44,13 @@ def run(*args: str) -> str:
     return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT)
 
 
-def changed_paths(baseline: str) -> list[str]:
-    changes = run("git", "diff", "--name-status", "--find-renames", baseline, "--")
+def changed_paths(range_base: str, range_head: str | None = None) -> list[str]:
+    if range_head:
+        changes = run(
+            "git", "diff", "--name-status", "--find-renames", range_base, range_head, "--"
+        )
+    else:
+        changes = run("git", "diff", "--name-status", "--find-renames", range_base, "--")
     paths: set[str] = set()
     for row in changes.splitlines():
         fields = row.split("\t")
@@ -62,6 +68,14 @@ def main() -> int:
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--worker", required=True, choices=("W1", "W2", "W3"))
     parser.add_argument("--baseline", required=True)
+    parser.add_argument(
+        "--range-base",
+        help="Optional descendant of the pinned baseline; compare only changes after this commit.",
+    )
+    parser.add_argument(
+        "--range-head",
+        help="Optional descendant commit to bound the change set (use with --range-base).",
+    )
     args = parser.parse_args()
     try:
         data = json.loads(Path(args.manifest).read_text())
@@ -69,6 +83,23 @@ def main() -> int:
             raise ValueError("unsupported or missing manifest schema/stage/session")
         if data.get("baselineSha") != args.baseline:
             raise ValueError("manifest baseline SHA does not match requested baseline")
+        expires = datetime.fromisoformat(data["expiresAtUtc"].replace("Z", "+00:00"))
+        if expires.tzinfo is None or datetime.now(timezone.utc) >= expires.astimezone(timezone.utc):
+            raise ValueError("ownership assignment has expired")
+        range_base = args.range_base or args.baseline
+        run("git", "rev-parse", "--verify", range_base + "^{commit}")
+        if subprocess.run(
+            ["git", "merge-base", "--is-ancestor", args.baseline, range_base],
+            check=False,
+        ).returncode != 0:
+            raise ValueError("range base is not a descendant of the pinned main baseline")
+        if args.range_head:
+            run("git", "rev-parse", "--verify", args.range_head + "^{commit}")
+            if subprocess.run(
+                ["git", "merge-base", "--is-ancestor", range_base, args.range_head],
+                check=False,
+            ).returncode != 0:
+                raise ValueError("range head is not a descendant of the selected range base")
         grants_by_worker: dict[str, list[str]] = {}
         for item in data["assignments"]:
             worker = item["worker"]
@@ -81,22 +112,42 @@ def main() -> int:
                 for right in grants[i + 1:]:
                     if overlaps(left, right):
                         raise ValueError(f"overlapping grants for {worker}: {left} / {right}")
+        workers = list(grants_by_worker)
+        for i, left_worker in enumerate(workers):
+            for right_worker in workers[i + 1:]:
+                for left in grants_by_worker[left_worker]:
+                    for right in grants_by_worker[right_worker]:
+                        if overlaps(left, right):
+                            raise ValueError(
+                                f"overlapping grants across {left_worker}/{right_worker}: {left} / {right}"
+                            )
         reserved = data.get("reservedPaths", [])
         grants = grants_by_worker[args.worker]
         for grant in grants:
             for path in reserved:
                 if overlaps(grant, path):
                     raise ValueError(f"grant {grant} overlaps reserved path {path}")
-        violations = [p for p in changed_paths(args.baseline) if not allowed(p, grants)]
+        paths = changed_paths(range_base, args.range_head)
+        violations = [p for p in paths if not allowed(p, grants)]
         if violations:
             print("UNAUTHORIZED PATHS:", *violations, sep="\n  ", file=sys.stderr)
             return 1
         # Reject any symlink inside the repository, including a newly changed path.
-        symlinks = [p for p in changed_paths(args.baseline) if Path(p).is_symlink()]
+        symlinks = []
+        for relative in paths:
+            current = Path(".")
+            for component in PurePosixPath(relative).parts:
+                current /= component
+                if current.is_symlink():
+                    symlinks.append(relative)
+                    break
         if symlinks:
             print("SYMLINK PATHS:", *symlinks, sep="\n  ", file=sys.stderr)
             return 1
-        print(f"OWNERSHIP OK worker={args.worker} changed_paths={len(changed_paths(args.baseline))}")
+        print(
+            f"OWNERSHIP OK worker={args.worker} range_base={range_base} "
+            f"range_head={args.range_head or 'working-tree'} changed_paths={len(paths)}"
+        )
         return 0
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
         print(f"OWNERSHIP BLOCKED: {exc}", file=sys.stderr)

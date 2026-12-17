@@ -1,8 +1,8 @@
 library dashboard_calculation_engine;
 
-export 'package:dashboard_contracts/dashboard_contracts.dart';
-
 import 'package:dashboard_contracts/dashboard_contracts.dart';
+
+export 'package:dashboard_contracts/dashboard_contracts.dart';
 
 /// Stable identifier for this engine's public lifecycle contract.
 const EngineId engineId = EngineId.calculation;
