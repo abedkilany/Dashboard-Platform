@@ -5,21 +5,28 @@ import 'connection_parameter_value.dart';
 final class ConnectionProfile {
   ConnectionProfile({
     required this.id,
+    required this.projectId,
     required this.name,
     required this.providerId,
     required this.endpoint,
+    this.database,
     required this.credential,
     required Map<String, ConnectionParameterValue?> parameters,
     required this.revision,
   }) : parameters = Map.unmodifiable(parameters);
 
   final String id;
+
+  /// Owning project. Profile names are unique within this scope.
+  final String projectId;
   final String name;
   final String providerId;
   final Uri endpoint;
+  final String? database;
   final CredentialReference? credential;
 
   /// Null values are explicit and distinct from an omitted optional parameter.
   final Map<String, ConnectionParameterValue?> parameters;
+  Map<String, ConnectionParameterValue?> get options => parameters;
   final int revision;
 }

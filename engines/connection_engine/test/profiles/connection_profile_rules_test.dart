@@ -6,6 +6,7 @@ void main() {
     test('rejects invalid host, port, and duplicate scoped name (AC-F004)', () {
       final draft = ConnectionProfileDraft(
         id: '',
+        projectId: 'project-1',
         name: 'Warehouse',
         providerId: 'postgresql',
         endpoint: Uri(scheme: 'tcp', host: '', port: 70000),
@@ -23,6 +24,7 @@ void main() {
     test('requires and type-checks provider parameters (AC-F015)', () {
       final draft = ConnectionProfileDraft(
         id: 'p1',
+        projectId: 'project-1',
         name: 'Warehouse',
         providerId: 'postgresql',
         endpoint: Uri(scheme: 'tcp', host: 'db.example', port: 5432),

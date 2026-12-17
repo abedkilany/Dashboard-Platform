@@ -24,10 +24,13 @@ final class ProfileLifecycleService {
     Iterable<ConnectionParameterSpec> parameterSpecs = const [],
   }) async {
     context.checkActive();
+    _requireProjectScope(draft.projectId, context);
     final existing = await profiles.list(context);
     final issues = validateConnectionProfile(
       draft,
-      existingNames: existing.map((profile) => profile.name),
+      existingNames: existing
+          .where((profile) => profile.projectId == draft.projectId)
+          .map((profile) => profile.name),
       parameterSpecs: parameterSpecs,
     );
     if (issues.isNotEmpty) throw ProfileValidationException(issues);
@@ -41,13 +44,19 @@ final class ProfileLifecycleService {
     Iterable<ConnectionParameterSpec> parameterSpecs = const [],
   }) async {
     context.checkActive();
+    _requireProjectScope(draft.projectId, context);
     final existing = await profiles.getById(draft.id, context);
     if (existing == null) throw const ProfileNotFoundException();
+    if (existing.projectId != draft.projectId)
+      throw const ProfileNotFoundException();
     final names = await profiles.list(context);
     final issues = validateConnectionProfile(
       draft,
       existingNames: names
-          .where((profile) => profile.id != draft.id)
+          .where(
+            (profile) =>
+                profile.projectId == draft.projectId && profile.id != draft.id,
+          )
           .map((profile) => profile.name),
       parameterSpecs: parameterSpecs,
     );
@@ -55,10 +64,12 @@ final class ProfileLifecycleService {
     final updated = await profiles.replace(
       ConnectionProfile(
         id: draft.id,
+        projectId: draft.projectId,
         name: draft.name,
         providerId: draft.providerId,
         endpoint: draft.endpoint,
-        credential: existing.credential,
+        database: draft.database,
+        credential: draft.credential ?? existing.credential,
         parameters: draft.parameters,
         revision: expectedRevision + 1,
       ),
@@ -78,6 +89,12 @@ final class ProfileLifecycleService {
     }
     return updated;
   }
+
+  void _requireProjectScope(String projectId, OperationContext context) {
+    if (context.projectId == null || context.projectId != projectId) {
+      throw const ProfileProjectScopeException();
+    }
+  }
 }
 
 final class ProfileValidationException implements Exception {
@@ -87,6 +104,13 @@ final class ProfileValidationException implements Exception {
 
 final class ProfileNotFoundException implements Exception {
   const ProfileNotFoundException();
+}
+
+final class ProfileProjectScopeException implements Exception {
+  const ProfileProjectScopeException();
+  @override
+  String toString() =>
+      'Project scope is required for connection profile access.';
 }
 
 /// Indicates the profile was persisted but dependent source state could not be cleared.

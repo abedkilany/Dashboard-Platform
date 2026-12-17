@@ -1,0 +1,803 @@
+/// Nominal identifiers keep references explicit at engine boundaries.
+typedef SourceId = String;
+typedef DatabaseId = String;
+typedef TableId = String;
+typedef ColumnId = String;
+typedef MetricId = String;
+typedef RequestId = String;
+typedef ProjectId = String;
+typedef VisualId = String;
+typedef RoleId = String;
+
+/// Bounded page request; providers must reject values outside declared limits.
+final class PageRequest {
+  const PageRequest({required this.limit, this.cursor});
+  final int limit;
+  final String? cursor;
+}
+
+final class Page<T> {
+  Page({required List<T> items, this.nextCursor})
+    : items = List<T>.unmodifiable(items);
+  final List<T> items;
+  final String? nextCursor;
+}
+
+/// Versioned extension payload used only where G0.1 names a concept but leaves
+/// its nested fields to the owning stage specification. Never put secrets here.
+class ContractPayload {
+  ContractPayload({
+    required this.schemaVersion,
+    required Map<String, Object?> fields,
+  }) : fields = Map<String, Object?>.unmodifiable(fields);
+  final int schemaVersion;
+  final Map<String, Object?> fields;
+}
+
+final class SessionRef {
+  const SessionRef(this.value);
+  final String value;
+}
+
+final class CapabilitySet {
+  CapabilitySet({
+    required Set<String> operations,
+    required Set<String> authModes,
+    required Set<String> features,
+    required Map<String, String> unsupportedReasons,
+  }) : operations = Set<String>.unmodifiable(operations),
+       authModes = Set<String>.unmodifiable(authModes),
+       features = Set<String>.unmodifiable(features),
+       unsupportedReasons = Map<String, String>.unmodifiable(
+         unsupportedReasons,
+       );
+  final Set<String> operations;
+  final Set<String> authModes;
+  final Set<String> features;
+  final Map<String, String> unsupportedReasons;
+}
+
+final class ExecutionBudget {
+  const ExecutionBudget({
+    required this.maxRows,
+    required this.maxBytes,
+    required this.timeout,
+    required this.maxConcurrency,
+  });
+  final int maxRows;
+  final int maxBytes;
+  final Duration timeout;
+  final int maxConcurrency;
+}
+
+final class RequiredScope extends ContractPayload {
+  RequiredScope({required super.schemaVersion, required super.fields});
+}
+
+final class ObservedGrants extends ContractPayload {
+  ObservedGrants({required super.schemaVersion, required super.fields});
+}
+
+final class PermissionEvidence {
+  const PermissionEvidence({
+    required this.kind,
+    required this.reference,
+    required this.observedAt,
+  });
+  final String kind;
+  final String reference;
+  final DateTime observedAt;
+}
+
+enum PermissionState { granted, denied, unknown }
+
+final class PermissionItem {
+  const PermissionItem({required this.operation, required this.state});
+  final String operation;
+  final PermissionState state;
+}
+
+/// G0.1 report shape. Evidence references must be redacted and safe to persist.
+final class PermissionReport {
+  PermissionReport({
+    required this.scope,
+    required List<PermissionItem> required,
+    required List<PermissionItem> observed,
+    required List<PermissionItem> unknown,
+    required List<PermissionItem> excess,
+    required List<PermissionEvidence> evidence,
+    required this.checkedAt,
+    required this.revision,
+  }) : required = List<PermissionItem>.unmodifiable(required),
+       observed = List<PermissionItem>.unmodifiable(observed),
+       unknown = List<PermissionItem>.unmodifiable(unknown),
+       excess = List<PermissionItem>.unmodifiable(excess),
+       evidence = List<PermissionEvidence>.unmodifiable(evidence);
+
+  final RequiredScope scope;
+  final List<PermissionItem> required;
+  final List<PermissionItem> observed;
+  final List<PermissionItem> unknown;
+  final List<PermissionItem> excess;
+  final List<PermissionEvidence> evidence;
+  final DateTime checkedAt;
+  final int revision;
+}
+
+final class CatalogDatabase extends ContractPayload {
+  CatalogDatabase({required super.schemaVersion, required super.fields});
+}
+
+final class SchemaColumn {
+  const SchemaColumn({
+    required this.id,
+    required this.physicalName,
+    required this.logicalType,
+    required this.nullable,
+    this.precision,
+    this.scale,
+  });
+  final ColumnId id;
+  final String physicalName;
+  final String logicalType;
+  final bool nullable;
+  final int? precision;
+  final int? scale;
+}
+
+final class SchemaTable {
+  SchemaTable({
+    required this.id,
+    required this.physicalName,
+    required List<SchemaColumn> columns,
+  }) : columns = List<SchemaColumn>.unmodifiable(columns);
+  final TableId id;
+  final String physicalName;
+  final List<SchemaColumn> columns;
+}
+
+final class SchemaKey {
+  SchemaKey({
+    required this.id,
+    required this.tableId,
+    required List<ColumnId> columns,
+    required this.isPrimary,
+  }) : columns = List<ColumnId>.unmodifiable(columns);
+  final String id;
+  final TableId tableId;
+  final List<ColumnId> columns;
+  final bool isPrimary;
+}
+
+/// Stable source/database snapshot with an explicit schema fingerprint.
+final class SchemaSnapshot {
+  SchemaSnapshot({
+    required this.sourceId,
+    required this.databaseId,
+    required List<SchemaTable> tables,
+    required List<SchemaColumn> columns,
+    required List<SchemaKey> keys,
+    required this.revision,
+    required this.fingerprint,
+  }) : tables = List<SchemaTable>.unmodifiable(tables),
+       columns = List<SchemaColumn>.unmodifiable(columns),
+       keys = List<SchemaKey>.unmodifiable(keys);
+  final SourceId sourceId;
+  final DatabaseId databaseId;
+  final List<SchemaTable> tables;
+  final List<SchemaColumn> columns;
+  final List<SchemaKey> keys;
+  final int revision;
+  final String fingerprint;
+}
+
+final class SchemaDelta extends ContractPayload {
+  SchemaDelta({required super.schemaVersion, required super.fields});
+}
+
+final class Projection extends ContractPayload {
+  Projection({required super.schemaVersion, required super.fields});
+}
+
+/// Tagged scalar values preserve null/decimal semantics across providers.
+sealed class TypedValue {
+  const TypedValue();
+}
+
+final class NullValue extends TypedValue {
+  const NullValue();
+}
+
+final class BooleanValue extends TypedValue {
+  const BooleanValue(this.value);
+  final bool value;
+}
+
+final class IntegerValue extends TypedValue {
+  const IntegerValue(this.value);
+  final int value;
+}
+
+/// Decimal is represented as a canonical decimal string, never binary float.
+final class DecimalValue extends TypedValue {
+  const DecimalValue(this.value);
+  final String value;
+}
+
+final class TextValue extends TypedValue {
+  const TextValue(this.value);
+  final String value;
+}
+
+final class DateTimeValue extends TypedValue {
+  const DateTimeValue(this.value);
+  final DateTime value;
+}
+
+final class BinaryValue extends TypedValue {
+  BinaryValue(List<int> value) : value = List<int>.unmodifiable(value);
+  final List<int> value;
+}
+
+final class QueryColumn {
+  const QueryColumn({
+    required this.id,
+    required this.name,
+    required this.logicalType,
+    this.nullable = true,
+  });
+  final ColumnId id;
+  final String name;
+  final String logicalType;
+  final bool nullable;
+}
+
+/// Bounded typed page of query results; no implicit full-table materialization.
+final class QueryBatch {
+  QueryBatch({
+    required List<QueryColumn> columns,
+    required List<List<TypedValue>> rows,
+    this.continuation,
+    required this.partial,
+    List<String> warnings = const <String>[],
+  }) : columns = List<QueryColumn>.unmodifiable(columns),
+       rows = List<List<TypedValue>>.unmodifiable(
+         rows.map(List<TypedValue>.unmodifiable),
+       ),
+       warnings = List<String>.unmodifiable(warnings);
+  final List<QueryColumn> columns;
+  final List<List<TypedValue>> rows;
+  final String? continuation;
+  final bool partial;
+  final List<String> warnings;
+}
+
+final class QueryResultMeta {
+  const QueryResultMeta({
+    required this.elapsed,
+    required this.rows,
+    required this.bytes,
+    required this.sourceRevision,
+    required this.cacheHit,
+    required this.complete,
+  });
+  final Duration elapsed;
+  final int rows;
+  final int bytes;
+  final int sourceRevision;
+  final bool cacheHit;
+  final bool complete;
+}
+
+final class QueryValue extends ContractPayload {
+  QueryValue({required super.schemaVersion, required super.fields});
+}
+
+final class QueryParameter {
+  const QueryParameter({required this.name, required this.value});
+  final String name;
+  final TypedValue value;
+}
+
+final class QueryPredicate extends ContractPayload {
+  QueryPredicate({required super.schemaVersion, required super.fields});
+}
+
+final class QueryAggregate extends ContractPayload {
+  QueryAggregate({required super.schemaVersion, required super.fields});
+}
+
+final class QuerySort {
+  const QuerySort({required this.columnId, required this.ascending});
+  final ColumnId columnId;
+  final bool ascending;
+}
+
+final class SecurityScope {
+  const SecurityScope({required this.principalId, this.roleId});
+  final String principalId;
+  final RoleId? roleId;
+}
+
+/// G0.1 query plan shape; AST and predicate grammar are stage-owned specs.
+final class QueryPlan {
+  QueryPlan({
+    required List<SourceId> sourceScopes,
+    required this.ast,
+    required List<QueryParameter> parameterValues,
+    required List<ColumnId> projection,
+    required List<QueryPredicate> filters,
+    required List<QueryAggregate> aggregates,
+    required List<QuerySort> order,
+    required this.limit,
+    required this.securityScope,
+    required this.revision,
+  }) : sourceScopes = List<SourceId>.unmodifiable(sourceScopes),
+       parameterValues = List<QueryParameter>.unmodifiable(parameterValues),
+       projection = List<ColumnId>.unmodifiable(projection),
+       filters = List<QueryPredicate>.unmodifiable(filters),
+       aggregates = List<QueryAggregate>.unmodifiable(aggregates),
+       order = List<QuerySort>.unmodifiable(order);
+  final List<SourceId> sourceScopes;
+  final RelationalQueryAst ast;
+  final List<QueryParameter> parameterValues;
+  final List<ColumnId> projection;
+  final List<QueryPredicate> filters;
+  final List<QueryAggregate> aggregates;
+  final List<QuerySort> order;
+  final int limit;
+  final SecurityScope securityScope;
+  final int revision;
+}
+
+final class RelationalQueryAst extends ContractPayload {
+  RelationalQueryAst({required super.schemaVersion, required super.fields});
+}
+
+final class AuthorizedPlan extends ContractPayload {
+  AuthorizedPlan({required super.schemaVersion, required super.fields});
+}
+
+final class PlanSummary extends ContractPayload {
+  PlanSummary({required super.schemaVersion, required super.fields});
+}
+
+final class RelationshipTableRef {
+  const RelationshipTableRef({
+    required this.id,
+    required this.sourceId,
+    required this.tableId,
+  });
+  final String id;
+  final SourceId sourceId;
+  final TableId tableId;
+}
+
+enum RelationshipCardinality { oneToOne, oneToMany, manyToMany }
+
+enum FilterDirection { single, both }
+
+final class RelationshipEdge {
+  const RelationshipEdge({
+    required this.fromColumn,
+    required this.toColumn,
+    required this.cardinality,
+    required this.direction,
+    required this.active,
+  });
+  final ColumnId fromColumn;
+  final ColumnId toColumn;
+  final RelationshipCardinality cardinality;
+  final FilterDirection direction;
+  final bool active;
+}
+
+final class RelationshipGraph {
+  RelationshipGraph({
+    required List<RelationshipTableRef> tables,
+    required List<RelationshipEdge> edges,
+    required List<ContractPayload> hierarchies,
+    this.calendar,
+    required this.revision,
+  }) : tables = List<RelationshipTableRef>.unmodifiable(tables),
+       edges = List<RelationshipEdge>.unmodifiable(edges),
+       hierarchies = List<ContractPayload>.unmodifiable(hierarchies);
+  final List<RelationshipTableRef> tables;
+  final List<RelationshipEdge> edges;
+  final List<ContractPayload> hierarchies;
+  final ContractPayload? calendar;
+  final int revision;
+}
+
+final class ModelValidation extends ContractPayload {
+  ModelValidation({required super.schemaVersion, required super.fields});
+}
+
+final class JoinPath extends ContractPayload {
+  JoinPath({required super.schemaVersion, required super.fields});
+}
+
+final class TransformStep {
+  TransformStep({
+    required this.id,
+    required this.operator,
+    required Map<String, TypedValue> args,
+    this.inputRef,
+  }) : args = Map<String, TypedValue>.unmodifiable(args);
+  final String id;
+  final String operator;
+  final Map<String, TypedValue> args;
+  final String? inputRef;
+}
+
+final class TransformPlan {
+  TransformPlan({required List<TransformStep> steps, required this.revision})
+    : steps = List<TransformStep>.unmodifiable(steps);
+  final List<TransformStep> steps;
+  final int revision;
+}
+
+final class TransformValidation extends ContractPayload {
+  TransformValidation({required super.schemaVersion, required super.fields});
+}
+
+final class MetricGrain extends ContractPayload {
+  MetricGrain({required super.schemaVersion, required super.fields});
+}
+
+final class MetricInput extends ContractPayload {
+  MetricInput({required super.schemaVersion, required super.fields});
+}
+
+final class MetricDatePolicy extends ContractPayload {
+  MetricDatePolicy({required super.schemaVersion, required super.fields});
+}
+
+final class MetricNullPolicy extends ContractPayload {
+  MetricNullPolicy({required super.schemaVersion, required super.fields});
+}
+
+/// Definition shape from G0.1; expression and policy internals remain typed
+/// extension DTOs until the calculation specification fixes their grammar.
+final class MetricDefinition {
+  MetricDefinition({
+    required this.id,
+    required this.expressionAst,
+    required this.grain,
+    required this.unit,
+    required List<MetricInput> requiredInputs,
+    required List<ColumnId> dimensions,
+    required this.datePolicy,
+    required this.nullPolicy,
+    required this.revision,
+  }) : requiredInputs = List<MetricInput>.unmodifiable(requiredInputs),
+       dimensions = List<ColumnId>.unmodifiable(dimensions);
+  final MetricId id;
+  final ExpressionAst expressionAst;
+  final MetricGrain grain;
+  final String unit;
+  final List<MetricInput> requiredInputs;
+  final List<ColumnId> dimensions;
+  final MetricDatePolicy datePolicy;
+  final MetricNullPolicy nullPolicy;
+  final int revision;
+}
+
+final class InputSpec extends ContractPayload {
+  InputSpec({required super.schemaVersion, required super.fields});
+}
+
+final class BindingCandidate extends ContractPayload {
+  BindingCandidate({required super.schemaVersion, required super.fields});
+}
+
+final class JoinRef extends ContractPayload {
+  JoinRef({required super.schemaVersion, required super.fields});
+}
+
+final class MetricBinding {
+  MetricBinding({
+    required this.metricId,
+    required List<ColumnId> sourceColumnRefs,
+    required List<JoinRef> joins,
+    required this.validatedAgainst,
+    required this.validationState,
+    required this.revision,
+  }) : sourceColumnRefs = List<ColumnId>.unmodifiable(sourceColumnRefs),
+       joins = List<JoinRef>.unmodifiable(joins);
+  final MetricId metricId;
+  final List<ColumnId> sourceColumnRefs;
+  final List<JoinRef> joins;
+  final String validatedAgainst;
+  final String validationState;
+  final int revision;
+}
+
+final class ValidationReport extends ContractPayload {
+  ValidationReport({required super.schemaVersion, required super.fields});
+}
+
+final class MetricValidation extends ContractPayload {
+  MetricValidation({required super.schemaVersion, required super.fields});
+}
+
+final class MetricGraph extends ContractPayload {
+  MetricGraph({required super.schemaVersion, required super.fields});
+}
+
+final class ExpressionAst extends ContractPayload {
+  ExpressionAst({required super.schemaVersion, required super.fields});
+}
+
+final class TypedExpression extends ContractPayload {
+  TypedExpression({required super.schemaVersion, required super.fields});
+}
+
+final class TypedResult {
+  const TypedResult(this.value);
+  final TypedValue value;
+}
+
+final class VisualSpec {
+  VisualSpec({
+    required this.id,
+    required this.type,
+    required List<VisualBinding> bindings,
+    required this.format,
+    required this.style,
+    required this.interaction,
+    required this.revision,
+  }) : bindings = List<VisualBinding>.unmodifiable(bindings);
+  final VisualId id;
+  final String type;
+  final List<VisualBinding> bindings;
+  final FormatSpec format;
+  final VisualStyle style;
+  final VisualInteraction interaction;
+  final int revision;
+}
+
+final class VisualBinding {
+  const VisualBinding({required this.role, required this.columnId});
+  final String role;
+  final ColumnId columnId;
+}
+
+final class VisualStyle extends ContractPayload {
+  VisualStyle({required super.schemaVersion, required super.fields});
+}
+
+final class VisualInteraction extends ContractPayload {
+  VisualInteraction({required super.schemaVersion, required super.fields});
+}
+
+final class VisualValidation extends ContractPayload {
+  VisualValidation({required super.schemaVersion, required super.fields});
+}
+
+final class VisualData extends ContractPayload {
+  VisualData({required super.schemaVersion, required super.fields});
+}
+
+final class FilterIntent extends ContractPayload {
+  FilterIntent({required super.schemaVersion, required super.fields});
+}
+
+final class DashboardPage {
+  const DashboardPage({
+    required this.id,
+    required this.name,
+    required this.sortOrder,
+  });
+  final String id;
+  final String name;
+  final int sortOrder;
+}
+
+final class DashboardLayout extends ContractPayload {
+  DashboardLayout({required super.schemaVersion, required super.fields});
+}
+
+final class DashboardTheme extends ContractPayload {
+  DashboardTheme({required super.schemaVersion, required super.fields});
+}
+
+final class DashboardDocument {
+  DashboardDocument({
+    required this.id,
+    required List<DashboardPage> pages,
+    required List<VisualSpec> visuals,
+    required this.layout,
+    required this.theme,
+    required List<ContractPayload> bookmarks,
+    required this.revision,
+  }) : pages = List<DashboardPage>.unmodifiable(pages),
+       visuals = List<VisualSpec>.unmodifiable(visuals),
+       bookmarks = List<ContractPayload>.unmodifiable(bookmarks);
+  final String id;
+  final List<DashboardPage> pages;
+  final List<VisualSpec> visuals;
+  final DashboardLayout layout;
+  final DashboardTheme theme;
+  final List<ContractPayload> bookmarks;
+  final int revision;
+}
+
+final class DashboardCommand extends ContractPayload {
+  DashboardCommand({required super.schemaVersion, required super.fields});
+}
+
+final class LayoutValidation extends ContractPayload {
+  LayoutValidation({required super.schemaVersion, required super.fields});
+}
+
+final class SetupState extends ContractPayload {
+  SetupState({required super.schemaVersion, required super.fields});
+}
+
+final class FilterSelection extends ContractPayload {
+  FilterSelection({required super.schemaVersion, required super.fields});
+}
+
+final class FilterContext {
+  FilterContext({
+    required this.reportId,
+    this.pageId,
+    this.visualId,
+    this.roleId,
+    required List<FilterSelection> selection,
+    required this.revision,
+  }) : selection = List<FilterSelection>.unmodifiable(selection);
+  final String reportId;
+  final String? pageId;
+  final String? visualId;
+  final RoleId? roleId;
+  final List<FilterSelection> selection;
+  final int revision;
+}
+
+final class EffectiveFilter extends ContractPayload {
+  EffectiveFilter({required super.schemaVersion, required super.fields});
+}
+
+enum RefreshMode { manual, scheduled, incremental, directQuery }
+
+final class PartitionRange {
+  const PartitionRange({required this.start, required this.end});
+  final DateTime start;
+  final DateTime end;
+}
+
+/// Refresh policy fields defined in G0.1; interval semantics use Duration and
+/// zone is an IANA identifier.
+final class RefreshPolicy {
+  const RefreshPolicy({
+    required this.mode,
+    this.interval,
+    this.partitionRange,
+    this.retention,
+    this.zone,
+  });
+  final RefreshMode mode;
+  final Duration? interval;
+  final PartitionRange? partitionRange;
+  final Duration? retention;
+  final String? zone;
+}
+
+final class JobRef {
+  const JobRef(this.value);
+  final String value;
+}
+
+final class RefreshEvent extends ContractPayload {
+  RefreshEvent({required super.schemaVersion, required super.fields});
+}
+
+final class PerformanceSample extends ContractPayload {
+  PerformanceSample({required super.schemaVersion, required super.fields});
+}
+
+final class PerformanceReport extends ContractPayload {
+  PerformanceReport({required super.schemaVersion, required super.fields});
+}
+
+final class Recommendation extends ContractPayload {
+  Recommendation({required super.schemaVersion, required super.fields});
+}
+
+final class CacheKey {
+  const CacheKey(this.value);
+  final String value;
+}
+
+final class CacheEntry extends ContractPayload {
+  CacheEntry({required super.schemaVersion, required super.fields});
+}
+
+enum SecurityAction { connect, query, preview, refresh, export, persist }
+
+final class SecurityResource {
+  const SecurityResource({required this.kind, required this.id});
+  final String kind;
+  final String id;
+}
+
+final class PolicyDecision extends ContractPayload {
+  PolicyDecision({required super.schemaVersion, required super.fields});
+}
+
+enum ExportFormat { pdf, csv, pbids, template, project }
+
+enum ExportScope { report, page, visual, data, project }
+
+/// Export request shape from G0.1.
+final class ExportRequest {
+  const ExportRequest({
+    required this.format,
+    required this.scope,
+    required this.filter,
+    this.role,
+    required this.revision,
+    required this.outputRef,
+  });
+  final ExportFormat format;
+  final ExportScope scope;
+  final FilterContext filter;
+  final RoleId? role;
+  final int revision;
+  final OutputRef outputRef;
+}
+
+final class ExportArtifact extends ContractPayload {
+  ExportArtifact({required super.schemaVersion, required super.fields});
+}
+
+final class SafeEvent extends ContractPayload {
+  SafeEvent({required super.schemaVersion, required super.fields});
+}
+
+final class DiagnosticBundle extends ContractPayload {
+  DiagnosticBundle({required super.schemaVersion, required super.fields});
+}
+
+final class LocaleTag {
+  const LocaleTag(this.value);
+  final String value;
+}
+
+final class FormatSpec extends ContractPayload {
+  FormatSpec({required super.schemaVersion, required super.fields});
+}
+
+final class UpdateManifest extends ContractPayload {
+  UpdateManifest({required super.schemaVersion, required super.fields});
+}
+
+final class Verification extends ContractPayload {
+  Verification({required super.schemaVersion, required super.fields});
+}
+
+final class UpdatePlan extends ContractPayload {
+  UpdatePlan({required super.schemaVersion, required super.fields});
+}
+
+final class InputRef {
+  const InputRef(this.value);
+  final String value;
+}
+
+final class OutputRef {
+  const OutputRef(this.value);
+  final String value;
+}
+
+final class ClockToken {
+  const ClockToken(this.value);
+  final int value;
+}
+
+abstract interface class Clock {
+  DateTime utcNow();
+  Duration elapsedSince(ClockToken token);
+}

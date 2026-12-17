@@ -9,22 +9,22 @@
 - `a12b66042032235f0430cae36f461abe2e685e25` — workspace manifests, initial engine barrels, design/gateway foundations and ownership guard.
 - `9f2b2d231b54ca57509fd087fd3c265bcbeb19d8` — available exact test dev-dependency pin (`1.27.0`, pending owner approval).
 - `d29f2973903a244e5ec7c94fddd9f2f216348a6b` — resolved lockfile and dependency/license evidence.
-- Follow-up W1 changes for engine-barrel ordering and range-aware guard are pending commit.
+- Follow-up W1 changes for engine-barrel ordering and range-aware guard: `0b2778a34b7966c49a963b9eca3ccdee7ad4d005` and `66b4b323aa66d46477192fecb69ec815652e2818`. Additive G0.1 engine ports/DTOs, project-scoped profile contracts and F005 orchestration are in the current follow-up commit.
 
 ## Implemented
 
-- Public Dart contracts include the 21 `EngineId`s, common lifecycle/capability/result types, cancellation/deadline context, opaque credential references and vault port, typed connection parameters/profile port, and project storage DTO/port/errors.
+- Public Dart contracts include the 21 engine-specific ports plus connector/platform infrastructure ports; common lifecycle/capability/result types; cancellation/deadline context; opaque credential references and vault port; typed connection parameters/profile port; and project storage DTO/port/errors. The G0.1 shapes for queries/batches, schema, permissions, relationships, transforms, metrics/bindings, filters, visuals, dashboards, refresh, export and projects are materialized in nominal immutable DTOs. Project context and project-owned profiles carry explicit project IDs; profile uniqueness is project-scoped.
 - Connection profile validation and lifecycle orchestration covers duplicate names, endpoint/typed parameter validation, optimistic revision replacement and post-persistence invalidation notification.
 - Root Pub workspace, one generated lockfile, package shells/barrels for all 21 engines, test fixture helpers, design-system tokens, gateway protocol envelope, and Flutter SDK pin metadata were added.
 - `tools/check_ownership.py` and `docs/ownership/D01-S01.json` check normalized path grants, intra/inter-worker overlap, reserved paths, pinned baseline ancestry, expiry, changed/renamed paths and symlink traversal. Range-base/head support isolates worker commits when shared bootstrap commits are cherry-picked.
 
 ## F-ID and contract gaps
 
-F004/F014/F015 have validation and public lifecycle pieces, but a concrete profile persistence adapter and integrated live session/cache invalidation remain pending. F005 vault-to-profile save/reconnect wiring is not implemented in W1. The 21 engine packages currently expose generic lifecycle shells; engine-specific typed ports from G0.1 are not all materialized. The design system contains tokens only; the gateway protocol envelope does not yet define full tagged value encoding/transport. These gaps prevent D01 acceptance.
+F004/F014/F015 have validation, project-scoped public lifecycle pieces, and typed parameters; a concrete profile persistence adapter remains pending. F005 vault-to-profile save/reconnect orchestration is implemented through injected vault/connector ports, with best-effort rollback surfaced as a typed failure and `SecretMaterial.dispose()` in `finally`. F014 invalidation is exposed through a narrow injected port; composed session/cache invalidation remains deferred to composition. F118 is implemented in W2's vault revocation adapter; end-to-end composition remains pending. Concrete engine adapters remain owned by later work. Several nested DTO fields remain generic only where G0.1 gives no field grammar; see [contract API gaps](contract-api-gaps.md). The design system contains tokens only; the gateway protocol envelope does not yet define transport encoding. These gaps prevent D01 acceptance.
 
 ## Test sources
 
-Authored profile validator and lifecycle source tests in `engines/connection_engine/test/profiles/`; fixtures are in `core/testing`. **All tests are NOT RUN**, as required by Part A. No build or application launch was performed.
+Authored engine-port DTO surface tests in `core/contracts/test/` and profile validator/lifecycle/credential source tests in `engines/connection_engine/test/profiles/`; fixtures are in `core/testing`. **All tests are NOT RUN**, as required by Part A. No build or application launch was performed.
 
 ## SDK, dependencies and static checks
 

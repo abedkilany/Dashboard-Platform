@@ -1,8 +1,11 @@
 import '../operation/operation_context.dart';
+import '../security/credential_reference.dart';
 import 'connection_parameter_value.dart';
 import 'connection_profile.dart';
 
 abstract interface class ConnectionProfilePort {
+  /// All methods are scoped to `context.projectId`; implementations must fail
+  /// closed when projectId is absent and never return another project's profile.
   Future<ConnectionProfile> create(
     ConnectionProfileDraft draft,
     OperationContext context,
@@ -24,14 +27,34 @@ abstract interface class ConnectionProfilePort {
 final class ConnectionProfileDraft {
   const ConnectionProfileDraft({
     required this.id,
+    required this.projectId,
     required this.name,
     required this.providerId,
     required this.endpoint,
+    this.database,
     this.parameters = const {},
+    this.credential,
   });
   final String id;
+  final String projectId;
   final String name;
   final String providerId;
   final Uri endpoint;
+  final String? database;
   final Map<String, ConnectionParameterValue?> parameters;
+
+  /// Opaque vault reference only; never credential bytes.
+  final CredentialReference? credential;
+
+  ConnectionProfileDraft withCredential(CredentialReference reference) =>
+      ConnectionProfileDraft(
+        id: id,
+        projectId: projectId,
+        name: name,
+        providerId: providerId,
+        endpoint: endpoint,
+        database: database,
+        parameters: parameters,
+        credential: reference,
+      );
 }

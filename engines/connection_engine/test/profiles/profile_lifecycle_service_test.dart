@@ -14,6 +14,38 @@ void main() {
     );
   });
 
+  test('same profile name is permitted in a different project scope', () async {
+    final store = _Profiles()
+      ..items['other-project'] = _profile(
+        'other-project',
+        'Warehouse',
+        projectId: 'project-2',
+      );
+    final service = ProfileLifecycleService(
+      profiles: store,
+      invalidator: _Invalidator(),
+    );
+    final created = await service.create(
+      _draft('new', 'Warehouse'),
+      _context(),
+    );
+    expect(created.projectId, 'project-1');
+  });
+
+  test('create rejects a context scoped to a different project', () async {
+    final service = ProfileLifecycleService(
+      profiles: _Profiles(),
+      invalidator: _Invalidator(),
+    );
+    expect(
+      () => service.create(
+        _draft('p1', 'Warehouse'),
+        _context(projectId: 'project-2'),
+      ),
+      throwsA(isA<ProfileProjectScopeException>()),
+    );
+  });
+
   test('replace invalidates prior source state after persistence', () async {
     final store = _Profiles()..items['p1'] = _profile('p1', 'Warehouse');
     final invalidator = _Invalidator();
@@ -31,10 +63,11 @@ void main() {
   });
 }
 
-OperationContext _context() => OperationContext(
+OperationContext _context({String projectId = 'project-1'}) => OperationContext(
   correlationId: 'test',
   cancellation: CancellationToken(),
   deadline: DateTime.utc(2099),
+  projectId: projectId,
 );
 
 ConnectionProfileDraft _draft(
@@ -43,13 +76,19 @@ ConnectionProfileDraft _draft(
   String host = 'db.example',
 }) => ConnectionProfileDraft(
   id: id,
+  projectId: 'project-1',
   name: name,
   providerId: 'postgresql',
   endpoint: Uri(scheme: 'tcp', host: host, port: 5432),
 );
 
-ConnectionProfile _profile(String id, String name) => ConnectionProfile(
+ConnectionProfile _profile(
+  String id,
+  String name, {
+  String projectId = 'project-1',
+}) => ConnectionProfile(
   id: id,
+  projectId: projectId,
   name: name,
   providerId: 'postgresql',
   endpoint: Uri(scheme: 'tcp', host: 'db.example', port: 5432),
@@ -68,6 +107,7 @@ final class _Profiles implements ConnectionProfilePort {
   ) async {
     final profile = ConnectionProfile(
       id: draft.id,
+      projectId: draft.projectId,
       name: draft.name,
       providerId: draft.providerId,
       endpoint: draft.endpoint,
