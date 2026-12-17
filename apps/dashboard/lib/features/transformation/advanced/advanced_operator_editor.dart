@@ -48,12 +48,28 @@ final class _AdvancedOperatorEditorState extends State<AdvancedOperatorEditor> {
 
   List<String> get _options => switch (_kind) {
     AdvancedOperatorKind.splitColumn => <String>['null', 'empty', 'error'],
-    AdvancedOperatorKind.combineColumns => <String>['propagate', 'empty', 'skip'],
+    AdvancedOperatorKind.combineColumns => <String>[
+      'propagate',
+      'empty',
+      'skip',
+    ],
     AdvancedOperatorKind.replaceValue => <String>['ordinal', 'caseInsensitive'],
-    AdvancedOperatorKind.group => <String>['sum', 'countRows', 'countValues', 'min', 'max'],
+    AdvancedOperatorKind.group => <String>[
+      'sum',
+      'countRows',
+      'countValues',
+      'min',
+      'max',
+    ],
     AdvancedOperatorKind.nestedJoin => <String>['inner', 'left', 'full'],
     AdvancedOperatorKind.append => <String>['strictSchema'],
-    AdvancedOperatorKind.pivot => <String>['none', 'sum', 'min', 'max', 'countValues'],
+    AdvancedOperatorKind.pivot => <String>[
+      'none',
+      'sum',
+      'min',
+      'max',
+      'countValues',
+    ],
     AdvancedOperatorKind.unpivot => <String>['includeNulls', 'omitNulls'],
   };
 
@@ -69,7 +85,8 @@ final class _AdvancedOperatorEditorState extends State<AdvancedOperatorEditor> {
   };
 
   bool get _usesDelimiter =>
-      _kind == AdvancedOperatorKind.splitColumn || _kind == AdvancedOperatorKind.combineColumns;
+      _kind == AdvancedOperatorKind.splitColumn ||
+      _kind == AdvancedOperatorKind.combineColumns;
 
   bool get _usesOutputName =>
       _kind == AdvancedOperatorKind.splitColumn ||
@@ -80,7 +97,8 @@ final class _AdvancedOperatorEditorState extends State<AdvancedOperatorEditor> {
   bool get _usesReplacementValues => _kind == AdvancedOperatorKind.replaceValue;
 
   bool get _usesLimit =>
-      _kind == AdvancedOperatorKind.nestedJoin || _kind == AdvancedOperatorKind.pivot;
+      _kind == AdvancedOperatorKind.nestedJoin ||
+      _kind == AdvancedOperatorKind.pivot;
 
   int get _minimumColumns => switch (_kind) {
     AdvancedOperatorKind.splitColumn || AdvancedOperatorKind.replaceValue => 1,
@@ -98,7 +116,8 @@ final class _AdvancedOperatorEditorState extends State<AdvancedOperatorEditor> {
   };
 
   String get _columnHint => switch (_kind) {
-    AdvancedOperatorKind.splitColumn || AdvancedOperatorKind.replaceValue => 'Choose one source column',
+    AdvancedOperatorKind.splitColumn ||
+    AdvancedOperatorKind.replaceValue => 'Choose one source column',
     AdvancedOperatorKind.combineColumns => 'Choose columns in output order',
     AdvancedOperatorKind.group => 'Choose group keys and aggregate source',
     AdvancedOperatorKind.nestedJoin => 'Choose left and right join keys',
@@ -147,20 +166,24 @@ final class _AdvancedOperatorEditorState extends State<AdvancedOperatorEditor> {
   @override
   Widget build(BuildContext context) {
     final options = _options;
-    final selectedOption = options.contains(_selectedOption) ? _selectedOption : null;
+    final selectedOption = options.contains(_selectedOption)
+        ? _selectedOption
+        : null;
     return Form(
       key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           DropdownButtonFormField<AdvancedOperatorKind>(
-            value: _kind,
+            initialValue: _kind,
             decoration: const InputDecoration(labelText: 'Transformation'),
             items: AdvancedOperatorKind.values
-                .map((kind) => DropdownMenuItem<AdvancedOperatorKind>(
-                      value: kind,
-                      child: Text(_labelFor(kind)),
-                    ))
+                .map(
+                  (kind) => DropdownMenuItem<AdvancedOperatorKind>(
+                    value: kind,
+                    child: Text(_labelFor(kind)),
+                  ),
+                )
                 .toList(),
             onChanged: _selectKind,
           ),
@@ -171,7 +194,10 @@ final class _AdvancedOperatorEditorState extends State<AdvancedOperatorEditor> {
             const Text('Select the required columns to continue.'),
           if (_minimumInputs > 0) ...<Widget>[
             const SizedBox(height: 12),
-            Text('Input references', style: Theme.of(context).textTheme.labelLarge),
+            Text(
+              'Input references',
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
             _buildInputChoices(context),
             if (_selectedInputs.length < _minimumInputs)
               const Text('Select at least two input references.'),
@@ -183,15 +209,21 @@ final class _AdvancedOperatorEditorState extends State<AdvancedOperatorEditor> {
             _textField(_replacementValue, 'Replacement value'),
           ],
           DropdownButtonFormField<String>(
-            value: selectedOption,
+            initialValue: selectedOption,
             decoration: InputDecoration(labelText: _optionLabel),
             items: options
-                .map((option) => DropdownMenuItem<String>(value: option, child: Text(option)))
+                .map(
+                  (option) => DropdownMenuItem<String>(
+                    value: option,
+                    child: Text(option),
+                  ),
+                )
                 .toList(),
             onChanged: (value) => setState(() => _selectedOption = value),
             validator: (value) => value == null ? 'Choose an option.' : null,
           ),
-          if (_usesLimit) _textField(_limit, 'Maximum output size', numeric: true),
+          if (_usesLimit)
+            _textField(_limit, 'Maximum output size', numeric: true),
           const SizedBox(height: 16),
           FilledButton(onPressed: _submit, child: const Text('Add step draft')),
         ],
@@ -202,40 +234,55 @@ final class _AdvancedOperatorEditorState extends State<AdvancedOperatorEditor> {
   Widget _buildColumnChoices(BuildContext context) => Wrap(
     spacing: 8,
     runSpacing: 4,
-    children: widget.columns.map((column) => FilterChip(
-      label: Text(column.label),
-      selected: _selectedColumns.contains(column.id),
-      onSelected: (selected) => setState(() {
-        selected ? _selectedColumns.add(column.id) : _selectedColumns.remove(column.id);
-      }),
-    )).toList(),
+    children: widget.columns
+        .map(
+          (column) => FilterChip(
+            label: Text(column.label),
+            selected: _selectedColumns.contains(column.id),
+            onSelected: (selected) => setState(() {
+              selected
+                  ? _selectedColumns.add(column.id)
+                  : _selectedColumns.remove(column.id);
+            }),
+          ),
+        )
+        .toList(),
   );
 
   Widget _buildInputChoices(BuildContext context) => Wrap(
     spacing: 8,
     runSpacing: 4,
-    children: widget.inputReferences.map((reference) => FilterChip(
-      label: Text(reference),
-      selected: _selectedInputs.contains(reference),
-      onSelected: (selected) => setState(() {
-        selected ? _selectedInputs.add(reference) : _selectedInputs.remove(reference);
-      }),
-    )).toList(),
+    children: widget.inputReferences
+        .map(
+          (reference) => FilterChip(
+            label: Text(reference),
+            selected: _selectedInputs.contains(reference),
+            onSelected: (selected) => setState(() {
+              selected
+                  ? _selectedInputs.add(reference)
+                  : _selectedInputs.remove(reference);
+            }),
+          ),
+        )
+        .toList(),
   );
 
-  Widget _textField(TextEditingController controller, String label, {bool numeric = false}) =>
-      TextFormField(
-        controller: controller,
-        decoration: InputDecoration(labelText: label),
-        keyboardType: numeric ? TextInputType.number : TextInputType.text,
-        validator: (value) {
-          if (value == null || value.trim().isEmpty) return 'Enter $label.';
-          if (numeric && (int.tryParse(value) == null || int.parse(value) <= 0)) {
-            return 'Enter a positive whole number.';
-          }
-          return null;
-        },
-      );
+  Widget _textField(
+    TextEditingController controller,
+    String label, {
+    bool numeric = false,
+  }) => TextFormField(
+    controller: controller,
+    decoration: InputDecoration(labelText: label),
+    keyboardType: numeric ? TextInputType.number : TextInputType.text,
+    validator: (value) {
+      if (value == null || value.trim().isEmpty) return 'Enter $label.';
+      if (numeric && (int.tryParse(value) == null || int.parse(value) <= 0)) {
+        return 'Enter a positive whole number.';
+      }
+      return null;
+    },
+  );
 
   static String _labelFor(AdvancedOperatorKind kind) => switch (kind) {
     AdvancedOperatorKind.splitColumn => 'Split column',

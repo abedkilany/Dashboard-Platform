@@ -22,7 +22,9 @@ final class GroupAccumulator {
 
   void add(int index, ResolvedAggregate resolved, List<TypedValue> row) {
     final spec = resolved.spec;
-    final value = resolved.sourceIndex == null ? null : row[resolved.sourceIndex!];
+    final value = resolved.sourceIndex == null
+        ? null
+        : row[resolved.sourceIndex!];
     switch (spec.operation) {
       case 'countRows':
         counts[index]++;
@@ -34,7 +36,10 @@ final class GroupAccumulator {
         if (value != null && value is! NullValue) {
           sums[index] = sums[index] == null
               ? value
-              : AdvancedValueSemantics.sumValues(<TypedValue>[sums[index]!, value]);
+              : AdvancedValueSemantics.sumValues(<TypedValue>[
+                  sums[index]!,
+                  value,
+                ]);
         }
         break;
       case 'min':
@@ -42,8 +47,10 @@ final class GroupAccumulator {
         if (value != null && value is! NullValue) {
           final current = extrema[index];
           if (current == null ||
-              (spec.operation == 'min' && AdvancedValueSemantics.compareValues(value, current) < 0) ||
-              (spec.operation == 'max' && AdvancedValueSemantics.compareValues(value, current) > 0)) {
+              (spec.operation == 'min' &&
+                  AdvancedValueSemantics.compareValues(value, current) < 0) ||
+              (spec.operation == 'max' &&
+                  AdvancedValueSemantics.compareValues(value, current) > 0)) {
             extrema[index] = value;
           }
         }
@@ -51,12 +58,13 @@ final class GroupAccumulator {
     }
   }
 
-  TypedValue result(int index, ResolvedAggregate resolved) => switch (resolved.spec.operation) {
-    'countRows' || 'countValues' => IntegerValue(counts[index]),
-    'sum' => sums[index] ?? const NullValue(),
-    'min' || 'max' => extrema[index] ?? const NullValue(),
-    _ => const NullValue(),
-  };
+  TypedValue result(int index, ResolvedAggregate resolved) =>
+      switch (resolved.spec.operation) {
+        'countRows' || 'countValues' => IntegerValue(counts[index]),
+        'sum' => sums[index] ?? const NullValue(),
+        'min' || 'max' => extrema[index] ?? const NullValue(),
+        _ => const NullValue(),
+      };
 }
 
 final class PivotAccumulator {

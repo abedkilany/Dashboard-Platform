@@ -12,18 +12,17 @@ OperationContext _context({
   CancellationToken? cancellation,
   int maxRows = 100,
   int maxBytes = 100000,
-}) =>
-    OperationContext(
-      correlationId: 'fixture-request',
-      cancellation: cancellation ?? CancellationToken(),
-      deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-      budget: ExecutionBudget(
-        maxRows: maxRows,
-        maxBytes: maxBytes,
-        timeout: const Duration(seconds: 5),
-        maxConcurrency: 1,
-      ),
-    );
+}) => OperationContext(
+  correlationId: 'fixture-request',
+  cancellation: cancellation ?? CancellationToken(),
+  deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+  budget: ExecutionBudget(
+    maxRows: maxRows,
+    maxBytes: maxBytes,
+    timeout: const Duration(seconds: 5),
+    maxConcurrency: 1,
+  ),
+);
 
 String _describe(TypedValue value) => switch (value) {
   NullValue() => 'null',
@@ -49,21 +48,27 @@ void main() {
   group('join and append', () {
     test('full nested join disambiguates duplicate column names and keeps unmatched rows', () {
       final left = _batch(
-        <QueryColumn>[_column('id', 'ID', 'integer'), _column('label', 'Label', 'text')],
+        <QueryColumn>[
+          _column('id', 'ID', 'integer'),
+          _column('label', 'Label', 'text'),
+        ],
         <List<TypedValue>>[
           <TypedValue>[const IntegerValue(1), const TextValue('L1')],
           <TypedValue>[const IntegerValue(2), const TextValue('L2')],
         ],
       );
       final right = _batch(
-        <QueryColumn>[_column('id', 'ID', 'decimal'), _column('label', 'Label', 'text')],
+        <QueryColumn>[
+          _column('id', 'ID', 'decimal'),
+          _column('label', 'Label', 'text'),
+        ],
         <List<TypedValue>>[
           <TypedValue>[const DecimalValue('1'), const TextValue('R1')],
           <TypedValue>[const DecimalValue('3'), const TextValue('R3')],
         ],
       );
       final output = _value(
-        GroupJoinAdvancedOperators.nestedJoin(
+        NestedJoinAdvancedOperator.nestedJoin(
           left,
           right,
           const NestedJoinSpec(
@@ -76,11 +81,17 @@ void main() {
         ),
       );
       expect(output.columns.map((column) => column.name).toList(), <String>[
-        'ID', 'Label', 'right.ID', 'right.Label',
+        'ID',
+        'Label',
+        'right.ID',
+        'right.Label',
       ]);
       expect(output.rows.length, 3);
       expect(output.rows.first.map(_describe).toList(), <String>[
-        'int:1', 'text:L1', 'decimal:1', 'text:R1',
+        'int:1',
+        'text:L1',
+        'decimal:1',
+        'text:R1',
       ]);
 
       final duplicateRight = _batch(
@@ -92,7 +103,7 @@ void main() {
       );
       expect(
         _failureCode(
-          GroupJoinAdvancedOperators.nestedJoin(
+          NestedJoinAdvancedOperator.nestedJoin(
             left,
             duplicateRight,
             const NestedJoinSpec(
@@ -112,20 +123,25 @@ void main() {
     test('append rejects schema drift', () {
       final left = _batch(
         <QueryColumn>[_column('id', 'ID', 'integer')],
-        <List<TypedValue>>[<TypedValue>[const IntegerValue(1)]],
+        <List<TypedValue>>[
+          <TypedValue>[const IntegerValue(1)],
+        ],
       );
       final right = _batch(
         <QueryColumn>[_column('other-id', 'ID', 'integer')],
-        <List<TypedValue>>[<TypedValue>[const IntegerValue(2)]],
+        <List<TypedValue>>[
+          <TypedValue>[const IntegerValue(2)],
+        ],
       );
       expect(
         _failureCode(
-          AppendAdvancedOperator.append(AppendSpec(inputs: <QueryBatch>[left, right]), _context()),
+          AppendAdvancedOperator.append(
+            AppendSpec(inputs: <QueryBatch>[left, right]),
+            _context(),
+          ),
         ),
         'D04_SCHEMA_MISMATCH',
       );
     });
   });
-
-
 }

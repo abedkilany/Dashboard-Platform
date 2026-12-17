@@ -10,7 +10,10 @@ abstract final class AppendAdvancedOperator {
     OperationContext context,
   ) {
     if (spec.inputs.isEmpty) {
-      return AdvancedOperatorSupport.failure('D04_ARGUMENT_INVALID', 'Append requires at least one input.');
+      return AdvancedOperatorSupport.failure(
+        'D04_ARGUMENT_INVALID',
+        'Append requires at least one input.',
+      );
     }
     return AdvancedOperatorSupport.run(spec.inputs.first, context, () {
       final first = spec.inputs.first;
@@ -21,13 +24,23 @@ abstract final class AppendAdvancedOperator {
         context.checkActive();
         AdvancedOperatorSupport.validateInput(input, context);
         if (!AdvancedOperatorSupport.sameSchema(first.columns, input.columns)) {
-          AdvancedOperatorSupport.fail('D04_SCHEMA_MISMATCH', 'Append input schemas must match exactly.');
+          AdvancedOperatorSupport.fail(
+            'D04_SCHEMA_MISMATCH',
+            'Append input schemas must match exactly.',
+          );
         }
         totalRows += input.rows.length;
         if (totalRows > AdvancedBudgetSupport.effectiveMaxRows(context, null)) {
-          AdvancedOperatorSupport.fail('D04_BUDGET_EXCEEDED', 'Append output exceeds the configured row limit.');
+          AdvancedOperatorSupport.fail(
+            'D04_BUDGET_EXCEEDED',
+            'Append output exceeds the configured row limit.',
+          );
         }
-        AdvancedOperatorSupport.checkCellBudget(totalRows, first.columns.length, context);
+        AdvancedOperatorSupport.checkCellBudget(
+          totalRows,
+          first.columns.length,
+          context,
+        );
         rows.addAll(input.rows);
         warnings.addAll(input.warnings);
       }

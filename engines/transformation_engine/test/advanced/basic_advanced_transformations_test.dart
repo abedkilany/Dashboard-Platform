@@ -12,18 +12,17 @@ OperationContext _context({
   CancellationToken? cancellation,
   int maxRows = 100,
   int maxBytes = 100000,
-}) =>
-    OperationContext(
-      correlationId: 'fixture-request',
-      cancellation: cancellation ?? CancellationToken(),
-      deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-      budget: ExecutionBudget(
-        maxRows: maxRows,
-        maxBytes: maxBytes,
-        timeout: const Duration(seconds: 5),
-        maxConcurrency: 1,
-      ),
-    );
+}) => OperationContext(
+  correlationId: 'fixture-request',
+  cancellation: cancellation ?? CancellationToken(),
+  deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+  budget: ExecutionBudget(
+    maxRows: maxRows,
+    maxBytes: maxBytes,
+    timeout: const Duration(seconds: 5),
+    maxConcurrency: 1,
+  ),
+);
 
 String _describe(TypedValue value) => switch (value) {
   NullValue() => 'null',
@@ -47,53 +46,68 @@ String _failureCode(EngineResult<QueryBatch> result) {
 
 void main() {
   group('split and combine', () {
-    test('split uses explicit missing-part policy and rejects excess parts', () {
-      final input = _batch(
-        <QueryColumn>[_column('address', 'Address', 'text')],
-        <List<TypedValue>>[
-          <TypedValue>[const TextValue('North|Harbor')],
-          <TypedValue>[const TextValue('South')],
-        ],
-      );
-      final split = _value(
-        BasicAdvancedOperators.splitColumn(
-          input,
-          const SplitColumnSpec(
-            sourceColumnId: 'address',
-            delimiter: '|',
-            outputs: <OutputColumnSpec>[
-              OutputColumnSpec(id: 'district', name: 'District', logicalType: 'text'),
-              OutputColumnSpec(id: 'city', name: 'City', logicalType: 'text'),
-            ],
-          ),
-          _context(),
-        ),
-      );
-      expect(split.rows[0].map(_describe).toList(), <String>['text:North', 'text:Harbor']);
-      expect(split.rows[1].map(_describe).toList(), <String>['text:South', 'null']);
-
-      final extra = _batch(
-        <QueryColumn>[_column('address', 'Address', 'text')],
-        <List<TypedValue>>[<TypedValue>[const TextValue('a|b|c')]],
-      );
-      expect(
-        _failureCode(
-          BasicAdvancedOperators.splitColumn(
-            extra,
+    test(
+      'split uses explicit missing-part policy and rejects excess parts',
+      () {
+        final input = _batch(
+          <QueryColumn>[_column('address', 'Address', 'text')],
+          <List<TypedValue>>[
+            <TypedValue>[const TextValue('North|Harbor')],
+            <TypedValue>[const TextValue('South')],
+          ],
+        );
+        final split = _value(
+          SplitAdvancedOperator.splitColumn(
+            input,
             const SplitColumnSpec(
               sourceColumnId: 'address',
               delimiter: '|',
               outputs: <OutputColumnSpec>[
-                OutputColumnSpec(id: 'one', name: 'One', logicalType: 'text'),
-                OutputColumnSpec(id: 'two', name: 'Two', logicalType: 'text'),
+                OutputColumnSpec(
+                  id: 'district',
+                  name: 'District',
+                  logicalType: 'text',
+                ),
+                OutputColumnSpec(id: 'city', name: 'City', logicalType: 'text'),
               ],
             ),
             _context(),
           ),
-        ),
-        'D04_SPLIT_EXTRA_PART',
-      );
-    });
+        );
+        expect(split.rows[0].map(_describe).toList(), <String>[
+          'text:North',
+          'text:Harbor',
+        ]);
+        expect(split.rows[1].map(_describe).toList(), <String>[
+          'text:South',
+          'null',
+        ]);
+
+        final extra = _batch(
+          <QueryColumn>[_column('address', 'Address', 'text')],
+          <List<TypedValue>>[
+            <TypedValue>[const TextValue('a|b|c')],
+          ],
+        );
+        expect(
+          _failureCode(
+            SplitAdvancedOperator.splitColumn(
+              extra,
+              const SplitColumnSpec(
+                sourceColumnId: 'address',
+                delimiter: '|',
+                outputs: <OutputColumnSpec>[
+                  OutputColumnSpec(id: 'one', name: 'One', logicalType: 'text'),
+                  OutputColumnSpec(id: 'two', name: 'Two', logicalType: 'text'),
+                ],
+              ),
+              _context(),
+            ),
+          ),
+          'D04_SPLIT_EXTRA_PART',
+        );
+      },
+    );
 
     test('combine distinguishes propagate, empty, and skip null behavior', () {
       final input = _batch(
@@ -103,10 +117,18 @@ void main() {
           _column('c', 'C', 'text'),
         ],
         <List<TypedValue>>[
-          <TypedValue>[const TextValue('north'), const NullValue(), const TextValue('')],
+          <TypedValue>[
+            const TextValue('north'),
+            const NullValue(),
+            const TextValue(''),
+          ],
         ],
       );
-      const output = OutputColumnSpec(id: 'combined', name: 'Combined', logicalType: 'text');
+      const output = OutputColumnSpec(
+        id: 'combined',
+        name: 'Combined',
+        logicalType: 'text',
+      );
       final skip = _value(
         BasicAdvancedOperators.combineColumns(
           input,
@@ -156,53 +178,68 @@ void main() {
           _context(),
         ),
       );
-      expect(output.rows.map((row) => row.map(_describe).toList()).toList(), <List<String>>[
-        <String>['text:Closed'],
-        <String>['text:open'],
-        <String>['null'],
-      ]);
-    });
-
-    test('group returns deterministic typed null groups and exact decimal sums', () {
-      final input = _batch(
-        <QueryColumn>[
-          _column('region', 'Region', 'text'),
-          _column('amount', 'Amount', 'decimal'),
-        ],
-        <List<TypedValue>>[
-          <TypedValue>[const TextValue('B'), const DecimalValue('0.2')],
-          <TypedValue>[const TextValue('B'), const DecimalValue('0.3')],
-          <TypedValue>[const NullValue(), const DecimalValue('0.1')],
-          <TypedValue>[const NullValue(), const NullValue()],
+      expect(
+        output.rows.map((row) => row.map(_describe).toList()).toList(),
+        <List<String>>[
+          <String>['text:Closed'],
+          <String>['text:open'],
+          <String>['null'],
         ],
       );
-      final output = _value(
-        GroupJoinAdvancedOperators.group(
-          input,
-          const GroupSpec(
-            keyColumnIds: <String>['region'],
-            aggregates: <GroupAggregateSpec>[
-              GroupAggregateSpec(
-                output: OutputColumnSpec(id: 'sum', name: 'Sum', logicalType: 'decimal'),
-                operation: 'sum',
-                sourceColumnId: 'amount',
-              ),
-              GroupAggregateSpec(
-                output: OutputColumnSpec(id: 'count', name: 'Count', logicalType: 'integer'),
-                operation: 'countValues',
-                sourceColumnId: 'amount',
-              ),
-            ],
+    });
+
+    test(
+      'group returns deterministic typed null groups and exact decimal sums',
+      () {
+        final input = _batch(
+          <QueryColumn>[
+            _column('region', 'Region', 'text'),
+            _column('amount', 'Amount', 'decimal'),
+          ],
+          <List<TypedValue>>[
+            <TypedValue>[const TextValue('B'), const DecimalValue('0.2')],
+            <TypedValue>[const TextValue('B'), const DecimalValue('0.3')],
+            <TypedValue>[const NullValue(), const DecimalValue('0.1')],
+            <TypedValue>[const NullValue(), const NullValue()],
+          ],
+        );
+        final output = _value(
+          GroupJoinAdvancedOperators.group(
+            input,
+            const GroupSpec(
+              keyColumnIds: <String>['region'],
+              aggregates: <GroupAggregateSpec>[
+                GroupAggregateSpec(
+                  output: OutputColumnSpec(
+                    id: 'sum',
+                    name: 'Sum',
+                    logicalType: 'decimal',
+                  ),
+                  operation: 'sum',
+                  sourceColumnId: 'amount',
+                ),
+                GroupAggregateSpec(
+                  output: OutputColumnSpec(
+                    id: 'count',
+                    name: 'Count',
+                    logicalType: 'integer',
+                  ),
+                  operation: 'countValues',
+                  sourceColumnId: 'amount',
+                ),
+              ],
+            ),
+            _context(),
           ),
-          _context(),
-        ),
-      );
-      expect(output.rows.map((row) => row.map(_describe).toList()).toList(), <List<String>>[
-        <String>['null', 'decimal:0.1', 'int:1'],
-        <String>['text:B', 'decimal:0.5', 'int:2'],
-      ]);
-    });
+        );
+        expect(
+          output.rows.map((row) => row.map(_describe).toList()).toList(),
+          <List<String>>[
+            <String>['null', 'decimal:0.1', 'int:1'],
+            <String>['text:B', 'decimal:0.5', 'int:2'],
+          ],
+        );
+      },
+    );
   });
-
-
 }
