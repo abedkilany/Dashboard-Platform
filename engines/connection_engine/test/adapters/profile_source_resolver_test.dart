@@ -24,6 +24,26 @@ void main() {
         throwsA(isA<SourceProfileResolutionException>()));
   });
 
+  test('rechecks generation before I/O and rejects delete/recreate ABA', () async {
+    final store = _ProfileStore()..items['sql'] = _profile('sql', 'sql_server');
+    final resolver = _resolver(store);
+    final resolved = (await resolver.resolve(['sql'], _context())).single;
+    store.items['sql'] = _profile('sql', 'sql_server',
+        incarnation: 'fedcba9876543210fedcba9876543210');
+    await expectLater(() => resolver.validateCurrent(resolved, _context()),
+        throwsA(isA<SourceProfileResolutionException>()));
+  });
+
+  test('honors cancellation before any profile lookup', () async {
+    final token = CancellationToken()..cancel();
+    final context = OperationContext(
+      correlationId: 'request', projectId: 'project', cancellation: token,
+      deadline: DateTime.utc(2030),
+    );
+    await expectLater(() => _resolver(_ProfileStore()).resolve(['missing'], context),
+        throwsA(isA<OperationCancelled>()));
+  });
+
   test('rejects malformed identity, unsupported provider and missing credential', () async {
     final store = _ProfileStore()
       ..items['bad'] = _profile('bad', 'sql_server', incarnation: 'bad')

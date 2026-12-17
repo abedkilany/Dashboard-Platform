@@ -27,3 +27,5 @@ CSV and JSON parsers are pure Dart and introduce no package dependency or manife
 ## F003 profile resolution slice
 
 `ProfileSourceResolver` reads every requested ID through frozen, authoritative `ConnectionProfilePort.getById(id, OperationContext)`; requires nonempty project scope, unique requested IDs, matching returned ID/project, valid incarnation, positive revision, allowlisted provider, and provider-matched required opaque credential reference. It emits only profile/source identity and opaque reference, never secret material; its diagnostic string omits IDs and credential details. This is a profile/session seam only. Provider connection capability remains unverified until provider registrations and adapters exist.
+
+The resolver exposes `validateCurrent` to re-read the profile immediately before later provider I/O and compare project, ID, provider, incarnation, revision, and credential reference. This closes the resolve/connect gap and rejects delete/recreate ABA. Callers must invoke it at the connection boundary; the resolver itself never performs provider I/O or caches profile state.
