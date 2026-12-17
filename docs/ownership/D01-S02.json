@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "stage": "D01",
+  "session": "S02",
+  "baselineSha": "f5407b5e5af294d11f282899dc9ce894c9336d13",
+  "pinnedParentSha": "f5407b5e5af294d11f282899dc9ce894c9336d13",
+  "contractVersion": "D01-contracts-0.2.0",
+  "reservationAuthority": "owner-authorized issuecomment-7806299355; manager path reservation",
+  "requiredWorkers": ["W1", "W2", "W3"],
+  "expiresAtUtc": "2026-12-17T14:14:00Z",
+  "reservedPaths": [
+    "main",
+    "docs/checkpoints/**",
+    "docs/traceability/**",
+    "docs/stages/D01/integration/**",
+    ".github/workflows/**",
+    "apps/dashboard/lib/bootstrap/**"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "core/contracts/**",
+        "core/testing/**",
+        "tools/**",
+        "docs/ownership/**",
+        "docs/stages/D01/s02/w1/**",
+        "docs/stages/D01/w1/contract-api-gaps.md",
+        "docs/stages/D01/w1/dependency-evidence.md",
+        "pubspec.yaml",
+        "pubspec.lock",
+        "packages/gateway_protocol/**",
+        "engines/connection_engine/lib/connection_engine.dart",
+        "engines/connection_engine/lib/src/profiles/**",
+        "engines/connection_engine/test/profiles/**",
+        "engines/storage_engine/lib/storage_engine.dart"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "engines/security_engine/lib/src/vault/**",
+        "engines/security_engine/test/**",
+        "platforms/foundation/lib/**",
+        "platforms/foundation/test/**",
+        "docs/stages/D01/s02/w2/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "paths": [
+        "engines/storage_engine/lib/src/project/**",
+        "engines/storage_engine/test/project/**",
+        "docs/stages/D01/s02/w3/**"
+      ]
+    }
+  ]
+}

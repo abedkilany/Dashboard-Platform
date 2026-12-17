@@ -1,0 +1,9 @@
+name: dashboard_gateway_protocol
+description: Versioned, typed wire protocol shared with the optional gateway.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+dependencies:
+  dashboard_contracts: {path: ../../core/contracts}

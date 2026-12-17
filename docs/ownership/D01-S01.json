@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "stage": "D01",
+  "session": "S01",
+  "baselineSha": "ed42a7e5db68b19498000a089d485dfc092d46dd",
+  "contractVersion": "D01-contracts-0.1.0",
+  "expiresAtUtc": "2026-12-17T13:02:00Z",
+  "reservedPaths": [
+    "main",
+    "docs/checkpoints/**",
+    "docs/traceability/**",
+    "docs/stages/D01/integration/**",
+    ".github/workflows/**",
+    "apps/dashboard/lib/bootstrap/**"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "pubspec.yaml",
+        "pubspec.lock",
+      ".gitignore",
+        "analysis_options.yaml",
+        "engines/connection_engine/pubspec.yaml",
+        "engines/connection_engine/lib/connection_engine.dart",
+        "engines/storage_engine/lib/storage_engine.dart",
+        "engines/security_engine/lib/security_engine.dart",
+        "platforms/foundation/pubspec.yaml",
+        "docs/ownership/D01-S01.json",
+        "engines/discovery_engine/pubspec.yaml",
+        "engines/permission_engine/pubspec.yaml",
+        "engines/security_engine/pubspec.yaml",
+        "engines/query_engine/pubspec.yaml",
+        "engines/cache_engine/pubspec.yaml",
+        "engines/diagnostics_engine/pubspec.yaml",
+        "engines/transformation_engine/pubspec.yaml",
+        "engines/relationship_engine/pubspec.yaml",
+        "engines/visualization_engine/pubspec.yaml",
+        "engines/kpi_engine/pubspec.yaml",
+        "engines/calculation_engine/pubspec.yaml",
+        "engines/dashboard_engine/pubspec.yaml",
+        "engines/filter_engine/pubspec.yaml",
+        "engines/storage_engine/pubspec.yaml",
+        "engines/refresh_engine/pubspec.yaml",
+        "engines/performance_engine/pubspec.yaml",
+        "engines/mapping_engine/pubspec.yaml",
+        "engines/export_engine/pubspec.yaml",
+        "engines/localization_engine/pubspec.yaml",
+        "engines/update_engine/pubspec.yaml",
+        "engines/discovery_engine/lib/discovery_engine.dart",
+        "engines/permission_engine/lib/permission_engine.dart",
+        "engines/query_engine/lib/query_engine.dart",
+        "engines/cache_engine/lib/cache_engine.dart",
+        "engines/diagnostics_engine/lib/diagnostics_engine.dart",
+        "engines/transformation_engine/lib/transformation_engine.dart",
+        "engines/relationship_engine/lib/relationship_engine.dart",
+        "engines/visualization_engine/lib/visualization_engine.dart",
+        "engines/kpi_engine/lib/kpi_engine.dart",
+        "engines/calculation_engine/lib/calculation_engine.dart",
+        "engines/dashboard_engine/lib/dashboard_engine.dart",
+        "engines/filter_engine/lib/filter_engine.dart",
+        "engines/refresh_engine/lib/refresh_engine.dart",
+        "engines/performance_engine/lib/performance_engine.dart",
+        "engines/mapping_engine/lib/mapping_engine.dart",
+        "engines/export_engine/lib/export_engine.dart",
+        "engines/localization_engine/lib/localization_engine.dart",
+        "engines/update_engine/lib/update_engine.dart",
+        "core/contracts/**",
+        "core/testing/**",
+        "packages/design_system/**",
+        "packages/gateway_protocol/**",
+        "engines/connection_engine/lib/src/profiles/**",
+        "engines/connection_engine/test/profiles/**",
+        "tools/**",
+        "docs/stages/D01/w1/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "engines/security_engine/lib/src/vault/**",
+        "engines/security_engine/test/**",
+        "platforms/shared/foundation/**",
+        "platforms/web/foundation/**",
+        "platforms/foundation/lib/**",
+        "platforms/foundation/test/**",
+        "docs/stages/D01/w2/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "paths": [
+        "engines/storage_engine/lib/src/project/**",
+        "engines/storage_engine/test/project/**",
+        "docs/stages/D01/w3/**"
+      ]
+    }
+  ]
+}

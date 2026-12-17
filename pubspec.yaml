@@ -1,0 +1,33 @@
+name: dashboard_platform
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.3'
+workspace:
+  - core/contracts
+  - core/testing
+  - packages/design_system
+  - packages/gateway_protocol
+  - platforms/foundation
+  - engines/connection_engine
+  - engines/discovery_engine
+  - engines/permission_engine
+  - engines/security_engine
+  - engines/query_engine
+  - engines/cache_engine
+  - engines/diagnostics_engine
+  - engines/transformation_engine
+  - engines/relationship_engine
+  - engines/visualization_engine
+  - engines/kpi_engine
+  - engines/calculation_engine
+  - engines/dashboard_engine
+  - engines/filter_engine
+  - engines/storage_engine
+  - engines/refresh_engine
+  - engines/performance_engine
+  - engines/mapping_engine
+  - engines/export_engine
+  - engines/localization_engine
+  - engines/update_engine

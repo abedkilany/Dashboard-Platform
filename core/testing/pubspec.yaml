@@ -1,0 +1,11 @@
+name: dashboard_test_support
+description: Deterministic, non-production fixture helpers for Dashboard contract tests.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+dependencies:
+  dashboard_contracts: {path: ../contracts}
+dev_dependencies:
+  test: 1.27.0

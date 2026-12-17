@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "stage": "D01",
+  "session": "S03",
+  "baselineSha": "793b880ebb5b4aae9f651ed92af3d85ca4b7a239",
+  "pinnedParentSha": "793b880ebb5b4aae9f651ed92af3d85ca4b7a239",
+  "reservationAuthority": "test fixture with pinned byte digest",
+  "requiredWorkers": ["W1", "W2"],
+  "expiresAtUtc": "2099-12-17T18:09:00Z",
+  "reservedPaths": ["docs/ownership/**"],
+  "assignments": [
+    {"worker": "W1", "paths": ["src/one/**"]},
+    {
+      "worker": "W2",
+      "paths": [
+        "tools/check_ownership.py",
+        "tools/tests/**",
+        "docs/stages/D01/s03/w2/**"
+      ]
+    }
+  ]
+}
