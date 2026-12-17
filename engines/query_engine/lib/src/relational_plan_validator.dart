@@ -12,10 +12,13 @@ final class QuerySchemaSnapshot {
   QuerySchemaSnapshot({required this.sourceId, required this.revision,
     required Map<String, String> tables, required Map<String, String> columnTypes,
     required Map<String, String> columnTables,
+    Map<String, String> physicalTables = const {}, Map<String, String> physicalColumns = const {},
     Map<String, AuthorizedJoin> joins = const {}})
       : tables = Map.unmodifiable(tables),
         columnTypes = Map.unmodifiable(columnTypes),
         columnTables = Map.unmodifiable(columnTables),
+        physicalTables = Map.unmodifiable(physicalTables),
+        physicalColumns = Map.unmodifiable(physicalColumns),
         joins = Map.unmodifiable(joins) {
     if (sourceId.isEmpty || revision < 0 || tables.isEmpty ||
         columnTypes.isEmpty || columnTypes.keys.toSet().difference(columnTables.keys.toSet()).isNotEmpty ||
@@ -39,6 +42,9 @@ final class QuerySchemaSnapshot {
   final Map<String, String> tables;
   final Map<String, String> columnTypes;
   final Map<String, String> columnTables;
+  /// Trusted physical names resolved from the authorized source snapshot.
+  final Map<String, String> physicalTables;
+  final Map<String, String> physicalColumns;
   final Map<String, AuthorizedJoin> joins;
 }
 
@@ -53,12 +59,13 @@ final class _CheckedNode {
 /// Private checked representation, intentionally not a provider execution plan.
 final class ValidatedRelationalPlan {
   ValidatedRelationalPlan._(this.sourceId, this.schemaRevision, this.root,
-      this.parameters, this.projection, this.limit);
+      this.parameters, this.projection, this.order, this.limit);
   final String sourceId;
   final int schemaRevision;
   final Map<String, Object?> root;
   final Map<String, TypedValue> parameters;
   final List<String> projection;
+  final List<QuerySort> order;
   final int limit;
 }
 
@@ -108,7 +115,7 @@ final class RelationalPlanValidator {
     }
     return ValidatedRelationalPlan._(schema.sourceId, schema.revision,
       Map.unmodifiable(root.ast), Map.unmodifiable(params),
-      List.unmodifiable(plan.projection), plan.limit);
+      List.unmodifiable(plan.projection), List.unmodifiable(plan.order), plan.limit);
   }
 
   _CheckedNode _node(Map<String, Object?> value, QuerySchemaSnapshot schema,
