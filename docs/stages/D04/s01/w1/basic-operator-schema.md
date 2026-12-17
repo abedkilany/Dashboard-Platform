@@ -33,31 +33,33 @@ unbounded argument collection.
 | ID | Required argument keys | Optional argument keys | Output behavior |
 | --- | --- | --- | --- |
 | `select_columns` | `column.count: IntegerValue`; `column.N: TextValue` stable column IDs | — | Preserve requested order; IDs must be unique and present; zero columns rejected. |
-| `rename_columns` | `rename.count: IntegerValue`; `rename.N.column_id: TextValue`; `rename.N.name: TextValue` | — | Keep IDs/types/nullability; reject duplicate input IDs, blank names, or duplicate normalized aliases within the output scope. |
+| `rename_columns` | `rename.count: IntegerValue`; `rename.N.column_id: TextValue`; `rename.N.name: TextValue` | — | Keep IDs/types/nullability; reject duplicate input IDs, blank names, or duplicate exact aliases within the output scope. |
 | `filter_rows` | `predicate.column_id: TextValue`; `predicate.operator: TextValue` | `predicate.value: TypedValue` except null tests | Retain matching rows. Operators: `eq`, `neq`, `lt`, `lte`, `gt`, `gte`, `contains`, `starts_with`, `ends_with`, `is_null`, `is_not_null`. |
-| `sort_rows` | `key.count: IntegerValue`; `key.N.column_id: TextValue`; `key.N.direction: TextValue` (`asc`/`desc`); `key.N.null_order: TextValue` (`first`/`last`) | `text_collation: TextValue` (`ordinal` only in v1) | Stable lexicographic sort; original row order breaks ties. Duplicate/missing key IDs rejected. |
+| `sort_rows` | `key.count: IntegerValue`; `key.N.column_id: TextValue`; `key.N.direction: TextValue` (`asc`/`desc`); `key.N.null_order: TextValue` (`first`/`last`) | — | Stable lexicographic sort with ordinal text comparison; original row order breaks ties. Duplicate/missing key IDs rejected. |
 | `handle_nulls` | `column.count: IntegerValue`; `column.N: TextValue`; `mode: TextValue` (`replace`/`remove_rows`) | `replacement: TypedValue` required only for `replace` | Only `NullValue` is null. Empty text, integer zero, decimal zero and false remain values. Replacement must be compatible with every selected column. |
-| `convert_types` | `column.count: IntegerValue`; `column.N.id: TextValue`; `column.N.target: TextValue` | `column.N.precision: IntegerValue`; `column.N.scale: IntegerValue`; `column.N.date_format: TextValue` (`iso8601` only in v1) | Supported target types: `text`, `boolean`, `integer`, `decimal`, `datetime`. Any invalid value returns a typed conversion failure with row index/column ID/code; no partial output and no zero/default coercion. |
+| `convert_types` | `column.count: IntegerValue`; `column.N.id: TextValue`; `column.N.target: TextValue` | `column.N.precision: IntegerValue`; `column.N.scale: IntegerValue` (`decimal` only) | Supported target types: `text`, `boolean`, `integer`, `decimal`, `datetime`; datetime text uses strict ISO-8601. Any invalid value returns a typed conversion failure with row index/column ID/code; no partial output and no zero/default coercion. |
 | `distinct_rows` | `key.count: IntegerValue`; `key.N.column_id: TextValue` | `keep: TextValue` (`first` only in v1) | Keep the first input row for each key tuple in input order; nulls compare equal to nulls; empty and zero are not null. No implicit full-row distinct. |
 | `data_quality` | `column.count: IntegerValue`; `column.N: TextValue` | `max_distinct_values: IntegerValue` (bounded by execution budget) | Return per-column row/null/distinct/invalid counts and indexed reason codes. `QueryBatch.partial` marks all metrics `sampled`, never a full-scan claim. |
 
 `N` indexes are contiguous from zero. `column.count` / `key.count` / `rename.count`
-must be positive and cannot exceed the context's `maxConcurrency`-independent
-argument safety cap of 256 entries. `max_distinct_values` is positive and no
-greater than `ExecutionBudget.maxRows`.
+must be positive and cannot exceed the argument safety cap of 256 entries.
+`max_distinct_values` is positive and no greater than
+`ExecutionBudget.maxRows`; quality issue examples are separately capped at 512.
 
 ## Comparison, null, conversion, and deterministic behavior
 
-- Filter values must have the same tagged type as the column. `NullValue` is
-  accepted only by `is_null` / `is_not_null`; ordinary comparisons with null
-  are validation errors. Boolean order is unsupported. Text operations and
+- Filter argument values must match the column logical type. `NullValue` is
+  accepted only by `is_null` / `is_not_null`; when a row contains `NullValue`,
+  an ordinary comparison evaluates to unknown and does not retain that row.
+  Boolean order is unsupported. Text operations and
   equality use exact ordinal code-point comparison; there is no locale fold in
   v1. `contains`/prefix/suffix apply only to text.
 - Numeric integer and decimal comparisons use exact integer / decimal arithmetic
   (no binary floating point). A decimal is `[+-]?(0|[1-9][0-9]*)(\\.[0-9]+)?`
-  with no exponent or separators. Decimal canonicalization removes redundant
-  leading integer zeroes and trailing fractional zeroes; negative zero becomes
-  zero. Scale/precision overflow is a typed error; no rounding in v1.
+  with no exponent, leading integer zeroes, or separators. Decimal
+  canonicalization removes an optional leading plus sign and trailing
+  fractional zeroes; negative zero becomes zero. Scale/precision overflow is a
+  typed error; no rounding in v1.
 - Datetimes compare as UTC instants. Text-to-datetime requires strict ISO-8601
   with explicit offset (or `Z`); local/ambiguous times are rejected. Integer
   parsing accepts a signed base-10 integer with no whitespace or separators.
@@ -68,8 +70,8 @@ greater than `ExecutionBudget.maxRows`.
 - Deduplication key tuples use tagged equality and preserve the earliest row.
   Distinct count is exact only up to its configured cap; on exceeding the cap,
   return a `distinct_limit_exceeded` diagnostic rather than an estimate.
-- Rename alias normalization in v1 is Unicode NFC followed by exact
-  case-sensitive comparison; no locale-dependent case folding.
+- Rename alias comparison in v1 is exact, case-sensitive Unicode string
+  comparison. No locale-dependent case folding or normalization is applied.
 
 ## Bounds, cancellation and diagnostics
 
