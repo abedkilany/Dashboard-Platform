@@ -23,10 +23,10 @@ void main() {
       final connection = connections.single! as Map<String, Object?>;
       final details = connection['details']! as Map<String, Object?>;
       expect(details['protocol'], 'tds');
-      expect(
-        details['address'],
-        {'server': 'analytics.example', 'database': 'sales'},
-      );
+      expect(details['address'], {
+        'server': 'analytics.example',
+        'database': 'sales',
+      });
       expect(connection['mode'], 'DirectQuery');
       expect(connection['options'], isEmpty);
       expect(connection.containsKey('password'), isFalse);
@@ -74,8 +74,9 @@ void main() {
         ),
       ]),
     ) as Map<String, Object?>;
-    final connection = (source['connections']! as List<Object?>).single!
-        as Map<String, Object?>;
+    final connection =
+        (source['connections']! as List<Object?>).single!
+            as Map<String, Object?>;
     final details = connection['details']! as Map<String, Object?>;
     expect(connection['mode'], 'Import');
     expect(details['address'], {'server': 'analytics.example'});
@@ -117,13 +118,15 @@ void main() {
       mode: PbidsMode.import,
     );
     expect(
-      () => PbidsExporter([_ExtraAddressFieldAdapter()])
-          .exportSingleSource([profile]),
+      () =>
+          PbidsExporter([_ExtraAddressFieldAdapter()])
+              .exportSingleSource([profile]),
       throwsA(isA<UnsupportedPbidsProfileException>()),
     );
     expect(
-      () => PbidsExporter([_NonStringAddressAdapter()])
-          .exportSingleSource([profile]),
+      () =>
+          PbidsExporter([_NonStringAddressAdapter()])
+              .exportSingleSource([profile]),
       throwsA(isA<UnsupportedPbidsProfileException>()),
     );
   });

@@ -30,9 +30,8 @@ final class PbidsExporter {
   /// The D01-supported provider mapping documented by Microsoft for SQL
   /// Server. Other providers remain unregistered until their PBIDS encodings
   /// have been reviewed and implemented by their owning stage.
-  factory PbidsExporter.forSqlServer() => PbidsExporter(
-    const [SqlServerPbidsProtocolAdapter()],
-  );
+  factory PbidsExporter.forSqlServer() =>
+      PbidsExporter(const [SqlServerPbidsProtocolAdapter()]);
 
   factory PbidsExporter(Iterable<PbidsProtocolAdapter> adapters) {
     final entries = adapters.toList(growable: false);
@@ -78,13 +77,17 @@ final class PbidsExporter {
     final address = Map<String, Object?>.unmodifiable(adapter.address(profile));
     if (adapter.pbidsProtocol.trim().isEmpty ||
         address.isEmpty ||
-        address.keys.any((key) => !const {'server', 'database'}.contains(key)) ||
+        address.keys.any(
+          (key) => !const {'server', 'database'}.contains(key),
+        ) ||
         address['server'] != profile.server.trim() ||
         (profile.database == null
             ? address.containsKey('database')
             : address['database'] != profile.database!.trim()) ||
         address.values.any((value) => value is! String) ||
-        address.values.any((value) => _containsConnectionSecret(value as String)) ||
+        address.values.any(
+          (value) => _containsConnectionSecret(value as String),
+        ) ||
         _containsSecretKey(address)) {
       throw const UnsupportedPbidsProfileException(
         'PBIDS address is invalid, unapproved, or contains a secret.',
