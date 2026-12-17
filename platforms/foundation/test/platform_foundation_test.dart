@@ -14,24 +14,24 @@ void main() {
   });
 
   test('native factory refuses a missing OS secure-store driver', () {
-    expect(
-      () => createSecureSecretStore(),
-      throwsA(isA<StateError>()),
-    );
+    expect(() => createSecureSecretStore(), throwsA(isA<StateError>()));
   });
 
-  test('browser backend rejects persistent credential reads and writes', () async {
-    const store = BrowserSecureSecretStore();
+  test(
+    'browser backend rejects persistent credential reads and writes',
+    () async {
+      const store = BrowserSecureSecretStore();
 
-    await expectLater(
-      store.write('key', 'credential'),
-      throwsA(isA<BrowserCredentialStorageUnavailable>()),
-    );
-    await expectLater(
-      store.read('key'),
-      throwsA(isA<BrowserCredentialStorageUnavailable>()),
-    );
-  });
+      await expectLater(
+        store.write('key', 'credential'),
+        throwsA(isA<BrowserCredentialStorageUnavailable>()),
+      );
+      await expectLater(
+        store.read('key'),
+        throwsA(isA<BrowserCredentialStorageUnavailable>()),
+      );
+    },
+  );
 }
 
 final class _MemoryNativeDriver implements NativeSecureStorageDriver {

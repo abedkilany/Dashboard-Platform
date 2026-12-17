@@ -6,5 +6,4 @@ import 'native_secure_secret_store.dart';
 
 SecureSecretStore createSecureSecretStore({
   NativeSecureStorageDriver? nativeDriver,
-}) =>
-    const BrowserSecureSecretStore();
+}) => const BrowserSecureSecretStore();

@@ -15,10 +15,10 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
     required String providerId,
     required CredentialRevocationHandler revocationHandler,
     Random? random,
-  })  : _store = store,
-        _providerId = _validateProviderId(providerId),
-        _revocationHandler = revocationHandler,
-        _random = random ?? Random.secure();
+  }) : _store = store,
+       _providerId = _validateProviderId(providerId),
+       _revocationHandler = revocationHandler,
+       _random = random ?? Random.secure();
 
   static const _keyPrefix = 'dashboard.credentials.v1';
   final SecureSecretStore _store;
@@ -127,7 +127,9 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
   String _key(CredentialReference reference) =>
       '$_keyPrefix.$_providerId.${reference.id}';
 
-  Future<void> _deleteAfterInterruptedWrite(CredentialReference reference) async {
+  Future<void> _deleteAfterInterruptedWrite(
+    CredentialReference reference,
+  ) async {
     try {
       await _store.delete(_key(reference));
     } catch (_) {

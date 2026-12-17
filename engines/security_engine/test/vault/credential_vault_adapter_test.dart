@@ -19,36 +19,42 @@ void main() {
       );
     });
 
-    test('stores only an opaque reference and reads the original bytes', () async {
-      final secretBytes = <int>[0, 1, 127, 255];
-      final reference = await vault.put(
-        'profile-1',
-        SecretMaterial(secretBytes),
-        _context(),
-      );
+    test(
+      'stores only an opaque reference and reads the original bytes',
+      () async {
+        final secretBytes = <int>[0, 1, 127, 255];
+        final reference = await vault.put(
+          'profile-1',
+          SecretMaterial(secretBytes),
+          _context(),
+        );
 
-      expect(reference.providerId, 'provider.test');
-      expect(reference.id, isNotEmpty);
-      expect(store.values.values.single, isNot(contains('profile-1')));
-      expect(store.values.values.single, isNot(contains('REDACTED')));
-      final readBack = await vault.read(reference, _context());
-      expect(readBack?.exposeForVault(), secretBytes);
-      expect(readBack.toString(), 'SecretMaterial([REDACTED])');
-    });
+        expect(reference.providerId, 'provider.test');
+        expect(reference.id, isNotEmpty);
+        expect(store.values.values.single, isNot(contains('profile-1')));
+        expect(store.values.values.single, isNot(contains('REDACTED')));
+        final readBack = await vault.read(reference, _context());
+        expect(readBack?.exposeForVault(), secretBytes);
+        expect(readBack.toString(), 'SecretMaterial([REDACTED])');
+      },
+    );
 
-    test('delete removes the credential and a second read returns null', () async {
-      final reference = await vault.put(
-        'profile-1',
-        SecretMaterial([1, 2, 3]),
-        _context(),
-      );
+    test(
+      'delete removes the credential and a second read returns null',
+      () async {
+        final reference = await vault.put(
+          'profile-1',
+          SecretMaterial([1, 2, 3]),
+          _context(),
+        );
 
-      await vault.delete(reference, _context());
+        await vault.delete(reference, _context());
 
-      expect(store.values, isEmpty);
-      expect(await vault.read(reference, _context()), isNull);
-      expect(revocationHandler.invalidated, [reference]);
-    });
+        expect(store.values, isEmpty);
+        expect(await vault.read(reference, _context()), isNull);
+        expect(revocationHandler.invalidated, [reference]);
+      },
+    );
 
     test('rejects a reference scoped to another provider', () async {
       const foreignReference = CredentialReference(
@@ -98,8 +104,11 @@ void main() {
       await expectLater(
         vault.read(reference, _context()),
         throwsA(
-          isA<CredentialVaultStorageException>()
-              .having((error) => error.correlationId, 'correlationId', 'corr-1'),
+          isA<CredentialVaultStorageException>().having(
+            (error) => error.correlationId,
+            'correlationId',
+            'corr-1',
+          ),
         ),
       );
     });
@@ -107,10 +116,10 @@ void main() {
 }
 
 OperationContext _context() => OperationContext(
-      correlationId: 'corr-1',
-      cancellation: CancellationToken(),
-      deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-    );
+  correlationId: 'corr-1',
+  cancellation: CancellationToken(),
+  deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+);
 
 final class _MemorySecureSecretStore implements SecureSecretStore {
   final Map<String, String> values = <String, String>{};
