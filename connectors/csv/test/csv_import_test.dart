@@ -20,5 +20,8 @@ void main() {
   test('rejects unterminated quotes and duplicate headers', () {
     expect(() => parseCsv(utf8.encode('a\n"x')), throwsFormatException);
     expect(() => parseCsv(utf8.encode('a,a\n1,2')), throwsFormatException);
+    expect(() => parseCsv(utf8.encode('a\n\"x\"tail')), throwsFormatException);
+    expect(() => parseCsv(utf8.encode('a\n1\n2\n'), maxRows: 1), throwsFormatException);
+    expect(() => parseCsv(utf8.encode('a\nlong'), maxFieldChars: 2), throwsFormatException);
   });
 }
