@@ -1,6 +1,10 @@
 import '../security/credential_reference.dart';
 import 'connection_parameter_value.dart';
 
+/// True when a store-issued incarnation is encoded as 128 bits of lowercase hex.
+bool isValidProfileIncarnationId(String value) =>
+    RegExp(r'^[a-f0-9]{32}$').hasMatch(value);
+
 /// Persistable connection metadata. Credentials are referenced by opaque ID only.
 final class ConnectionProfile {
   ConnectionProfile({

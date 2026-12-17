@@ -1,4 +1,5 @@
 import '../operation/operation_context.dart';
+import '../profiles/connection_profile.dart';
 import 'credential_reference.dart';
 
 /// Identity of state derived from one project-scoped connection profile.
@@ -44,7 +45,13 @@ final class SourceGenerationStamp {
 
 enum SourceInvalidationReason { profileReplaced, credentialRevoked }
 
-/// A generation transition emitted after its profile mutation is persisted.
+/// A generation transition emitted after replacement/revocation is persisted.
+///
+/// This event advances one profile incarnation's optimistic revision. Deleting
+/// and recreating a profile starts a distinct incarnation; it is not represented
+/// as a same-incarnation revision transition. Consumers must compare against an
+/// authoritative current profile generation so stale work is rejected even
+/// when deletion cleanup or prior invalidation failed.
 ///
 /// Credential references are opaque identifiers only; secret material is never
 /// part of an invalidation event.
@@ -58,7 +65,7 @@ final class SourceInvalidationRequest {
   }) {
     if (previous.projectId != current.projectId ||
         previous.profileId != current.profileId ||
-        previous.incarnationId.trim().isEmpty ||
+        !isValidProfileIncarnationId(previous.incarnationId) ||
         previous.incarnationId != current.incarnationId ||
         previous.profileRevision >= current.profileRevision) {
       throw ArgumentError('Invalid source generation transition.');

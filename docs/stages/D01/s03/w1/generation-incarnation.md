@@ -8,6 +8,8 @@ Each stored connection profile has a store-issued, immutable 128-bit random
 revocation. A delete followed by a create, including recreation under the same
 project and profile IDs, receives a new incarnation. Project deletion cascades
 its profile rows; later recreation starts new profile incarnations as well.
+The canonical encoding is exactly 32 lowercase hexadecimal characters; persisted
+rows and credential owners with any other value fail closed.
 
 `ConnectionProfilePort.getById` is the authoritative generation lookup. Its
 implementation must read persisted state for the active project on every call.
@@ -22,6 +24,14 @@ opaque reference. Empty/unknown incarnation is invalid at the credential vault
 boundary. Replacement and revocation retain the incarnation and advance the
 optimistic revision; delete/recreate changes the incarnation even when the
 revision resets.
+
+Invalidation events describe revision changes within one persisted profile
+incarnation. Delete/recreate does not emit a synthetic cross-incarnation event:
+the old row is gone and the recreated row begins a new identity. Existing D01
+consumers are limited to reconnect and credential ownership; reconnect uses the
+authoritative lookup above. Any later provider/query/cache consumer must perform
+the same current-generation comparison and must not rely on receiving a delete
+invalidation event to reject old results.
 
 ## Persistence and restore boundary
 

@@ -86,7 +86,7 @@ void main() {
     final connector = _Connector()
       ..onConnect = () => profiles.items['p1'] = ConnectionProfile(
         id: 'p1',
-        incarnationId: 'new-incarnation',
+        incarnationId: '00000000000000000000000000000002',
         projectId: 'project-1',
         name: 'Warehouse',
         providerId: 'postgresql',
@@ -131,7 +131,7 @@ ConnectionProfileDraft _draft(String id) => ConnectionProfileDraft(
 
 ConnectionProfile _profile(String id) => ConnectionProfile(
   id: id,
-  incarnationId: 'fixture-$id',
+  incarnationId: '00000000000000000000000000000001',
   projectId: 'project-1',
   name: 'Warehouse',
   providerId: 'postgresql',
@@ -166,7 +166,7 @@ final class _Profiles implements ConnectionProfilePort {
     if (failCreate) throw StateError('fixture failure');
     final profile = ConnectionProfile(
       id: draft.id,
-      incarnationId: 'fixture-${draft.id}',
+      incarnationId: '00000000000000000000000000000001',
       projectId: draft.projectId,
       name: draft.name,
       providerId: draft.providerId,

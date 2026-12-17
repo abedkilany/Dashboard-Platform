@@ -84,7 +84,7 @@ void main() {
         'p1',
         projectId: 'project-1',
         reference: reference,
-        incarnationId: 'recreated-incarnation',
+        incarnationId: '00000000000000000000000000000002',
       );
 
       await expectLater(
@@ -110,7 +110,7 @@ ConnectionProfile _profile(
   String? incarnationId,
 }) => ConnectionProfile(
   id: id,
-  incarnationId: incarnationId ?? 'fixture-$id',
+  incarnationId: incarnationId ?? '00000000000000000000000000000001',
   projectId: projectId,
   name: 'Profile $id',
   providerId: 'sql-server',

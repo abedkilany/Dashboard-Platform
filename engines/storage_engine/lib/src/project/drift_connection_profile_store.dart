@@ -266,7 +266,9 @@ final class DriftConnectionProfileStore {
 }
 
 String _requireIncarnation(Object? value) {
-  if (value is! String || value.trim().isEmpty) throw const FormatException();
+  if (value is! String || !isValidProfileIncarnationId(value)) {
+    throw const FormatException();
+  }
   return value;
 }
 
