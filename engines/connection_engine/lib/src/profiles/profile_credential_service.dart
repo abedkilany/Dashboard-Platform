@@ -143,7 +143,20 @@ final class ProfileCredentialService {
           ),
         );
       }
-      return await connector.connect(profile, secret, context);
+      if (!await _isCurrent(profile, context)) {
+        return _staleSession();
+      }
+      final result = await connector.connect(profile, secret, context);
+      if (result is EngineSuccess<SessionRef>) {
+        try {
+          if (await _isCurrent(profile, context)) return result;
+        } on Object {
+          // A failed/cancelled recheck cannot authorize a session.
+        }
+        await _closeRejectedSession(result.value, context);
+        return _staleSession();
+      }
+      return result;
     } on Object catch (error) {
       return EngineResult<SessionRef>.failure(
         EngineFailure(
@@ -154,6 +167,56 @@ final class ProfileCredentialService {
       );
     } finally {
       secret?.dispose();
+    }
+  }
+
+  Future<bool> _isCurrent(
+    ConnectionProfile expected,
+    OperationContext context,
+  ) async {
+    context.checkActive();
+    final current = await profileLifecycle.profiles.getById(
+      expected.id,
+      context,
+    );
+    context.checkActive();
+    return current != null &&
+        current.projectId == expected.projectId &&
+        current.revision == expected.revision &&
+        current.providerId == expected.providerId &&
+        current.credential?.id == expected.credential?.id &&
+        current.credential?.providerId == expected.credential?.providerId;
+  }
+
+  EngineResult<SessionRef> _staleSession() =>
+      const EngineResult<SessionRef>.failure(
+        EngineFailure(
+          code: 'source_generation_changed',
+          message: 'Connection profile changed; reconnect again.',
+          retryable: true,
+        ),
+      );
+
+  Future<void> _closeRejectedSession(
+    SessionRef session,
+    OperationContext context,
+  ) async {
+    final cleanup = OperationContext(
+      correlationId: context.correlationId,
+      cancellation: CancellationToken(),
+      deadline: DateTime.now().toUtc().add(const Duration(seconds: 5)),
+      projectId: context.projectId,
+      principalId: context.principalId,
+      roleId: context.roleId,
+      sourceScope: context.sourceScope,
+    );
+    try {
+      await connector.close(session, cleanup).timeout(
+        const Duration(seconds: 5),
+      );
+    } on Object {
+      // Never return the rejected session. Provider cleanup is best effort;
+      // D02/D03 must also enforce session expiry and generation checks.
     }
   }
 
