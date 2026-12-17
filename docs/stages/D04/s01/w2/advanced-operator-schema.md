@@ -20,7 +20,7 @@ AST or wire format. Operator IDs are case-sensitive and versioned as
   overflow or invalid decimal syntax is a typed error, never coercion to zero.
 - Text comparison defaults to ordinal, case-sensitive Unicode scalar
   comparison. Case-insensitive matching must be explicitly requested and uses
-  Unicode case folding; no machine-locale collation is inferred. Dates compare
+  locale-independent Unicode lowercase mapping; no machine-locale collation is inferred. Dates compare
   by UTC instant. Mixed scalar types fail validation unless that operator
   explicitly permits numeric integer/decimal promotion.
 - Output row count is bounded by `min(input/context maxRows, operator
@@ -28,7 +28,9 @@ AST or wire format. Operator IDs are case-sensitive and versioned as
   budget exists, operators still reject output beyond the fixed safety caps
   documented in implementation. Cancellation/deadline are checked during row,
   group, key, pivot and fanout loops. A cancelled, expired, or over-budget
-  operation returns no partial success.
+  operation returns no partial success. A bounded input's `partial` flag is
+  preserved, and source continuation tokens are never attached to transformed
+  outputs.
 - Diagnostics use stable codes and safe messages, with source column IDs and
   row ordinal only. Never include values, credentials, SQL text, or source
   literals in diagnostics.
@@ -39,7 +41,7 @@ All schemas below have exact top-level fields. Unknown fields are rejected.
 
 | ID | Required fields | Optional fields and defaults | Rules |
 | --- | --- | --- | --- |
-| `d04.advanced.split_column@1` | `sourceColumnId: ColumnId`, `delimiter: Text`, `outputs: non-empty list<{id: ColumnId, name: Text, logicalType: Text}>` | `missingPart: null` (enum `null|empty|error`), `trimWhitespace: false`, `removeSource: false` | Delimiter cannot be empty; outputs are ordered and unique by ID/name; split is literal, not regex; extra parts are rejected unless an explicit `remainderOutputIndex` names one output. Missing part is applied per output. |
+| `d04.advanced.split_column@1` | `sourceColumnId: ColumnId`, `delimiter: Text`, `outputs: non-empty list<{id: ColumnId, name: Text, logicalType: Text, nullable: boolean=true}>` | `missingPart: null` (enum `null|empty|error`), `trimWhitespace: false`, `removeSource: false` | Delimiter cannot be empty; outputs are ordered and unique by ID/name; split is literal, not regex; extra parts are rejected unless an explicit `remainderOutputIndex` names one output. Missing part is applied per output. |
 | `d04.advanced.combine_columns@1` | `sourceColumnIds: non-empty ordered list<ColumnId>`, `output: {id,name,logicalType}`, `delimiter: Text` | `nullPolicy: propagate` (enum `propagate|empty|skip`), `removeSources: false` | Inputs must exist and be text-compatible. `propagate` produces null if any input is null; `empty` renders null as empty; `skip` omits null values and inserts delimiters only between emitted values. |
 | `d04.advanced.replace_value@1` | `columnId: ColumnId`, `match: TypedValue`, `replacement: TypedValue` | `textComparison: ordinal` (enum `ordinal|caseInsensitive`) | Replacement type must equal input logical type (integer/decimal promotion is not implicit); null matches null only; non-matches are preserved byte-for-byte/value-for-value. |
 | `d04.advanced.group@1` | `keyColumnIds: ordered list<ColumnId>`, `aggregates: non-empty list<{outputId,outputName,sourceColumnId?,operation}>` | `maxGroups` from context budget; `nullGroup: one` | Operations: `countRows`, `countValues`, `sum`, `min`, `max`. Keys preserve typed null distinctly; groups sort deterministically by typed key. `sum` accepts integer/decimal only, ignores null, returns null when all values are null; counts are integer; min/max reject mixed incomparable types. Output IDs/names must be unique. |
