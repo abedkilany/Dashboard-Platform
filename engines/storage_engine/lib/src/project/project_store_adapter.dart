@@ -1,8 +1,8 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'project_database.dart';
+import 'project_metadata_validator.dart';
 import 'project_migrations.dart';
-import 'project_snapshot_codec.dart';
 
 /// Converts stored project rows to the public StoragePort while preserving
 /// optimistic concurrency and all-or-nothing writes.
@@ -48,11 +48,12 @@ final class ProjectStoreAdapter implements StoragePort {
   ) => _run(
     context,
     () => _database.transaction((tx) async {
-      _validate(
-        write.id,
-        write.name,
-        write.schemaVersion,
-        write.data,
+      validateProjectMetadata(
+        currentSchemaVersion: currentSchemaVersion,
+        id: write.id,
+        name: write.name,
+        schemaVersion: write.schemaVersion,
+        data: write.data,
         modelRevision: write.modelRevision,
         refs: write.refs,
       );
@@ -180,11 +181,12 @@ final class ProjectStoreAdapter implements StoragePort {
       );
     }
     if (project.schemaVersion == currentSchemaVersion) {
-      _validate(
-        project.id,
-        project.name,
-        project.schemaVersion,
-        project.data,
+      validateProjectMetadata(
+        currentSchemaVersion: currentSchemaVersion,
+        id: project.id,
+        name: project.name,
+        schemaVersion: project.schemaVersion,
+        data: project.data,
         modelRevision: project.modelRevision,
         refs: project.refs,
       );
@@ -195,11 +197,12 @@ final class ProjectStoreAdapter implements StoragePort {
       toVersion: currentSchemaVersion,
       data: project.data,
     );
-    _validate(
-      project.id,
-      project.name,
-      currentSchemaVersion,
-      migratedData,
+    validateProjectMetadata(
+      currentSchemaVersion: currentSchemaVersion,
+      id: project.id,
+      name: project.name,
+      schemaVersion: currentSchemaVersion,
+      data: migratedData,
       modelRevision: project.modelRevision,
       refs: project.refs,
     );
@@ -213,83 +216,6 @@ final class ProjectStoreAdapter implements StoragePort {
       modelRevision: project.modelRevision,
       refs: project.refs,
     );
-  }
-
-  void _validate(
-    String id,
-    String name,
-    int schemaVersion,
-    Map<String, Object?> data, {
-    int modelRevision = 0,
-    List<ProjectReference> refs = const [],
-  }) {
-    if (id.trim().isEmpty || name.trim().isEmpty) {
-      throw const StorageException(
-        StorageErrorCode.invalidDocument,
-        'Project ID and name are required.',
-      );
-    }
-    if (schemaVersion != currentSchemaVersion) {
-      throw StorageException(
-        StorageErrorCode.unsupportedSchema,
-        'Writes require schema $currentSchemaVersion.',
-      );
-    }
-    if (modelRevision < 0 ||
-        refs.any((ref) => ref.kind.trim().isEmpty || ref.id.trim().isEmpty)) {
-      throw const StorageException(
-        StorageErrorCode.invalidDocument,
-        'Project model revision or references are invalid.',
-      );
-    }
-    if (_containsSecret(data)) {
-      throw const StorageException(
-        StorageErrorCode.invalidDocument,
-        'Project metadata must not contain secret material.',
-      );
-    }
-    try {
-      ProjectSnapshotCodec(currentSchemaVersion: currentSchemaVersion).validate(
-        ProjectSnapshot(
-          projectId: id,
-          schemaVersion: currentSchemaVersion,
-          revision: 0,
-          updatedAtUtc: DateTime.utc(2000),
-          payload: data,
-          modelRevision: modelRevision,
-          refs: refs,
-        ),
-      );
-    } on ProjectFormatException catch (error) {
-      throw StorageException(StorageErrorCode.invalidDocument, error.message);
-    } on Object {
-      throw const StorageException(
-        StorageErrorCode.invalidDocument,
-        'Project metadata must contain JSON-compatible values.',
-      );
-    }
-  }
-
-  bool _containsSecret(Object? value) {
-    const blocked = {
-      'password',
-      'secret',
-      'clientsecret',
-      'accesstoken',
-      'refreshtoken',
-    };
-    if (value is Map) {
-      for (final entry in value.entries) {
-        if (entry.key is String &&
-            blocked.contains((entry.key as String).toLowerCase())) {
-          return true;
-        }
-        if (_containsSecret(entry.value)) return true;
-      }
-    } else if (value is Iterable) {
-      return value.any(_containsSecret);
-    }
-    return false;
   }
 
   Future<T> _run<T>(

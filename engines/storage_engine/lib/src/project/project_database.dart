@@ -1,5 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+const projectTableName = 'dashboard_projects';
+
 /// A persisted row in the private project store. It contains project metadata
 /// only; source rows, credentials and runtime cache belong elsewhere.
 final class StoredProject {
