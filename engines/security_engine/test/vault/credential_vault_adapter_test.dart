@@ -294,7 +294,9 @@ void main() {
         );
 
         expect(ownerResolver.revoked.single.profileRevision, 8);
-        expect(invalidator.requests, isEmpty);
+        expect(invalidator.requests, hasLength(1));
+        expect(invalidator.requests.single.previous.profileRevision, 7);
+        expect(invalidator.requests.single.current.profileRevision, 8);
         expect(store.values, hasLength(1));
       },
     );

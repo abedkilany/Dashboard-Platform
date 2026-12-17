@@ -227,7 +227,8 @@ final class ScopedCredentialRevocationHandler
           reference,
           context,
         );
-        context.checkActive();
+        // Revocation may already be persisted when cancellation arrives. Make
+        // the invalidation attempt before honoring that cancellation.
         _validateRevokedOwner(owner, revoked, context);
         await _invalidator.invalidate(
           SourceInvalidationRequest(
@@ -238,6 +239,7 @@ final class ScopedCredentialRevocationHandler
           ),
           context,
         );
+        context.checkActive();
       }
     } on OperationCancelled {
       rethrow;
