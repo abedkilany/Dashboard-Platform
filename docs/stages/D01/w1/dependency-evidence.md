@@ -18,8 +18,13 @@ Status: dependency graph resolved for the W1 workspace configuration; **proposed
 | `/workspace/sdk/flutter/bin/dart analyze --fatal-infos core/contracts core/testing engines/connection_engine packages/gateway_protocol` | 0 | No issues found. Static analysis only. |
 | `/workspace/sdk/flutter/bin/flutter analyze --no-pub --fatal-infos packages/design_system` | 0 | No issues found. Static analysis only. |
 | `python3 tools/check_ownership.py --manifest docs/ownership/D01-S01.json --worker W1 --baseline ed42a7e5db68b19498000a089d485dfc092d46dd` | 0 | `OWNERSHIP OK worker=W1`, 81 paths. |
+| `python3 /workspace/D01-S01-w1/tools/check_ownership.py --manifest /workspace/D01-S01-w1/docs/ownership/D01-S01.json --worker W2 --baseline ed42a7e5db68b19498000a089d485dfc092d46dd --range-base aa23cd6` (cwd `/workspace/D01-S01-w2`) | 0 | `OWNERSHIP OK worker=W2`, 5 paths. |
+| `python3 /workspace/D01-S01-w1/tools/check_ownership.py --manifest /workspace/D01-S01-w1/docs/ownership/D01-S01.json --worker W3 --baseline ed42a7e5db68b19498000a089d485dfc092d46dd --range-base f5e13c0 --range-head 636138a` (cwd `/workspace/D01-S01-w3`) | 0 | `OWNERSHIP OK worker=W3`, 10 paths. |
+| Same W3 guard command, with `--range-base d3e9b02 --range-head HEAD` | 0 | `OWNERSHIP OK worker=W3`, 10 paths. |
 
 The lockfile records each resolved package version and hosted archive checksum. Full graph: [pubspec.lock](../../../../pubspec.lock). SDK metadata is pinned in [`tools/flutter_sdk.json`](../../../../tools/flutter_sdk.json).
+
+The ownership guard requires `--baseline` to match the manifest and each `--range-base` to descend from that pinned main SHA. Optional `--range-head` bounds a commit interval. W3's worktree contains a shared W1 workspace cherry-pick (`d3e9b02`) between W3 source commits, so two ranges exclude those W1-only paths while covering W3's initial implementation and follow-up commits. These are static path checks, not tests.
 
 ## License/notice inventory
 
