@@ -50,13 +50,15 @@ final class MParser {
         maxTokens: maxTokens,
         maxTextBytes: maxTextBytes,
       ).scan();
-      return MParseResult.success(_MParserState(
-        tokens: tokens,
-        maxNesting: maxNesting,
-        maxBindings: maxBindings,
-        sourceNames: sourceNames,
-        allowedTableFunctions: _allowedTableFunctions,
-      ).parseQuery());
+      return MParseResult.success(
+        _MParserState(
+          tokens: tokens,
+          maxNesting: maxNesting,
+          maxBindings: maxBindings,
+          sourceNames: sourceNames,
+          allowedTableFunctions: _allowedTableFunctions,
+        ).parseQuery(),
+      );
     } on MTokenizationException catch (error) {
       return MParseResult.failure([error.diagnostic]);
     } on _MParseException catch (error) {
@@ -85,10 +87,15 @@ final class _MParserState extends _MParserStateBase
     final bindings = <MLetBinding>[];
     do {
       if (_knownBindings.length >= maxBindings) {
-        _fail('budget.bindingCount', 'M query exceeds the binding limit.', _peek());
+        _fail(
+          'budget.bindingCount',
+          'M query exceeds the binding limit.',
+          _peek(),
+        );
       }
       final name = _expectIdentifier();
-      if (_knownBindings.contains(name.lexeme) || sourceNames.contains(name.lexeme)) {
+      if (_knownBindings.contains(name.lexeme) ||
+          sourceNames.contains(name.lexeme)) {
         _fail('syntax.duplicateBinding', 'Binding name is repeated.', name);
       }
       _expectSymbol('=');
@@ -106,5 +113,4 @@ final class _MParserState extends _MParserStateBase
     _validateReferences(bindings, result);
     return MQuery(bindings: bindings, result: result);
   }
-
 }

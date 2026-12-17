@@ -1,6 +1,6 @@
 part of 'm_evaluator.dart';
 
-mixin _MEvaluatorRuntime on MQueryEvaluator {
+base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
   void _validateExecutableShape(
     MExpression expression, {
     required bool allowEach,
@@ -36,15 +36,31 @@ mixin _MEvaluatorRuntime on MQueryEvaluator {
         break;
       case MRecord(:final fields):
         for (final field in fields) {
-          _validateExecutableShape(field.value, allowEach: false, onCall: onCall);
+          _validateExecutableShape(
+            field.value,
+            allowEach: false,
+            onCall: onCall,
+          );
         }
         break;
       case MBinary(:final span):
-        _fail('runtime.expressionUnsupported', 'Expression is not executable here.', span);
+        _fail(
+          'runtime.expressionUnsupported',
+          'Expression is not executable here.',
+          span,
+        );
       case MUnary(:final span):
-        _fail('runtime.expressionUnsupported', 'Expression is not executable here.', span);
+        _fail(
+          'runtime.expressionUnsupported',
+          'Expression is not executable here.',
+          span,
+        );
       case MFieldReference(:final span):
-        _fail('runtime.fieldOutsidePredicate', 'Field reference is outside a supported predicate.', span);
+        _fail(
+          'runtime.fieldOutsidePredicate',
+          'Field reference is outside a supported predicate.',
+          span,
+        );
       case MLiteral() || MIdentifier():
         break;
     }
@@ -66,14 +82,22 @@ mixin _MEvaluatorRuntime on MQueryEvaluator {
         return value;
       case MList(:final values, :final span):
         if (values.length > 256) {
-          _fail('runtime.collectionLimit', 'M list exceeds the evaluation limit.', span);
+          _fail(
+            'runtime.collectionLimit',
+            'M list exceeds the evaluation limit.',
+            span,
+          );
         }
         return MRuntimeList([
           for (final item in values) _evaluate(item, environment, context),
         ]);
       case MRecord(:final fields, :final span):
         if (fields.length > 256) {
-          _fail('runtime.collectionLimit', 'M record exceeds the evaluation limit.', span);
+          _fail(
+            'runtime.collectionLimit',
+            'M record exceeds the evaluation limit.',
+            span,
+          );
         }
         return MRuntimeRecord({
           for (final field in fields)
@@ -97,7 +121,11 @@ mixin _MEvaluatorRuntime on MQueryEvaluator {
         if (body is! MBinary ||
             body.left is! MFieldReference ||
             body.right is! MLiteral) {
-          _fail('runtime.predicateUnsupported', 'M predicate is outside the supported subset.', span);
+          _fail(
+            'runtime.predicateUnsupported',
+            'M predicate is outside the supported subset.',
+            span,
+          );
         }
         final column = body.left as MFieldReference;
         final literal = body.right as MLiteral;
@@ -114,28 +142,51 @@ mixin _MEvaluatorRuntime on MQueryEvaluator {
           value: MRuntimeScalar(literal.kind, literal.value),
         );
       case MFieldReference(:final span):
-        _fail('runtime.fieldOutsidePredicate', 'M field reference is outside a supported predicate.', span);
+        _fail(
+          'runtime.fieldOutsidePredicate',
+          'M field reference is outside a supported predicate.',
+          span,
+        );
       case MBinary(:final span):
-        _fail('runtime.expressionUnsupported', 'Only reviewed filter predicates are executable.', span);
+        _fail(
+          'runtime.expressionUnsupported',
+          'Only reviewed filter predicates are executable.',
+          span,
+        );
       case MUnary(:final span):
-        _fail('runtime.expressionUnsupported', 'Unary expression is not executable in this subset.', span);
+        _fail(
+          'runtime.expressionUnsupported',
+          'Unary expression is not executable in this subset.',
+          span,
+        );
     }
   }
 
   void _checkInputBudget(QueryBatch batch, OperationContext context) {
     final budget = context.budget;
     if (budget == null || budget.maxRows <= 0 || budget.maxBytes <= 0) {
-      _fail('runtime.budgetRequired', 'M evaluation requires a positive row and byte budget.', MQueryEvaluator._emptySpan);
+      _fail(
+        'runtime.budgetRequired',
+        'M evaluation requires a positive row and byte budget.',
+        MQueryEvaluator._emptySpan,
+      );
     }
-    if (batch.rows.length > budget.maxRows || _estimateBytes(batch) > budget.maxBytes) {
-      _fail('runtime.budgetExceeded', 'M input or output exceeds the operation budget.', MQueryEvaluator._emptySpan);
+    if (batch.rows.length > budget.maxRows ||
+        _estimateBytes(batch) > budget.maxBytes) {
+      _fail(
+        'runtime.budgetExceeded',
+        'M input or output exceeds the operation budget.',
+        MQueryEvaluator._emptySpan,
+      );
     }
   }
 
   int _estimateBytes(QueryBatch batch) {
     var bytes = 0;
     for (final column in batch.columns) {
-      bytes += utf8.encode(column.name).length + utf8.encode(column.logicalType).length;
+      bytes +=
+          utf8.encode(column.name).length +
+          utf8.encode(column.logicalType).length;
     }
     for (final row in batch.rows) {
       for (final value in row) {
@@ -153,13 +204,18 @@ mixin _MEvaluatorRuntime on MQueryEvaluator {
     return bytes;
   }
 
-  String _comparisonOperator(String operator, MSourceSpan span) => switch (operator) {
-    '=' => 'eq',
-    '<>' => 'neq',
-    '<' => 'lt',
-    '<=' => 'lte',
-    '>' => 'gt',
-    '>=' => 'gte',
-    _ => _fail('runtime.predicateUnsupported', 'Comparison operator is not supported.', span),
-  };
+  String _comparisonOperator(String operator, MSourceSpan span) =>
+      switch (operator) {
+        '=' => 'eq',
+        '<>' => 'neq',
+        '<' => 'lt',
+        '<=' => 'lte',
+        '>' => 'gt',
+        '>=' => 'gte',
+        _ => _fail(
+          'runtime.predicateUnsupported',
+          'Comparison operator is not supported.',
+          span,
+        ),
+      };
 }

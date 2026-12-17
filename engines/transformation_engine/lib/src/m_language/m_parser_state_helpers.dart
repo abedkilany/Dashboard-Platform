@@ -24,13 +24,15 @@ abstract class _MParserStateBase {
   MExpression _parseRecordOrField(MToken start);
   MExpression _parseTableCall(MToken table);
   bool _isSupportedPredicate(MExpression expression);
-  void _validateExpressionShape(MExpression expression, {bool allowEach = false});
-  void _validateReferences(List<MLetBinding> bindings, MExpression result);
 
   MExpression _nested(MExpression Function() parse) {
     _depth++;
     if (_depth > maxNesting) {
-      _fail('budget.nesting', 'M expression exceeds the nesting limit.', _peek());
+      _fail(
+        'budget.nesting',
+        'M expression exceeds the nesting limit.',
+        _peek(),
+      );
     }
     try {
       return parse();
@@ -39,17 +41,35 @@ abstract class _MParserStateBase {
     }
   }
 
-  MExpression _withSpan(MExpression expression, MSourceSpan span) => switch (expression) {
-    MLiteral(:final value, :final kind) => MLiteral(span: span, value: value, kind: kind),
-    MIdentifier(:final name) => MIdentifier(span: span, name: name),
-    MList(:final values) => MList(span: span, values: values),
-    MRecord(:final fields) => MRecord(span: span, fields: fields),
-    MFieldReference(:final name) => MFieldReference(span: span, name: name),
-    MTableCall(:final function, :final args) => MTableCall(span: span, function: function, args: args),
-    MEach(:final body) => MEach(span: span, body: body),
-    MBinary(:final operator, :final left, :final right) => MBinary(span: span, operator: operator, left: left, right: right),
-    MUnary(:final operator, :final operand) => MUnary(span: span, operator: operator, operand: operand),
-  };
+  MExpression _withSpan(MExpression expression, MSourceSpan span) =>
+      switch (expression) {
+        MLiteral(:final value, :final kind) => MLiteral(
+          span: span,
+          value: value,
+          kind: kind,
+        ),
+        MIdentifier(:final name) => MIdentifier(span: span, name: name),
+        MList(:final values) => MList(span: span, values: values),
+        MRecord(:final fields) => MRecord(span: span, fields: fields),
+        MFieldReference(:final name) => MFieldReference(span: span, name: name),
+        MTableCall(:final function, :final args) => MTableCall(
+          span: span,
+          function: function,
+          args: args,
+        ),
+        MEach(:final body) => MEach(span: span, body: body),
+        MBinary(:final operator, :final left, :final right) => MBinary(
+          span: span,
+          operator: operator,
+          left: left,
+          right: right,
+        ),
+        MUnary(:final operator, :final operand) => MUnary(
+          span: span,
+          operator: operator,
+          operand: operand,
+        ),
+      };
 
   bool _match(MTokenKind kind) {
     if (_peek().kind != kind) return false;
@@ -58,25 +78,29 @@ abstract class _MParserStateBase {
   }
 
   bool _matchWord(String value) {
-    if (_peek().kind != MTokenKind.identifier || _peek().lexeme != value) return false;
+    if (_peek().kind != MTokenKind.identifier || _peek().lexeme != value)
+      return false;
     _advance();
     return true;
   }
 
   bool _matchIdentifier(String value) {
-    if (_peek().kind != MTokenKind.identifier || _peek().lexeme != value) return false;
+    if (_peek().kind != MTokenKind.identifier || _peek().lexeme != value)
+      return false;
     _advance();
     return true;
   }
 
   bool _matchSymbol(String value) {
-    if (_peek().kind != MTokenKind.symbol || _peek().lexeme != value) return false;
+    if (_peek().kind != MTokenKind.symbol || _peek().lexeme != value)
+      return false;
     _advance();
     return true;
   }
 
   bool _matchAnySymbol(Set<String> values) {
-    if (_peek().kind != MTokenKind.symbol || !values.contains(_peek().lexeme)) return false;
+    if (_peek().kind != MTokenKind.symbol || !values.contains(_peek().lexeme))
+      return false;
     _advance();
     return true;
   }
@@ -90,7 +114,8 @@ abstract class _MParserStateBase {
       tokens[_cursor + lookahead].lexeme == value;
 
   MToken _expectWord(String value) {
-    if (_peek().kind == MTokenKind.identifier && _peek().lexeme == value) return _advance();
+    if (_peek().kind == MTokenKind.identifier && _peek().lexeme == value)
+      return _advance();
     _fail('syntax.expectedToken', 'Expected $value.', _peek());
   }
 
@@ -100,7 +125,8 @@ abstract class _MParserStateBase {
   }
 
   MToken _expectIdentifier() {
-    if (_peek().kind == MTokenKind.identifier && !_isKeyword(_peek().lexeme)) return _advance();
+    if (_peek().kind == MTokenKind.identifier && !_isKeyword(_peek().lexeme))
+      return _advance();
     _fail('syntax.expectedIdentifier', 'Expected an identifier.', _peek());
   }
 
@@ -109,8 +135,17 @@ abstract class _MParserStateBase {
     _fail('syntax.expectedToken', message, _peek());
   }
 
-  bool _isKeyword(String value) =>
-      const {'let', 'in', 'each', 'and', 'or', 'not', 'true', 'false', 'null'}.contains(value);
+  bool _isKeyword(String value) => const {
+    'let',
+    'in',
+    'each',
+    'and',
+    'or',
+    'not',
+    'true',
+    'false',
+    'null',
+  }.contains(value);
 
   void _expectEnd() {
     if (_peek().kind != MTokenKind.end) {
@@ -137,8 +172,12 @@ abstract class _MParserStateBase {
   );
 
   Never _fail(String code, String message, MToken token) =>
-      throw _MParseException(MParseDiagnostic(code: code, message: message, span: token.span));
+      throw _MParseException(
+        MParseDiagnostic(code: code, message: message, span: token.span),
+      );
 
   Never _failAt(String code, String message, MSourceSpan span) =>
-      throw _MParseException(MParseDiagnostic(code: code, message: message, span: span));
+      throw _MParseException(
+        MParseDiagnostic(code: code, message: message, span: span),
+      );
 }

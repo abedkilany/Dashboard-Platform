@@ -158,6 +158,10 @@ unsupported. The parser does not compile calls into `TransformPlan`.
 The UI files are presentation-only because `apps/dashboard` has no registered
 package at this baseline; they are not in workspace analyzer coverage until
 the architect registers the package and reserves dependency/route integration.
+They keep `package:flutter/material.dart`: `material_ui` is absent from the
+pinned SDK/lock and the app manifest is reserved. The reorder list uses
+`onReorderItem` to avoid Flutter's deprecated `onReorder` callback; app-level
+Flutter API compatibility remains unverified until package integration.
 Engine test files are authored but the transformation package has no test
 development dependency; analyzer/test package coverage is blocked pending the
 architect's serial manifest reservation. All tests remain **NOT RUN**.
