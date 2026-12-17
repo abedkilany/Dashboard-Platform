@@ -10,6 +10,8 @@ final class StoredProject {
     required this.revision,
     required this.updatedAt,
     required this.data,
+    this.modelRevision = 0,
+    this.refs = const <ProjectReference>[],
   });
 
   final String id;
@@ -18,6 +20,8 @@ final class StoredProject {
   final int revision;
   final DateTime updatedAt;
   final Map<String, Object?> data;
+  final int modelRevision;
+  final List<ProjectReference> refs;
 
   ProjectDocument toDocument() => ProjectDocument(
     id: id,
@@ -26,6 +30,8 @@ final class StoredProject {
     revision: revision,
     updatedAt: updatedAt,
     data: data,
+    modelRevision: modelRevision,
+    refs: refs,
   );
 }
 
@@ -40,6 +46,20 @@ abstract interface class ProjectTransaction {
     required int expectedRevision,
   });
   Future<bool> removeProject(String id, {required int expectedRevision});
+
+  Future<ConnectionProfile?> findProfile(String projectId, String id);
+  Future<List<ConnectionProfile>> allProfiles(String projectId);
+  Future<ConnectionProfile?> findProfileByName(String projectId, String name);
+  Future<void> insertProfile(ConnectionProfile profile);
+  Future<bool> replaceProfile(
+    ConnectionProfile profile, {
+    required int expectedRevision,
+  });
+  Future<bool> removeProfile(
+    String projectId,
+    String id, {
+    required int expectedRevision,
+  });
 }
 
 abstract interface class ProjectDatabase {

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:dashboard_contracts/dashboard_contracts.dart';
+
 /// A persisted project envelope. The payload is JSON data owned by the
 /// project-specific serializers; credentials must only appear as vault refs.
 final class ProjectSnapshot {
@@ -9,6 +11,8 @@ final class ProjectSnapshot {
     required this.revision,
     required this.updatedAtUtc,
     required this.payload,
+    this.modelRevision = 0,
+    this.refs = const <ProjectReference>[],
   });
 
   final String projectId;
@@ -16,6 +20,8 @@ final class ProjectSnapshot {
   final int revision;
   final DateTime updatedAtUtc;
   final Map<String, Object?> payload;
+  final int modelRevision;
+  final List<ProjectReference> refs;
 }
 
 /// Encodes the versioned project envelope and rejects incompatible data before
@@ -31,6 +37,10 @@ final class ProjectSnapshotCodec {
       'schemaVersion': snapshot.schemaVersion,
       'projectId': snapshot.projectId,
       'revision': snapshot.revision,
+      'modelRevision': snapshot.modelRevision,
+      'refs': [
+        for (final ref in snapshot.refs) {'kind': ref.kind, 'id': ref.id},
+      ],
       'updatedAtUtc': snapshot.updatedAtUtc.toUtc().toIso8601String(),
       'payload': snapshot.payload,
     });
@@ -43,7 +53,12 @@ final class ProjectSnapshotCodec {
         '$currentSchemaVersion.',
       );
     }
-    if (snapshot.projectId.trim().isEmpty || snapshot.revision < 0) {
+    if (snapshot.projectId.trim().isEmpty ||
+        snapshot.revision < 0 ||
+        snapshot.modelRevision < 0 ||
+        snapshot.refs.any(
+          (ref) => ref.kind.trim().isEmpty || ref.id.trim().isEmpty,
+        )) {
       throw const ProjectFormatException(
         'Project identity or revision is invalid.',
       );
@@ -80,12 +95,17 @@ final class ProjectSnapshotCodec {
     }
     final projectId = decoded['projectId'];
     final revision = decoded['revision'];
+    final modelRevision = decoded['modelRevision'] ?? 0;
+    final refs = decoded['refs'] ?? const <Object?>[];
     final updatedAt = decoded['updatedAtUtc'];
     final payload = decoded['payload'];
     if (projectId is! String ||
         projectId.trim().isEmpty ||
         revision is! int ||
         revision < 0 ||
+        modelRevision is! int ||
+        modelRevision < 0 ||
+        refs is! List<Object?> ||
         updatedAt is! String ||
         payload is! Map<String, Object?>) {
       throw const ProjectFormatException(
@@ -97,12 +117,30 @@ final class ProjectSnapshotCodec {
       throw const ProjectFormatException('Project timestamp must be UTC.');
     }
     _rejectSecretFields(payload);
+    final projectRefs = <ProjectReference>[];
+    for (final ref in refs) {
+      if (ref is! Map<String, Object?> ||
+          ref['kind'] is! String ||
+          (ref['kind']! as String).trim().isEmpty ||
+          ref['id'] is! String ||
+          (ref['id']! as String).trim().isEmpty) {
+        throw const ProjectFormatException('Project reference is malformed.');
+      }
+      projectRefs.add(
+        ProjectReference(
+          kind: ref['kind']! as String,
+          id: ref['id']! as String,
+        ),
+      );
+    }
     return ProjectSnapshot(
       projectId: projectId,
       schemaVersion: version,
       revision: revision,
       updatedAtUtc: parsedTime,
       payload: payload,
+      modelRevision: modelRevision,
+      refs: List<ProjectReference>.unmodifiable(projectRefs),
     );
   }
 

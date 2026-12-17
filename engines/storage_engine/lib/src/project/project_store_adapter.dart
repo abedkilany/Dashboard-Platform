@@ -48,7 +48,14 @@ final class ProjectStoreAdapter implements StoragePort {
   ) => _run(
     context,
     () => _database.transaction((tx) async {
-      _validate(write.id, write.name, write.schemaVersion, write.data);
+      _validate(
+        write.id,
+        write.name,
+        write.schemaVersion,
+        write.data,
+        modelRevision: write.modelRevision,
+        refs: write.refs,
+      );
       final existing = await tx.findProject(write.id);
       final expected = write.expectedRevision;
       if (existing == null) {
@@ -65,6 +72,8 @@ final class ProjectStoreAdapter implements StoragePort {
           revision: 0,
           updatedAt: DateTime.now().toUtc(),
           data: Map<String, Object?>.unmodifiable(write.data),
+          modelRevision: write.modelRevision,
+          refs: write.refs,
         );
         await tx.insertProject(created);
         context.checkActive();
@@ -89,6 +98,8 @@ final class ProjectStoreAdapter implements StoragePort {
         revision: existing.revision + 1,
         updatedAt: DateTime.now().toUtc(),
         data: Map<String, Object?>.unmodifiable(write.data),
+        modelRevision: write.modelRevision,
+        refs: write.refs,
       );
       if (!await tx.replaceProject(
         updated,
@@ -168,13 +179,30 @@ final class ProjectStoreAdapter implements StoragePort {
         '$currentSchemaVersion.',
       );
     }
-    if (project.schemaVersion == currentSchemaVersion) return project;
+    if (project.schemaVersion == currentSchemaVersion) {
+      _validate(
+        project.id,
+        project.name,
+        project.schemaVersion,
+        project.data,
+        modelRevision: project.modelRevision,
+        refs: project.refs,
+      );
+      return project;
+    }
     final migratedData = _migrations.migrate(
       fromVersion: project.schemaVersion,
       toVersion: currentSchemaVersion,
       data: project.data,
     );
-    _validate(project.id, project.name, currentSchemaVersion, migratedData);
+    _validate(
+      project.id,
+      project.name,
+      currentSchemaVersion,
+      migratedData,
+      modelRevision: project.modelRevision,
+      refs: project.refs,
+    );
     return StoredProject(
       id: project.id,
       name: project.name,
@@ -182,6 +210,8 @@ final class ProjectStoreAdapter implements StoragePort {
       revision: project.revision + 1,
       updatedAt: DateTime.now().toUtc(),
       data: Map<String, Object?>.unmodifiable(migratedData),
+      modelRevision: project.modelRevision,
+      refs: project.refs,
     );
   }
 
@@ -189,8 +219,10 @@ final class ProjectStoreAdapter implements StoragePort {
     String id,
     String name,
     int schemaVersion,
-    Map<String, Object?> data,
-  ) {
+    Map<String, Object?> data, {
+    int modelRevision = 0,
+    List<ProjectReference> refs = const [],
+  }) {
     if (id.trim().isEmpty || name.trim().isEmpty) {
       throw const StorageException(
         StorageErrorCode.invalidDocument,
@@ -201,6 +233,13 @@ final class ProjectStoreAdapter implements StoragePort {
       throw StorageException(
         StorageErrorCode.unsupportedSchema,
         'Writes require schema $currentSchemaVersion.',
+      );
+    }
+    if (modelRevision < 0 ||
+        refs.any((ref) => ref.kind.trim().isEmpty || ref.id.trim().isEmpty)) {
+      throw const StorageException(
+        StorageErrorCode.invalidDocument,
+        'Project model revision or references are invalid.',
       );
     }
     if (_containsSecret(data)) {
@@ -217,6 +256,8 @@ final class ProjectStoreAdapter implements StoragePort {
           revision: 0,
           updatedAtUtc: DateTime.utc(2000),
           payload: data,
+          modelRevision: modelRevision,
+          refs: refs,
         ),
       );
     } on ProjectFormatException catch (error) {

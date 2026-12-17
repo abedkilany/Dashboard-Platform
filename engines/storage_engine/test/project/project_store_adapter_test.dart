@@ -49,6 +49,28 @@ void main() {
   );
 
   test(
+    'preserves model revision and typed project references on reopen',
+    () async {
+      await storage.saveProject(
+        const ProjectWrite(
+          id: 'project-1',
+          name: 'Finance',
+          schemaVersion: 1,
+          expectedRevision: null,
+          data: {},
+          modelRevision: 12,
+          refs: [ProjectReference(kind: 'connection-profile', id: 'profile-1')],
+        ),
+        context,
+      );
+      final reopened = await storage.readProject('project-1', context);
+      expect(reopened?.modelRevision, 12);
+      expect(reopened?.refs.single.kind, 'connection-profile');
+      expect(reopened?.refs.single.id, 'profile-1');
+    },
+  );
+
+  test(
     'failed revision update leaves previous stored revision intact',
     () async {
       await storage.saveProject(
