@@ -148,6 +148,36 @@ void main() {
       );
     });
 
+    test('copied reference does not expose the originating project secret', () async {
+      final original = _context(projectId: 'project-1');
+      final foreign = _context(projectId: 'project-2');
+      final reference = await vault.put(
+        'profile-1',
+        SecretMaterial([7, 8, 9]),
+        original,
+      );
+      ownerResolver.owners = const [
+        CredentialOwner(
+          projectId: 'project-2',
+          profileId: 'copied-profile',
+          profileRevision: 1,
+        ),
+      ];
+      expect(await vault.read(reference, foreign), isNull);
+      await vault.delete(reference, foreign);
+      expect(store.values, hasLength(1));
+      ownerResolver.owners = const [
+        CredentialOwner(
+          projectId: 'project-1',
+          profileId: 'profile-1',
+          profileRevision: 1,
+        ),
+      ];
+      final originalSecret = await vault.read(reference, original);
+      expect(originalSecret?.exposeForVault(), [7, 8, 9]);
+      originalSecret?.dispose();
+    });
+
     test(
       'confirms only the matching persisted attachment and consumes proof',
       () async {
