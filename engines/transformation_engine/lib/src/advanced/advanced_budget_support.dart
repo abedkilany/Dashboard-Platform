@@ -9,7 +9,9 @@ abstract final class AdvancedBudgetSupport {
   static int estimateBytes(QueryBatch batch) {
     var bytes = 0;
     for (final column in batch.columns) {
-      bytes += utf8.encode(column.id).length + utf8.encode(column.name).length +
+      bytes +=
+          utf8.encode(column.id).length +
+          utf8.encode(column.name).length +
           utf8.encode(column.logicalType).length;
     }
     for (final row in batch.rows) {
@@ -36,5 +38,4 @@ abstract final class AdvancedBudgetSupport {
 
   static int effectiveMaxBytes(OperationContext context) =>
       context.budget?.maxBytes ?? _defaultMaxBytes;
-
 }

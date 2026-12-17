@@ -12,18 +12,17 @@ OperationContext _context({
   CancellationToken? cancellation,
   int maxRows = 100,
   int maxBytes = 100000,
-}) =>
-    OperationContext(
-      correlationId: 'fixture-request',
-      cancellation: cancellation ?? CancellationToken(),
-      deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-      budget: ExecutionBudget(
-        maxRows: maxRows,
-        maxBytes: maxBytes,
-        timeout: const Duration(seconds: 5),
-        maxConcurrency: 1,
-      ),
-    );
+}) => OperationContext(
+  correlationId: 'fixture-request',
+  cancellation: cancellation ?? CancellationToken(),
+  deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+  budget: ExecutionBudget(
+    maxRows: maxRows,
+    maxBytes: maxBytes,
+    timeout: const Duration(seconds: 5),
+    maxConcurrency: 1,
+  ),
+);
 
 String _describe(TypedValue value) => switch (value) {
   NullValue() => 'null',
@@ -55,8 +54,16 @@ void main() {
           _column('amount', 'Amount', 'decimal'),
         ],
         <List<TypedValue>>[
-          <TypedValue>[const TextValue('North'), const TextValue('Jan'), const DecimalValue('0.1')],
-          <TypedValue>[const TextValue('North'), const TextValue('Jan'), const DecimalValue('0.2')],
+          <TypedValue>[
+            const TextValue('North'),
+            const TextValue('Jan'),
+            const DecimalValue('0.1'),
+          ],
+          <TypedValue>[
+            const TextValue('North'),
+            const TextValue('Jan'),
+            const DecimalValue('0.2'),
+          ],
         ],
       );
       const spec = PivotSpec(
@@ -93,34 +100,57 @@ void main() {
           _column('feb', 'Feb', 'integer'),
         ],
         <List<TypedValue>>[
-          <TypedValue>[const TextValue('North'), const IntegerValue(2), const NullValue()],
+          <TypedValue>[
+            const TextValue('North'),
+            const IntegerValue(2),
+            const NullValue(),
+          ],
         ],
       );
       final output = _value(
-        PivotAdvancedOperators.unpivot(
+        UnpivotAdvancedOperator.unpivot(
           input,
           const UnpivotSpec(
             keyColumnIds: <String>['region'],
             valueColumnIds: <String>['jan', 'feb'],
-            attributeOutput: OutputColumnSpec(id: 'period', name: 'Period', logicalType: 'text'),
-            valueOutput: OutputColumnSpec(id: 'value', name: 'Value', logicalType: 'integer'),
+            attributeOutput: OutputColumnSpec(
+              id: 'period',
+              name: 'Period',
+              logicalType: 'text',
+            ),
+            valueOutput: OutputColumnSpec(
+              id: 'value',
+              name: 'Value',
+              logicalType: 'integer',
+            ),
           ),
           _context(),
         ),
       );
-      expect(output.rows.map((row) => row.map(_describe).toList()).toList(), <List<String>>[
-        <String>['text:North', 'text:Jan', 'int:2'],
-        <String>['text:North', 'text:Feb', 'null'],
-      ]);
+      expect(
+        output.rows.map((row) => row.map(_describe).toList()).toList(),
+        <List<String>>[
+          <String>['text:North', 'text:Jan', 'int:2'],
+          <String>['text:North', 'text:Feb', 'null'],
+        ],
+      );
       expect(
         _failureCode(
-          PivotAdvancedOperators.unpivot(
+          UnpivotAdvancedOperator.unpivot(
             input,
             const UnpivotSpec(
               keyColumnIds: <String>['region'],
               valueColumnIds: <String>['jan', 'feb'],
-              attributeOutput: OutputColumnSpec(id: 'period', name: 'Period', logicalType: 'text'),
-              valueOutput: OutputColumnSpec(id: 'value', name: 'Value', logicalType: 'integer'),
+              attributeOutput: OutputColumnSpec(
+                id: 'period',
+                name: 'Period',
+                logicalType: 'text',
+              ),
+              valueOutput: OutputColumnSpec(
+                id: 'value',
+                name: 'Value',
+                logicalType: 'integer',
+              ),
             ),
             _context(maxRows: 1),
           ),
@@ -134,7 +164,9 @@ void main() {
     final cancellation = CancellationToken()..cancel();
     final input = _batch(
       <QueryColumn>[_column('id', 'ID', 'integer')],
-      <List<TypedValue>>[<TypedValue>[const IntegerValue(1)]],
+      <List<TypedValue>>[
+        <TypedValue>[const IntegerValue(1)],
+      ],
     );
     expect(
       _failureCode(
