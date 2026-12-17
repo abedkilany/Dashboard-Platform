@@ -1,0 +1,221 @@
+part of 'm_evaluator.dart';
+
+base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
+  void _validateExecutableShape(
+    MExpression expression, {
+    required bool allowEach,
+    required void Function() onCall,
+  }) {
+    switch (expression) {
+      case MTableCall(:final function, :final args):
+        onCall();
+        for (var index = 0; index < args.length; index++) {
+          _validateExecutableShape(
+            args[index],
+            allowEach: function == 'SelectRows' && index == 1,
+            onCall: onCall,
+          );
+        }
+        break;
+      case MEach(:final body, :final span):
+        if (!allowEach ||
+            body is! MBinary ||
+            body.left is! MFieldReference ||
+            body.right is! MLiteral) {
+          _fail(
+            'runtime.predicateUnsupported',
+            'M predicate is outside the executable subset.',
+            span,
+          );
+        }
+        break;
+      case MList(:final values):
+        for (final value in values) {
+          _validateExecutableShape(value, allowEach: false, onCall: onCall);
+        }
+        break;
+      case MRecord(:final fields):
+        for (final field in fields) {
+          _validateExecutableShape(
+            field.value,
+            allowEach: false,
+            onCall: onCall,
+          );
+        }
+        break;
+      case MBinary(:final span):
+        _fail(
+          'runtime.expressionUnsupported',
+          'Expression is not executable here.',
+          span,
+        );
+      case MUnary(:final span):
+        _fail(
+          'runtime.expressionUnsupported',
+          'Expression is not executable here.',
+          span,
+        );
+      case MFieldReference(:final span):
+        _fail(
+          'runtime.fieldOutsidePredicate',
+          'Field reference is outside a supported predicate.',
+          span,
+        );
+      case MLiteral() || MIdentifier():
+        break;
+    }
+  }
+
+  MRuntimeValue _evaluate(
+    MExpression expression,
+    Map<String, MRuntimeValue> environment,
+    OperationContext context,
+  ) {
+    switch (expression) {
+      case MLiteral(:final kind, :final value):
+        return MRuntimeScalar(kind, value);
+      case MIdentifier(:final name, :final span):
+        final value = environment[name];
+        if (value == null) {
+          _fail('runtime.unknownBinding', 'M binding is unavailable.', span);
+        }
+        return value;
+      case MList(:final values, :final span):
+        if (values.length > 256) {
+          _fail(
+            'runtime.collectionLimit',
+            'M list exceeds the evaluation limit.',
+            span,
+          );
+        }
+        return MRuntimeList([
+          for (final item in values) _evaluate(item, environment, context),
+        ]);
+      case MRecord(:final fields, :final span):
+        if (fields.length > 256) {
+          _fail(
+            'runtime.collectionLimit',
+            'M record exceeds the evaluation limit.',
+            span,
+          );
+        }
+        return MRuntimeRecord({
+          for (final field in fields)
+            field.name: _evaluate(field.value, environment, context),
+        });
+      case MTableCall(:final function, :final args, :final span):
+        context.checkActive();
+        final evaluated = [
+          for (final arg in args) _evaluate(arg, environment, context),
+        ];
+        final call = MTableOperatorCall(
+          function: function,
+          arguments: evaluated,
+          span: span,
+        );
+        final response = _resolve(call, context);
+        context.checkActive();
+        _checkInputBudget(response, context);
+        return MRuntimeTable(response);
+      case MEach(:final body, :final span):
+        if (body is! MBinary ||
+            body.left is! MFieldReference ||
+            body.right is! MLiteral) {
+          _fail(
+            'runtime.predicateUnsupported',
+            'M predicate is outside the supported subset.',
+            span,
+          );
+        }
+        final column = body.left as MFieldReference;
+        final literal = body.right as MLiteral;
+        if (literal.kind == MLiteralKind.nullValue) {
+          _fail(
+            'runtime.nullPredicateUnresolved',
+            'Null comparison requires an architect-approved M predicate mapping.',
+            body.span,
+          );
+        }
+        return MRuntimePredicate(
+          columnName: column.name,
+          operator: _comparisonOperator(body.operator, body.span),
+          value: MRuntimeScalar(literal.kind, literal.value),
+        );
+      case MFieldReference(:final span):
+        _fail(
+          'runtime.fieldOutsidePredicate',
+          'M field reference is outside a supported predicate.',
+          span,
+        );
+      case MBinary(:final span):
+        _fail(
+          'runtime.expressionUnsupported',
+          'Only reviewed filter predicates are executable.',
+          span,
+        );
+      case MUnary(:final span):
+        _fail(
+          'runtime.expressionUnsupported',
+          'Unary expression is not executable in this subset.',
+          span,
+        );
+    }
+  }
+
+  void _checkInputBudget(QueryBatch batch, OperationContext context) {
+    final budget = context.budget;
+    if (budget == null || budget.maxRows <= 0 || budget.maxBytes <= 0) {
+      _fail(
+        'runtime.budgetRequired',
+        'M evaluation requires a positive row and byte budget.',
+        MQueryEvaluator._emptySpan,
+      );
+    }
+    if (batch.rows.length > budget.maxRows ||
+        _estimateBytes(batch) > budget.maxBytes) {
+      _fail(
+        'runtime.budgetExceeded',
+        'M input or output exceeds the operation budget.',
+        MQueryEvaluator._emptySpan,
+      );
+    }
+  }
+
+  int _estimateBytes(QueryBatch batch) {
+    var bytes = 0;
+    for (final column in batch.columns) {
+      bytes +=
+          utf8.encode(column.name).length +
+          utf8.encode(column.logicalType).length;
+    }
+    for (final row in batch.rows) {
+      for (final value in row) {
+        bytes += switch (value) {
+          NullValue() => 1,
+          BooleanValue() => 1,
+          IntegerValue(:final value) => value.toString().length,
+          DecimalValue(:final value) => utf8.encode(value).length,
+          TextValue(:final value) => utf8.encode(value).length,
+          DateTimeValue(:final value) => value.toUtc().toIso8601String().length,
+          BinaryValue(:final value) => value.length,
+        };
+      }
+    }
+    return bytes;
+  }
+
+  String _comparisonOperator(String operator, MSourceSpan span) =>
+      switch (operator) {
+        '=' => 'eq',
+        '<>' => 'neq',
+        '<' => 'lt',
+        '<=' => 'lte',
+        '>' => 'gt',
+        '>=' => 'gte',
+        _ => _fail(
+          'runtime.predicateUnsupported',
+          'Comparison operator is not supported.',
+          span,
+        ),
+      };
+}
