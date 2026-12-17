@@ -130,7 +130,7 @@ void main() {
         name: saved.name,
         providerId: saved.providerId,
         endpoint: saved.endpoint,
-        database: saved.database,
+        database: 'sales_next',
         credential: saved.credential,
         parameters: saved.parameters,
         revision: saved.revision + 1,
@@ -139,6 +139,8 @@ void main() {
       context,
     );
     expect(updated.revision, 1);
+    expect(updated.database, 'sales_next');
+    expect((await profiles.getById(saved.id, context))?.database, 'sales_next');
 
     await expectLater(
       profiles.delete(saved.id, saved.revision, context),
