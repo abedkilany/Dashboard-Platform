@@ -59,6 +59,7 @@ final class ProfileLifecycleService {
     final updated = await profiles.replace(
       ConnectionProfile(
         id: draft.id,
+        incarnationId: existing.incarnationId,
         projectId: draft.projectId,
         name: draft.name,
         providerId: draft.providerId,

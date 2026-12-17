@@ -65,6 +65,34 @@ void main() {
     expect(profiles.items['p1']?.credential, reference);
     expect(profiles.items['p1']?.revision, 2);
   });
+
+  test(
+    'rejects owner from a deleted profile incarnation after recreation',
+    () async {
+      final profiles = _Profiles()
+        ..items['p1'] = _profile(
+          'p1',
+          projectId: 'project-1',
+          reference: reference,
+        );
+      final resolver = ConnectionProfileCredentialOwnerResolver(profiles);
+      final stale = (await resolver.resolveOwners(
+        reference,
+        _context('project-1'),
+      )).single;
+      profiles.items['p1'] = _profile(
+        'p1',
+        projectId: 'project-1',
+        reference: reference,
+        incarnationId: 'recreated-incarnation',
+      );
+
+      await expectLater(
+        resolver.revoke(stale, reference, _context('project-1')),
+        throwsA(isA<ProfileCredentialOwnerChangedException>()),
+      );
+    },
+  );
 }
 
 OperationContext _context(String? projectId) => OperationContext(
@@ -79,8 +107,10 @@ ConnectionProfile _profile(
   required String projectId,
   required CredentialReference reference,
   int revision = 1,
+  String? incarnationId,
 }) => ConnectionProfile(
   id: id,
+  incarnationId: incarnationId ?? 'fixture-$id',
   projectId: projectId,
   name: 'Profile $id',
   providerId: 'sql-server',

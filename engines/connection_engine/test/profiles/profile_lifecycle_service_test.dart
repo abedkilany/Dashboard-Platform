@@ -122,6 +122,7 @@ ConnectionProfile _profile(
   String projectId = 'project-1',
 }) => ConnectionProfile(
   id: id,
+  incarnationId: 'fixture-$id',
   projectId: projectId,
   name: name,
   providerId: 'postgresql',
@@ -141,6 +142,7 @@ final class _Profiles implements ConnectionProfilePort {
   ) async {
     final profile = ConnectionProfile(
       id: draft.id,
+      incarnationId: 'fixture-${draft.id}',
       projectId: draft.projectId,
       name: draft.name,
       providerId: draft.providerId,

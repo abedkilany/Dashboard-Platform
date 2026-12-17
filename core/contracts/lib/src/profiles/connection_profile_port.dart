@@ -15,6 +15,10 @@ abstract interface class ConnectionProfilePort {
     int expectedRevision,
     OperationContext context,
   );
+
+  /// Reads the authoritative persisted profile in the active project on every
+  /// call. Implementations must not serve a cache here: null, malformed data,
+  /// or an unknown incarnation must fail closed for reconnect/revoke decisions.
   Future<ConnectionProfile?> getById(String id, OperationContext context);
   Future<List<ConnectionProfile>> list(OperationContext context);
   Future<void> delete(

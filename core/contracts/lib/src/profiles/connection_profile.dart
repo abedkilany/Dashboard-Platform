@@ -5,6 +5,7 @@ import 'connection_parameter_value.dart';
 final class ConnectionProfile {
   ConnectionProfile({
     required this.id,
+    required this.incarnationId,
     required this.projectId,
     required this.name,
     required this.providerId,
@@ -16,6 +17,10 @@ final class ConnectionProfile {
   }) : parameters = Map.unmodifiable(parameters);
 
   final String id;
+
+  /// Store-issued immutable identity for this persisted lifetime of [id].
+  /// Callers and imports must never choose or restore this value.
+  final String incarnationId;
 
   /// Owning project. Profile names are unique within this scope.
   final String projectId;

@@ -4,18 +4,22 @@ import 'credential_reference.dart';
 /// Identity of state derived from one project-scoped connection profile.
 ///
 /// Consumers must reject sessions, bindings, results and cache entries whose
-/// stamp does not match the profile's current revision. The optional source id
-/// is populated only after a provider source has been resolved.
+/// stamp does not match the profile's current incarnation and revision. The
+/// optional source id is populated only after a provider source is resolved.
 final class SourceGenerationStamp {
   const SourceGenerationStamp({
     required this.projectId,
     required this.profileId,
+    required this.incarnationId,
     required this.profileRevision,
     this.sourceId,
   });
 
   final String projectId;
   final String profileId;
+
+  /// Empty means unknown and must fail closed at authorization boundaries.
+  final String incarnationId;
   final String? sourceId;
   final int profileRevision;
 
@@ -24,12 +28,18 @@ final class SourceGenerationStamp {
       other is SourceGenerationStamp &&
       other.projectId == projectId &&
       other.profileId == profileId &&
+      other.incarnationId == incarnationId &&
       other.sourceId == sourceId &&
       other.profileRevision == profileRevision;
 
   @override
-  int get hashCode =>
-      Object.hash(projectId, profileId, sourceId, profileRevision);
+  int get hashCode => Object.hash(
+    projectId,
+    profileId,
+    incarnationId,
+    sourceId,
+    profileRevision,
+  );
 }
 
 enum SourceInvalidationReason { profileReplaced, credentialRevoked }
@@ -48,6 +58,8 @@ final class SourceInvalidationRequest {
   }) {
     if (previous.projectId != current.projectId ||
         previous.profileId != current.profileId ||
+        previous.incarnationId.trim().isEmpty ||
+        previous.incarnationId != current.incarnationId ||
         previous.profileRevision >= current.profileRevision) {
       throw ArgumentError('Invalid source generation transition.');
     }
@@ -73,18 +85,23 @@ final class CredentialOwner {
   const CredentialOwner({
     required this.projectId,
     required this.profileId,
+    required this.incarnationId,
     required this.profileRevision,
     this.sourceId,
   });
 
   final String projectId;
   final String profileId;
+
+  /// Empty means unknown and cannot authorize revocation or cleanup.
+  final String incarnationId;
   final String? sourceId;
   final int profileRevision;
 
   SourceGenerationStamp get generation => SourceGenerationStamp(
     projectId: projectId,
     profileId: profileId,
+    incarnationId: incarnationId,
     sourceId: sourceId,
     profileRevision: profileRevision,
   );
@@ -93,7 +110,7 @@ final class CredentialOwner {
 /// Resolves and revokes profile ownership before a vault entry is removed.
 ///
 /// Implementations must require `context.projectId`, limit resolution to that
-/// project, compare the supplied revision when revoking, clear only the exact
+/// project, compare incarnation and revision when revoking, clear only the exact
 /// matching reference, and persist a strictly newer profile revision. Returning
 /// an empty owner list is not evidence that deletion is safe; callers must fail
 /// closed and retain the vault entry.

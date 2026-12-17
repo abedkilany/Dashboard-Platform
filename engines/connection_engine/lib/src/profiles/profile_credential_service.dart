@@ -182,6 +182,8 @@ final class ProfileCredentialService {
     context.checkActive();
     return current != null &&
         current.projectId == expected.projectId &&
+        expected.incarnationId.isNotEmpty &&
+        current.incarnationId == expected.incarnationId &&
         current.revision == expected.revision &&
         current.providerId == expected.providerId &&
         current.credential?.id == expected.credential?.id &&

@@ -126,6 +126,7 @@ void main() {
     final updated = await profiles.replace(
       ConnectionProfile(
         id: saved.id,
+        incarnationId: saved.incarnationId,
         projectId: projectId,
         name: saved.name,
         providerId: saved.providerId,
@@ -154,6 +155,24 @@ void main() {
     );
     await profiles.delete(updated.id, updated.revision, context);
     expect(await profiles.getById(updated.id, context), isNull);
+  });
+
+  test('same ID recreation receives a fresh persisted incarnation', () async {
+    final first = await profiles.create(_draft(), context);
+    await profiles.delete(first.id, first.revision, context);
+    final recreated = await profiles.create(_draft(), context);
+
+    expect(first.incarnationId, isNotEmpty);
+    expect(recreated.incarnationId, isNot(first.incarnationId));
+    expect(
+      (await profiles.getById(first.id, context))?.incarnationId,
+      recreated.incarnationId,
+    );
+    final reopenedStore = ConnectionProfileStoreAdapter(database);
+    expect(
+      (await reopenedStore.getById(first.id, context))?.incarnationId,
+      recreated.incarnationId,
+    );
   });
 
   test(

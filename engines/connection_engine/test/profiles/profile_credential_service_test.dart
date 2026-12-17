@@ -63,8 +63,7 @@ void main() {
   });
   test('rejects a session opened while its profile is replaced', () async {
     final profiles = _Profiles()..items['p1'] = _profile('p1');
-    final vault = _Vault()
-      ..entries['vault-ref-p1'] = SecretMaterial([1, 2, 3]);
+    final vault = _Vault()..entries['vault-ref-p1'] = SecretMaterial([1, 2, 3]);
     final connector = _Connector()
       ..onConnect = () => profiles.items.remove('p1');
     final service = ProfileCredentialService(
@@ -79,6 +78,39 @@ void main() {
     expect(result, isA<EngineFailed<SessionRef>>());
     expect(connector.closed, isTrue);
     expect(vault.lastRead?.isDisposed, isTrue);
+  });
+
+  test('rejects same-ID recreation while a connection is opening', () async {
+    final profiles = _Profiles()..items['p1'] = _profile('p1');
+    final vault = _Vault()..entries['vault-ref-p1'] = SecretMaterial([1, 2, 3]);
+    final connector = _Connector()
+      ..onConnect = () => profiles.items['p1'] = ConnectionProfile(
+        id: 'p1',
+        incarnationId: 'new-incarnation',
+        projectId: 'project-1',
+        name: 'Warehouse',
+        providerId: 'postgresql',
+        endpoint: Uri(scheme: 'tcp', host: 'db.example', port: 5432),
+        credential: CredentialReference(
+          id: 'vault-ref-p1',
+          providerId: 'postgresql',
+        ),
+        parameters: const {},
+        revision: 1,
+      );
+    final service = ProfileCredentialService(
+      profileLifecycle: ProfileLifecycleService(
+        profiles: profiles,
+        invalidator: _Invalidator(),
+      ),
+      vault: vault,
+      connector: connector,
+    );
+
+    final result = await service.reconnect('p1', _context());
+
+    expect(result, isA<EngineFailed<SessionRef>>());
+    expect(connector.closed, isTrue);
   });
 }
 
@@ -99,6 +131,7 @@ ConnectionProfileDraft _draft(String id) => ConnectionProfileDraft(
 
 ConnectionProfile _profile(String id) => ConnectionProfile(
   id: id,
+  incarnationId: 'fixture-$id',
   projectId: 'project-1',
   name: 'Warehouse',
   providerId: 'postgresql',
@@ -133,6 +166,7 @@ final class _Profiles implements ConnectionProfilePort {
     if (failCreate) throw StateError('fixture failure');
     final profile = ConnectionProfile(
       id: draft.id,
+      incarnationId: 'fixture-${draft.id}',
       projectId: draft.projectId,
       name: draft.name,
       providerId: draft.providerId,

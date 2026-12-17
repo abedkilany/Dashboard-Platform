@@ -17,6 +17,7 @@ void main() {
         CredentialOwner(
           projectId: 'project-1',
           profileId: 'profile-1',
+          incarnationId: 'inc-1',
           profileRevision: 1,
         ),
       ]);
@@ -160,6 +161,7 @@ void main() {
         CredentialOwner(
           projectId: 'project-2',
           profileId: 'copied-profile',
+          incarnationId: 'inc-1',
           profileRevision: 1,
         ),
       ];
@@ -170,6 +172,7 @@ void main() {
         CredentialOwner(
           projectId: 'project-1',
           profileId: 'profile-1',
+          incarnationId: 'inc-1',
           profileRevision: 1,
         ),
       ];
@@ -196,7 +199,8 @@ void main() {
           const CredentialOwner(
             projectId: 'project-1',
             profileId: 'profile-other',
-            profileRevision: 1,
+            incarnationId: 'inc-1',
+          profileRevision: 1,
           ),
         ];
         await expectLater(
@@ -209,7 +213,8 @@ void main() {
           const CredentialOwner(
             projectId: 'project-1',
             profileId: 'profile-1',
-            profileRevision: 1,
+            incarnationId: 'inc-1',
+          profileRevision: 1,
           ),
         ];
         await vault.confirmAttachment(reference, 'profile-1', context);
@@ -248,6 +253,7 @@ void main() {
         const CredentialOwner(
           projectId: 'project-1',
           profileId: 'profile-1',
+          incarnationId: 'inc-1',
           profileRevision: 1,
         ),
       ];
@@ -277,6 +283,7 @@ void main() {
           const CredentialOwner(
             projectId: 'project-1',
             profileId: 'profile-1',
+            incarnationId: 'inc-1',
             profileRevision: 4,
             sourceId: 'source-1',
           ),
@@ -337,6 +344,7 @@ void main() {
           const CredentialOwner(
             projectId: 'project-other',
             profileId: 'profile-1',
+            incarnationId: 'inc-1',
             profileRevision: 2,
           ),
         ]);
@@ -366,7 +374,8 @@ void main() {
           const CredentialOwner(
             projectId: 'project-1',
             profileId: 'profile-1',
-            profileRevision: 1,
+            incarnationId: 'inc-1',
+          profileRevision: 1,
           ),
         ]);
         final invalidator = _MemorySourceInvalidationPort()..fail = true;
@@ -394,6 +403,7 @@ void main() {
         const CredentialOwner(
           projectId: 'project-1',
           profileId: 'profile-1',
+          incarnationId: 'inc-1',
           profileRevision: 7,
         ),
       ])..cancelAfterRevoke = true;
@@ -488,6 +498,7 @@ final class _MemoryCredentialOwnerResolver implements CredentialOwnerResolver {
       projectId: owner.projectId,
       profileId: owner.profileId,
       sourceId: owner.sourceId,
+      incarnationId: owner.incarnationId,
       profileRevision: owner.profileRevision + 1,
     );
     revoked.add(updated);

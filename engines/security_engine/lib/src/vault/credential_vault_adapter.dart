@@ -229,6 +229,7 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
           (owner) =>
               owner.projectId != context.projectId ||
               owner.profileId.isEmpty ||
+              owner.incarnationId.trim().isEmpty ||
               owner.profileRevision < 0,
         )) {
       throw const CredentialVaultInputException();
@@ -354,6 +355,7 @@ final class ScopedCredentialRevocationHandler {
     if (owner.projectId != context.projectId ||
         owner.projectId.isEmpty ||
         owner.profileId.isEmpty ||
+        owner.incarnationId.trim().isEmpty ||
         owner.profileRevision < 0) {
       throw const CredentialVaultInputException();
     }

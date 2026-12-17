@@ -32,6 +32,7 @@ final class ConnectionProfileCredentialOwnerResolver
             (profile) => CredentialOwner(
               projectId: profile.projectId,
               profileId: profile.id,
+              incarnationId: profile.incarnationId,
               profileRevision: profile.revision,
             ),
           ),
@@ -55,11 +56,13 @@ final class ConnectionProfileCredentialOwnerResolver
     if (current == null ||
         current.projectId != owner.projectId ||
         current.revision != owner.profileRevision ||
+        current.incarnationId != owner.incarnationId ||
         !_sameReference(current.credential, reference)) {
       throw const ProfileCredentialOwnerChangedException();
     }
     final updated = ConnectionProfile(
       id: current.id,
+      incarnationId: current.incarnationId,
       projectId: current.projectId,
       name: current.name,
       providerId: current.providerId,
@@ -80,6 +83,7 @@ final class ConnectionProfileCredentialOwnerResolver
     return CredentialOwner(
       projectId: persisted.projectId,
       profileId: persisted.id,
+      incarnationId: persisted.incarnationId,
       profileRevision: persisted.revision,
     );
   }

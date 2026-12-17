@@ -14,11 +14,13 @@ final class ProfileReplacement {
     previous: SourceGenerationStamp(
       projectId: previous.projectId,
       profileId: previous.id,
+      incarnationId: previous.incarnationId,
       profileRevision: previous.revision,
     ),
     current: SourceGenerationStamp(
       projectId: current.projectId,
       profileId: current.id,
+      incarnationId: current.incarnationId,
       profileRevision: current.revision,
     ),
     reason: SourceInvalidationReason.profileReplaced,

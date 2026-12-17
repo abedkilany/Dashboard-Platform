@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:drift/drift.dart';
@@ -17,6 +18,7 @@ final class DriftConnectionProfileStore {
       CREATE TABLE IF NOT EXISTS dashboard_connection_profiles (
         project_id TEXT NOT NULL,
         id TEXT NOT NULL,
+        incarnation_id TEXT NOT NULL,
         name TEXT NOT NULL,
         name_key TEXT NOT NULL,
         provider_id TEXT NOT NULL,
@@ -30,6 +32,35 @@ final class DriftConnectionProfileStore {
         FOREIGN KEY (project_id) REFERENCES $projectTableName(id) ON DELETE CASCADE
       )
     ''');
+    final columns = await database
+        .customSelect('PRAGMA table_info(dashboard_connection_profiles)')
+        .get();
+    if (!columns.any((row) => row.data['name'] == 'incarnation_id')) {
+      await database.customStatement(
+        'ALTER TABLE dashboard_connection_profiles '
+        'ADD COLUMN incarnation_id TEXT',
+      );
+    }
+    for (final row
+        in await database
+            .customSelect(
+              'SELECT project_id, id FROM dashboard_connection_profiles '
+              'WHERE incarnation_id IS NULL OR incarnation_id = ?',
+              variables: [Variable.withString('')],
+            )
+            .get()) {
+      await database.customStatement(
+        'UPDATE dashboard_connection_profiles SET incarnation_id = ? '
+        'WHERE project_id = ? AND id = ? AND '
+        '(incarnation_id IS NULL OR incarnation_id = ?)',
+        [
+          Variable.withString(_newIncarnationId()),
+          Variable.withString(row.data['project_id']! as String),
+          Variable.withString(row.data['id']! as String),
+          Variable.withString(''),
+        ],
+      );
+    }
     await database.customStatement('''
       CREATE UNIQUE INDEX IF NOT EXISTS dashboard_profiles_project_name
       ON dashboard_connection_profiles (project_id, name_key)
@@ -43,7 +74,7 @@ final class DriftConnectionProfileStore {
   Future<ConnectionProfile?> findProfile(String projectId, String id) async {
     final row = await database
         .customSelect(
-          'SELECT project_id, id, name, provider_id, endpoint_uri, database_name, credential_id, '
+          'SELECT project_id, id, incarnation_id, name, provider_id, endpoint_uri, database_name, credential_id, '
           'credential_provider_id, parameters_json, revision '
           'FROM dashboard_connection_profiles WHERE project_id = ? AND id = ?',
           variables: [Variable.withString(projectId), Variable.withString(id)],
@@ -55,7 +86,7 @@ final class DriftConnectionProfileStore {
   Future<List<ConnectionProfile>> allProfiles(String projectId) async {
     final rows = await database
         .customSelect(
-          'SELECT project_id, id, name, provider_id, endpoint_uri, database_name, credential_id, '
+          'SELECT project_id, id, incarnation_id, name, provider_id, endpoint_uri, database_name, credential_id, '
           'credential_provider_id, parameters_json, revision '
           'FROM dashboard_connection_profiles WHERE project_id = ? '
           'ORDER BY lower(name), id',
@@ -71,7 +102,7 @@ final class DriftConnectionProfileStore {
   ) async {
     final row = await database
         .customSelect(
-          'SELECT project_id, id, name, provider_id, endpoint_uri, database_name, credential_id, '
+          'SELECT project_id, id, incarnation_id, name, provider_id, endpoint_uri, database_name, credential_id, '
           'credential_provider_id, parameters_json, revision '
           'FROM dashboard_connection_profiles WHERE project_id = ? AND name_key = ?',
           variables: [
@@ -86,9 +117,9 @@ final class DriftConnectionProfileStore {
   Future<void> insertProfile(ConnectionProfile profile) =>
       database.customStatement(
         'INSERT INTO dashboard_connection_profiles '
-        '(project_id, id, name, name_key, provider_id, endpoint_uri, database_name, credential_id, '
+        '(project_id, id, incarnation_id, name, name_key, provider_id, endpoint_uri, database_name, credential_id, '
         'credential_provider_id, parameters_json, revision) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         _variables(profile),
       );
 
@@ -139,6 +170,7 @@ final class DriftConnectionProfileStore {
   List<Variable<Object>> _variables(ConnectionProfile profile) => [
     Variable.withString(profile.projectId),
     Variable.withString(profile.id),
+    Variable.withString(profile.incarnationId),
     Variable.withString(profile.name),
     Variable.withString(profile.name.trim().toLowerCase()),
     Variable.withString(profile.providerId),
@@ -190,6 +222,7 @@ final class DriftConnectionProfileStore {
       }
       return ConnectionProfile(
         id: row['id']! as String,
+        incarnationId: _requireIncarnation(row['incarnation_id']),
         projectId: row['project_id']! as String,
         name: row['name']! as String,
         providerId: row['provider_id']! as String,
@@ -230,4 +263,18 @@ final class DriftConnectionProfileStore {
       _ => throw const FormatException(),
     };
   }
+}
+
+String _requireIncarnation(Object? value) {
+  if (value is! String || value.trim().isEmpty) throw const FormatException();
+  return value;
+}
+
+String _newIncarnationId() {
+  final random = Random.secure();
+  return List<String>.generate(
+    32,
+    (_) => random.nextInt(16).toRadixString(16),
+    growable: false,
+  ).join();
 }

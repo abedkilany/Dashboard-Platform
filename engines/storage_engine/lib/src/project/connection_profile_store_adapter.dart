@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'connection_profile_validator.dart';
@@ -52,6 +54,7 @@ final class ConnectionProfileStoreAdapter implements ConnectionProfilePort {
       }
       final profile = ConnectionProfile(
         id: draft.id,
+        incarnationId: _newIncarnationId(),
         projectId: projectId,
         name: draft.name.trim(),
         providerId: draft.providerId.trim(),
@@ -89,7 +92,8 @@ final class ConnectionProfileStoreAdapter implements ConnectionProfilePort {
         );
       }
       if (existing.revision != expectedRevision ||
-          profile.revision != expectedRevision + 1) {
+          profile.revision != expectedRevision + 1 ||
+          profile.incarnationId != existing.incarnationId) {
         throw const StorageException(
           StorageErrorCode.revisionConflict,
           'Profile revision changed since it was opened.',
@@ -113,6 +117,7 @@ final class ConnectionProfileStoreAdapter implements ConnectionProfilePort {
       }
       final updated = ConnectionProfile(
         id: profile.id,
+        incarnationId: existing.incarnationId,
         projectId: projectId,
         name: profile.name.trim(),
         providerId: profile.providerId.trim(),
@@ -242,4 +247,13 @@ final class ConnectionProfileStoreAdapter implements ConnectionProfilePort {
       );
     }
   }
+}
+
+String _newIncarnationId() {
+  final random = Random.secure();
+  return List<String>.generate(
+    32,
+    (_) => random.nextInt(16).toRadixString(16),
+    growable: false,
+  ).join();
 }
