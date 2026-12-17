@@ -73,7 +73,12 @@ void main() {
     expect(await profiles.getById(saved.id, otherProject), isNull);
     expect(await profiles.list(otherProject), isEmpty);
     await expectLater(
-      profiles.delete(saved.id, saved.revision, otherProject),
+      profiles.delete(
+        saved.id,
+        saved.incarnationId,
+        saved.revision,
+        otherProject,
+      ),
       throwsA(
         isA<StorageException>().having(
           (error) => error.code,
@@ -144,7 +149,7 @@ void main() {
     expect((await profiles.getById(saved.id, context))?.database, 'sales_next');
 
     await expectLater(
-      profiles.delete(saved.id, saved.revision, context),
+      profiles.delete(saved.id, saved.incarnationId, saved.revision, context),
       throwsA(
         isA<StorageException>().having(
           (error) => error.code,
@@ -153,13 +158,23 @@ void main() {
         ),
       ),
     );
-    await profiles.delete(updated.id, updated.revision, context);
+    await profiles.delete(
+      updated.id,
+      updated.incarnationId,
+      updated.revision,
+      context,
+    );
     expect(await profiles.getById(updated.id, context), isNull);
   });
 
   test('same ID recreation receives a fresh persisted incarnation', () async {
     final first = await profiles.create(_draft(), context);
-    await profiles.delete(first.id, first.revision, context);
+    await profiles.delete(
+      first.id,
+      first.incarnationId,
+      first.revision,
+      context,
+    );
     final recreated = await profiles.create(_draft(), context);
 
     expect(first.incarnationId, isNotEmpty);
@@ -168,6 +183,47 @@ void main() {
       (await profiles.getById(first.id, context))?.incarnationId,
       recreated.incarnationId,
     );
+    await expectLater(
+      profiles.delete(
+        first.id,
+        first.incarnationId,
+        first.revision,
+        context,
+      ),
+      throwsA(
+        isA<StorageException>().having(
+          (error) => error.code,
+          'code',
+          StorageErrorCode.revisionConflict,
+        ),
+      ),
+    );
+    await expectLater(
+      profiles.replace(
+        ConnectionProfile(
+          id: first.id,
+          incarnationId: first.incarnationId,
+          projectId: first.projectId,
+          name: 'Stale edit',
+          providerId: first.providerId,
+          endpoint: first.endpoint,
+          database: first.database,
+          credential: first.credential,
+          parameters: first.parameters,
+          revision: first.revision + 1,
+        ),
+        first.revision,
+        context,
+      ),
+      throwsA(
+        isA<StorageException>().having(
+          (error) => error.code,
+          'code',
+          StorageErrorCode.revisionConflict,
+        ),
+      ),
+    );
+    expect((await profiles.getById(first.id, context))?.name, recreated.name);
     final reopenedStore = ConnectionProfileStoreAdapter(database);
     expect(
       (await reopenedStore.getById(first.id, context))?.incarnationId,

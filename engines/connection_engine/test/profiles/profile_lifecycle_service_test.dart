@@ -55,6 +55,7 @@ void main() {
     );
     final updated = await service.replace(
       _draft('p1', 'Warehouse', host: 'new.example'),
+      store.items['p1']!.incarnationId,
       1,
       _context(),
     );
@@ -81,6 +82,7 @@ void main() {
       await expectLater(
         service.replace(
           _draft('p1', 'Warehouse', host: 'new.example'),
+          store.items['p1']!.incarnationId,
           1,
           _context(),
         ),
@@ -95,6 +97,40 @@ void main() {
       expect(store.items['p1']?.revision, 2);
     },
   );
+  test('stale draft cannot replace a recreated same-ID profile', () async {
+    final original = _profile('p1', 'Original');
+    final recreated = _profile(
+      'p1',
+      'Recreated',
+      incarnationId: '00000000000000000000000000000002',
+    );
+    final store = _Profiles()..items['p1'] = recreated;
+    final invalidator = _Invalidator();
+    final service = ProfileLifecycleService(
+      profiles: store,
+      invalidator: invalidator,
+    );
+    await expectLater(
+      service.replace(
+        _draft('p1', 'Stale'),
+        original.incarnationId,
+        original.revision,
+        _context(),
+      ),
+      throwsA(isA<ProfileGenerationConflictException>()),
+    );
+    expect(store.items['p1'], same(recreated));
+    expect(invalidator.calls, 0);
+    final updated = await service.replace(
+      _draft('p1', 'Current'),
+      recreated.incarnationId,
+      recreated.revision,
+      _context(),
+    );
+    expect(updated.name, 'Current');
+    expect(updated.incarnationId, recreated.incarnationId);
+    expect(invalidator.calls, 1);
+  });
 }
 
 OperationContext _context({String projectId = 'project-1'}) => OperationContext(
@@ -120,9 +156,10 @@ ConnectionProfile _profile(
   String id,
   String name, {
   String projectId = 'project-1',
+  String incarnationId = '00000000000000000000000000000001',
 }) => ConnectionProfile(
   id: id,
-  incarnationId: '00000000000000000000000000000001',
+  incarnationId: incarnationId,
   projectId: projectId,
   name: name,
   providerId: 'postgresql',
@@ -158,9 +195,19 @@ final class _Profiles implements ConnectionProfilePort {
   @override
   Future<void> delete(
     String id,
+    String expectedIncarnationId,
     int expectedRevision,
     OperationContext context,
-  ) async => items.remove(id);
+  ) async {
+    final current = items[id];
+    if (current == null ||
+        current.incarnationId != expectedIncarnationId ||
+        current.revision != expectedRevision ||
+        current.projectId != context.projectId) {
+      throw StateError('stale profile generation');
+    }
+    items.remove(id);
+  }
 
   @override
   Future<ConnectionProfile?> getById(
@@ -179,8 +226,11 @@ final class _Profiles implements ConnectionProfilePort {
     OperationContext context,
   ) async {
     final current = items[profile.id]!;
-    if (current.revision != expectedRevision)
-      throw StateError('stale revision');
+    if (current.revision != expectedRevision ||
+        current.incarnationId != profile.incarnationId ||
+        current.projectId != context.projectId) {
+      throw StateError('stale profile generation');
+    }
     items[profile.id] = profile;
     return profile;
   }

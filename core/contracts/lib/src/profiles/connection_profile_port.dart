@@ -10,6 +10,8 @@ abstract interface class ConnectionProfilePort {
     ConnectionProfileDraft draft,
     OperationContext context,
   );
+  /// The replacement's incarnationId must be the caller's original identity,
+  /// not a newly read one. Both incarnation and revision must match atomically.
   Future<ConnectionProfile> replace(
     ConnectionProfile profile,
     int expectedRevision,
@@ -21,8 +23,10 @@ abstract interface class ConnectionProfilePort {
   /// or an unknown incarnation must fail closed for reconnect/revoke decisions.
   Future<ConnectionProfile?> getById(String id, OperationContext context);
   Future<List<ConnectionProfile>> list(OperationContext context);
+  /// Delete only the exact incarnation and revision observed by the caller.
   Future<void> delete(
     String id,
+    String expectedIncarnationId,
     int expectedRevision,
     OperationContext context,
   );

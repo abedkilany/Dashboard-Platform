@@ -97,7 +97,11 @@ final class _MemoryProjectTransaction implements ProjectTransaction {
   }) async {
     final key = _profileKey(profile.projectId, profile.id);
     final existing = profiles[key];
-    if (existing == null || existing.revision != expectedRevision) return false;
+    if (existing == null ||
+        existing.incarnationId != profile.incarnationId ||
+        existing.revision != expectedRevision) {
+      return false;
+    }
     profiles[key] = profile;
     return true;
   }
@@ -106,11 +110,16 @@ final class _MemoryProjectTransaction implements ProjectTransaction {
   Future<bool> removeProfile(
     String projectId,
     String id, {
+    required String expectedIncarnationId,
     required int expectedRevision,
   }) async {
     final key = _profileKey(projectId, id);
     final existing = profiles[key];
-    if (existing == null || existing.revision != expectedRevision) return false;
+    if (existing == null ||
+        existing.incarnationId != expectedIncarnationId ||
+        existing.revision != expectedRevision) {
+      return false;
+    }
     profiles.remove(key);
     return true;
   }

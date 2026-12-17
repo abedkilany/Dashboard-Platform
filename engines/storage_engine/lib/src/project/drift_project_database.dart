@@ -17,9 +17,11 @@ final class DriftProjectDatabase implements ProjectDatabase {
 
   /// Creates the private metadata table when it is absent. Safe to call during
   /// application bootstrap; the DDL is idempotent and does not touch sources.
+  /// Schema changes and legacy backfill commit or roll back together.
   Future<void> ensureSchema() async {
     await _database.customStatement('PRAGMA foreign_keys = ON');
-    await _database.customStatement('''
+    await _database.transaction(() async {
+      await _database.customStatement('''
       CREATE TABLE IF NOT EXISTS $tableName (
         id TEXT PRIMARY KEY NOT NULL,
         name TEXT NOT NULL,
@@ -31,11 +33,12 @@ final class DriftProjectDatabase implements ProjectDatabase {
         refs_json TEXT NOT NULL DEFAULT '[]'
       )
     ''');
-    await _database.customStatement('''
+      await _database.customStatement('''
       CREATE INDEX IF NOT EXISTS dashboard_projects_updated_at
       ON $tableName (updated_at_utc)
     ''');
-    await DriftConnectionProfileStore(_database).ensureSchema();
+      await DriftConnectionProfileStore(_database).ensureSchema();
+    });
   }
 
   @override
@@ -112,9 +115,14 @@ final class _DriftProjectTransaction implements ProjectTransaction {
   Future<bool> removeProfile(
     String projectId,
     String id, {
+    required String expectedIncarnationId,
     required int expectedRevision,
-  }) =>
-      profiles.removeProfile(projectId, id, expectedRevision: expectedRevision);
+  }) => profiles.removeProfile(
+    projectId,
+    id,
+    expectedIncarnationId: expectedIncarnationId,
+    expectedRevision: expectedRevision,
+  );
 
   @override
   Future<bool> replaceProject(

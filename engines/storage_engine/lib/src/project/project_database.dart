@@ -53,6 +53,7 @@ abstract interface class ProjectTransaction {
   Future<List<ConnectionProfile>> allProfiles(String projectId);
   Future<ConnectionProfile?> findProfileByName(String projectId, String name);
   Future<void> insertProfile(ConnectionProfile profile);
+  /// Conditional write: profile.incarnationId and expectedRevision must match.
   Future<bool> replaceProfile(
     ConnectionProfile profile, {
     required int expectedRevision,
@@ -60,6 +61,7 @@ abstract interface class ProjectTransaction {
   Future<bool> removeProfile(
     String projectId,
     String id, {
+    required String expectedIncarnationId,
     required int expectedRevision,
   });
 }

@@ -182,9 +182,17 @@ final class _Profiles implements ConnectionProfilePort {
   @override
   Future<void> delete(
     String id,
+    String expectedIncarnationId,
     int expectedRevision,
     OperationContext context,
   ) async {
+    final current = items[id];
+    if (current == null ||
+        current.incarnationId != expectedIncarnationId ||
+        current.revision != expectedRevision ||
+        current.projectId != context.projectId) {
+      throw StateError('stale profile generation');
+    }
     items.remove(id);
   }
 
@@ -204,6 +212,13 @@ final class _Profiles implements ConnectionProfilePort {
     int expectedRevision,
     OperationContext context,
   ) async {
+    final current = items[profile.id];
+    if (current == null ||
+        current.revision != expectedRevision ||
+        current.incarnationId != profile.incarnationId ||
+        current.projectId != context.projectId) {
+      throw StateError('stale profile generation');
+    }
     items[profile.id] = profile;
     return profile;
   }

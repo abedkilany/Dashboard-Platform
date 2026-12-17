@@ -40,26 +40,26 @@ final class DriftConnectionProfileStore {
         'ALTER TABLE dashboard_connection_profiles '
         'ADD COLUMN incarnation_id TEXT',
       );
-    }
-    for (final row
-        in await database
-            .customSelect(
-              'SELECT project_id, id FROM dashboard_connection_profiles '
-              'WHERE incarnation_id IS NULL OR incarnation_id = ?',
-              variables: [Variable.withString('')],
-            )
-            .get()) {
-      await database.customStatement(
-        'UPDATE dashboard_connection_profiles SET incarnation_id = ? '
-        'WHERE project_id = ? AND id = ? AND '
-        '(incarnation_id IS NULL OR incarnation_id = ?)',
-        [
-          Variable.withString(_newIncarnationId()),
-          Variable.withString(row.data['project_id']! as String),
-          Variable.withString(row.data['id']! as String),
-          Variable.withString(''),
-        ],
-      );
+      for (final row
+          in await database
+              .customSelect(
+                'SELECT project_id, id FROM dashboard_connection_profiles '
+                'WHERE incarnation_id IS NULL OR incarnation_id = ?',
+                variables: [Variable.withString('')],
+              )
+              .get()) {
+        await database.customStatement(
+          'UPDATE dashboard_connection_profiles SET incarnation_id = ? '
+          'WHERE project_id = ? AND id = ? AND '
+          '(incarnation_id IS NULL OR incarnation_id = ?)',
+          [
+            Variable.withString(_newIncarnationId()),
+            Variable.withString(row.data['project_id']! as String),
+            Variable.withString(row.data['id']! as String),
+            Variable.withString(''),
+          ],
+        );
+      }
     }
     await database.customStatement('''
       CREATE UNIQUE INDEX IF NOT EXISTS dashboard_profiles_project_name
@@ -131,7 +131,7 @@ final class DriftConnectionProfileStore {
       'UPDATE dashboard_connection_profiles SET name = ?, name_key = ?, provider_id = ?, '
       'endpoint_uri = ?, database_name = ?, credential_id = ?, credential_provider_id = ?, '
       'parameters_json = ?, revision = ? '
-      'WHERE project_id = ? AND id = ? AND revision = ?',
+      'WHERE project_id = ? AND id = ? AND incarnation_id = ? AND revision = ?',
       variables: [
         Variable.withString(profile.name),
         Variable.withString(profile.name.trim().toLowerCase()),
@@ -144,6 +144,7 @@ final class DriftConnectionProfileStore {
         Variable.withInt(profile.revision),
         Variable.withString(profile.projectId),
         Variable.withString(profile.id),
+        Variable.withString(profile.incarnationId),
         Variable.withInt(expectedRevision),
       ],
     );
@@ -153,14 +154,16 @@ final class DriftConnectionProfileStore {
   Future<bool> removeProfile(
     String projectId,
     String id, {
+    required String expectedIncarnationId,
     required int expectedRevision,
   }) async {
     final changed = await database.customUpdate(
       'DELETE FROM dashboard_connection_profiles '
-      'WHERE project_id = ? AND id = ? AND revision = ?',
+      'WHERE project_id = ? AND id = ? AND incarnation_id = ? AND revision = ?',
       variables: [
         Variable.withString(projectId),
         Variable.withString(id),
+        Variable.withString(expectedIncarnationId),
         Variable.withInt(expectedRevision),
       ],
     );

@@ -34,6 +34,7 @@ final class ProfileLifecycleService {
 
   Future<ConnectionProfile> replace(
     ConnectionProfileDraft draft,
+    String expectedIncarnationId,
     int expectedRevision,
     OperationContext context, {
     Iterable<ConnectionParameterSpec> parameterSpecs = const [],
@@ -42,8 +43,14 @@ final class ProfileLifecycleService {
     _requireProjectScope(draft.projectId, context);
     final existing = await profiles.getById(draft.id, context);
     if (existing == null) throw const ProfileNotFoundException();
-    if (existing.projectId != draft.projectId)
+    if (existing.projectId != draft.projectId) {
       throw const ProfileNotFoundException();
+    }
+    if (!isValidProfileIncarnationId(expectedIncarnationId) ||
+        existing.incarnationId != expectedIncarnationId ||
+        existing.revision != expectedRevision) {
+      throw const ProfileGenerationConflictException();
+    }
     final names = await profiles.list(context);
     final issues = validateConnectionProfile(
       draft,
@@ -59,7 +66,7 @@ final class ProfileLifecycleService {
     final updated = await profiles.replace(
       ConnectionProfile(
         id: draft.id,
-        incarnationId: existing.incarnationId,
+        incarnationId: expectedIncarnationId,
         projectId: draft.projectId,
         name: draft.name,
         providerId: draft.providerId,
@@ -96,6 +103,12 @@ final class ProfileLifecycleService {
 final class ProfileValidationException implements Exception {
   const ProfileValidationException(this.issues);
   final List<ProfileValidationIssue> issues;
+}
+
+final class ProfileGenerationConflictException implements Exception {
+  const ProfileGenerationConflictException();
+  @override
+  String toString() => 'Connection profile generation changed; reopen it.';
 }
 
 final class ProfileNotFoundException implements Exception {

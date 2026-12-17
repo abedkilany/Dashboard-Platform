@@ -91,7 +91,8 @@ final class ConnectionProfileStoreAdapter implements ConnectionProfilePort {
           'Profile does not exist in this project.',
         );
       }
-      if (existing.revision != expectedRevision ||
+      if (!isValidProfileIncarnationId(profile.incarnationId) ||
+          existing.revision != expectedRevision ||
           profile.revision != expectedRevision + 1 ||
           profile.incarnationId != existing.incarnationId) {
         throw const StorageException(
@@ -117,7 +118,7 @@ final class ConnectionProfileStoreAdapter implements ConnectionProfilePort {
       }
       final updated = ConnectionProfile(
         id: profile.id,
-        incarnationId: existing.incarnationId,
+        incarnationId: profile.incarnationId,
         projectId: projectId,
         name: profile.name.trim(),
         providerId: profile.providerId.trim(),
@@ -189,6 +190,7 @@ final class ConnectionProfileStoreAdapter implements ConnectionProfilePort {
   @override
   Future<void> delete(
     String id,
+    String expectedIncarnationId,
     int expectedRevision,
     OperationContext context,
   ) => _run(
@@ -201,7 +203,9 @@ final class ConnectionProfileStoreAdapter implements ConnectionProfilePort {
           'Profile does not exist in this project.',
         );
       }
-      if (existing.revision != expectedRevision) {
+      if (!isValidProfileIncarnationId(expectedIncarnationId) ||
+          existing.incarnationId != expectedIncarnationId ||
+          existing.revision != expectedRevision) {
         throw const StorageException(
           StorageErrorCode.revisionConflict,
           'Profile revision changed since it was opened.',
@@ -210,6 +214,7 @@ final class ConnectionProfileStoreAdapter implements ConnectionProfilePort {
       if (!await tx.removeProfile(
         projectId,
         id,
+        expectedIncarnationId: expectedIncarnationId,
         expectedRevision: expectedRevision,
       )) {
         throw const StorageException(

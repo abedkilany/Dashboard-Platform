@@ -26,6 +26,7 @@ abstract interface class ConnectionPort {
   Future<EngineResult<ConnectionProfile>> changeProfile(
     String id,
     ConnectionProfilePatch patch,
+    String expectedIncarnationId,
     int expectedRevision,
     OperationContext context,
   );
