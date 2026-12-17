@@ -27,6 +27,13 @@ abstract interface class PbidsProtocolAdapter {
 }
 
 final class PbidsExporter {
+  /// The D01-supported provider mapping documented by Microsoft for SQL
+  /// Server. Other providers remain unregistered until their PBIDS encodings
+  /// have been reviewed and implemented by their owning stage.
+  factory PbidsExporter.forSqlServer() => PbidsExporter(
+    const [SqlServerPbidsProtocolAdapter()],
+  );
+
   factory PbidsExporter(Iterable<PbidsProtocolAdapter> adapters) {
     final entries = adapters.toList(growable: false);
     final byProvider = <String, PbidsProtocolAdapter>{
@@ -71,9 +78,16 @@ final class PbidsExporter {
     final address = Map<String, Object?>.unmodifiable(adapter.address(profile));
     if (adapter.pbidsProtocol.trim().isEmpty ||
         address.isEmpty ||
+        address.keys.any((key) => !const {'server', 'database'}.contains(key)) ||
+        address['server'] != profile.server.trim() ||
+        (profile.database == null
+            ? address.containsKey('database')
+            : address['database'] != profile.database!.trim()) ||
+        address.values.any((value) => value is! String) ||
+        address.values.any((value) => _containsConnectionSecret(value as String)) ||
         _containsSecretKey(address)) {
       throw const UnsupportedPbidsProfileException(
-        'PBIDS address is empty or contains a secret-bearing field.',
+        'PBIDS address is invalid, unapproved, or contains a secret.',
       );
     }
     return jsonEncode(<String, Object?>{
@@ -114,6 +128,41 @@ final class PbidsExporter {
     }
     return false;
   }
+
+  bool _containsConnectionSecret(String value) {
+    // PBIDS address values are host/database identifiers, never connection
+    // strings. Reject common credential-bearing connection-string attributes
+    // and URL user-info even when they are smuggled into an allowlisted field.
+    final lower = value.toLowerCase();
+    return RegExp(
+          r'(?:^|[;?&\s])(?:password|pwd|user|user\s*id|uid|token|access[_-]?token|refresh[_-]?token|client[_-]?secret|authentication)\s*=',
+        ).hasMatch(lower) ||
+        value.contains(';') ||
+        RegExp(r'^[a-z][a-z0-9+.-]*://[^/@:]+:[^/@]+@').hasMatch(value);
+  }
+}
+
+/// Microsoft PBIDS 0.1 mapping for a single SQL Server source.
+///
+/// The PBIDS protocol is `tds`; its address allows only `server` and optional
+/// `database`. This adapter intentionally does not accept a connection string,
+/// credentials, tokens, or arbitrary provider-specific address properties.
+final class SqlServerPbidsProtocolAdapter implements PbidsProtocolAdapter {
+  const SqlServerPbidsProtocolAdapter();
+
+  static const provider = 'sql-server';
+
+  @override
+  String get providerId => provider;
+
+  @override
+  String get pbidsProtocol => 'tds';
+
+  @override
+  Map<String, Object?> address(PbidsProfile profile) => {
+    'server': profile.server.trim(),
+    if (profile.database != null) 'database': profile.database!.trim(),
+  };
 }
 
 final class UnsupportedPbidsProfileException implements Exception {
