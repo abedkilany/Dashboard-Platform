@@ -101,9 +101,24 @@ final class RelationalPlanValidator {
     if (root.limit != null && plan.limit > root.limit!) _fail();
     if (plan.projection.toSet().length != plan.projection.length ||
         plan.projection.any((id) => !root.columns.contains(id))) _fail();
+    final astSorts = <List<Map<String, Object?>>>[];
+    void collectSorts(Map<String, Object?> node) {
+      if (node['op'] == 'sort') astSorts.add(_mapList(node['keys']));
+      for (final key in const ['input', 'left', 'right']) {
+        final child = node[key];
+        if (child is Map<String, Object?>) collectSorts(child);
+      }
+    }
+    collectSorts(root.ast);
+    if (astSorts.length > 1 ||
+        (astSorts.isEmpty && plan.order.isNotEmpty) ||
+        (astSorts.length == 1 && astSorts.single.length != plan.order.length)) _fail();
     final orderIds = <String>{};
-    for (final item in plan.order) {
-      if (!root.columns.contains(item.columnId) || !orderIds.add(item.columnId)) _fail();
+    for (var i = 0; i < plan.order.length; i++) {
+      final item = plan.order[i];
+      final astKey = astSorts.single[i];
+      if (!root.columns.contains(item.columnId) || !orderIds.add(item.columnId) ||
+          astKey['columnId'] != item.columnId || astKey['ascending'] != item.ascending) _fail();
     }
     final aliases = <String>{};
     for (final aggregate in plan.aggregates) {
@@ -153,7 +168,8 @@ final class RelationalPlanValidator {
         final aliases = <String>{};
         final checked = measures.map((m) {
           final agg = _aggregate(_map(m), schema, input.tables);
-          if (!aliases.add(agg['alias']! as String)) _fail();
+          final alias = agg['alias']! as String;
+          if (groups.contains(alias) || !aliases.add(alias)) _fail();
           return agg;
         }).toList();
         final output = {...groups, ...aliases};
@@ -274,6 +290,7 @@ final class RelationalPlanValidator {
   }
   List<Object?> _list(Object? v) { if (v is! List<Object?> || v.length > maxListItems) _fail(); return v; }
   List<String> _strings(Object? v) => _list(v).map(_string).toList();
+  List<Map<String, Object?>> _mapList(Object? v) => _list(v).map(_map).toList();
   Map<String, Object?> _map(Object? v) { if (v is! Map<String, Object?>) _fail(); return v; }
   String _string(Object? v) { if (v is! String || v.isEmpty) _fail(); return v; }
   Never _fail() => throw const FormatException('Unsupported or invalid relational query.');

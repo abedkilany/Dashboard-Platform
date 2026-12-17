@@ -32,10 +32,17 @@ final class ParameterizedSqlCompiler {
     if (selected.isEmpty) _unsupported();
     var sql = 'SELECT ${selected.join(', ')} FROM ${relation.sql}';
     if (plan.order.isNotEmpty) {
+      final keys = _findSortKeys(plan.root);
+      if (keys.length != plan.order.length) _unsupported();
       final order = <String>[];
-      for (final item in plan.order) {
-        if (!relation.columns.containsKey(item.columnId)) _unsupported();
-        order.add('${relation.alias}.${_quote(item.columnId)} ${item.ascending ? 'ASC' : 'DESC'}');
+      for (var i = 0; i < plan.order.length; i++) {
+        final item = plan.order[i];
+        final nullsFirst = keys[i]['nullsFirst'];
+        if (!relation.columns.containsKey(item.columnId) || nullsFirst is! bool ||
+            keys[i]['columnId'] != item.columnId || keys[i]['ascending'] != item.ascending) _unsupported();
+        final col = '${relation.alias}.${_quote(item.columnId)}';
+        order.add('CASE WHEN $col IS NULL THEN ${nullsFirst ? 0 : 1} ELSE ${nullsFirst ? 1 : 0} END ASC');
+        order.add('$col ${item.ascending ? 'ASC' : 'DESC'}');
       }
       sql += ' ORDER BY ${order.join(', ')}';
     }
@@ -45,6 +52,22 @@ final class ParameterizedSqlCompiler {
     if (bound < 1) _unsupported();
     sql += ' LIMIT $bound';
     return CompiledReadQuery._(sql, List.unmodifiable(state.bindings));
+  }
+
+  List<Map<String, Object?>> _findSortKeys(Map<String, Object?> node) {
+    if (node['op'] == 'sort') {
+      final raw = node['keys'];
+      if (raw is! List<Object?> || raw.any((value) => value is! Map<String, Object?>)) _unsupported();
+      return raw.cast<Map<String, Object?>>();
+    }
+    for (final key in const ['input', 'left', 'right']) {
+      final child = node[key];
+      if (child is Map<String, Object?>) {
+        final found = _findSortKeys(child);
+        if (found.isNotEmpty) return found;
+      }
+    }
+    return const [];
   }
 
   String _quote(String identifier) {

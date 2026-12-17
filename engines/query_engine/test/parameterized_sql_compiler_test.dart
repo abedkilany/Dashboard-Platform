@@ -70,4 +70,32 @@ void main() {
     expect(compiled.bindings, [isA<TextValue>()]);
   });
 
+
+  test('applies AST null ordering in the outermost ordered result', () {
+    final query = QueryPlan(sourceScopes: const ['src'], revision: 9,
+      ast: RelationalQueryAst(schemaVersion: 1, fields: {'op': 'sort',
+        'input': {'op': 'scan', 'tableId': 't'}, 'keys': [
+          {'columnId': 'c', 'ascending': false, 'nullsFirst': true}]}),
+      parameterValues: const [], projection: const ['c'], filters: const [],
+      aggregates: const [], order: const [QuerySort(columnId: 'c', ascending: false)],
+      limit: 20, securityScope: const SecurityScope(principalId: 'u'));
+    final validated = const RelationalPlanValidator().validate(query, schema);
+    final compiled = const ParameterizedSqlCompiler(SqlDialect.sqlite).compile(validated, schema);
+    expect(compiled.sql, contains('CASE WHEN q'));
+    expect(compiled.sql, contains('THEN 0 ELSE 1 END ASC'));
+    expect(compiled.sql.lastIndexOf('ORDER BY'), greaterThan(compiled.sql.lastIndexOf('FROM')));
+    expect(compiled.sql, endsWith('LIMIT 20'));
+  });
+
+  test('rejects plan order that disagrees with AST sort', () {
+    final query = QueryPlan(sourceScopes: const ['src'], revision: 9,
+      ast: RelationalQueryAst(schemaVersion: 1, fields: {'op': 'sort',
+        'input': {'op': 'scan', 'tableId': 't'}, 'keys': [
+          {'columnId': 'c', 'ascending': true, 'nullsFirst': false}]}),
+      parameterValues: const [], projection: const ['c'], filters: const [],
+      aggregates: const [], order: const [QuerySort(columnId: 'c', ascending: false)],
+      limit: 20, securityScope: const SecurityScope(principalId: 'u'));
+    expect(() => const RelationalPlanValidator().validate(query, schema), throwsFormatException);
+  });
+
 }

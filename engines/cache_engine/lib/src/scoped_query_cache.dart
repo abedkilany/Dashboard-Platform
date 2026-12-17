@@ -20,7 +20,7 @@ final class QueryCacheScope {
     required this.mode,
   }) {
     if ([projectId, principalId, sourceId, profileId, incarnationId,
-      canonicalQuery].any((value) => value.isEmpty) ||
+      canonicalQuery].any((value) => value.isEmpty) || (roleId?.isEmpty ?? false) ||
         profileRevision < 0 || schemaRevision < 0 || modelRevision < 0 ||
         policyRevision < 0) {
       throw ArgumentError('Cache scope is incomplete.');
