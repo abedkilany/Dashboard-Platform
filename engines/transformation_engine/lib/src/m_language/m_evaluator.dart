@@ -8,7 +8,6 @@ part 'm_evaluator_values.dart';
 
 abstract base class _MEvaluatorRuntimeHost {
   QueryBatch _resolve(MTableOperatorCall call, OperationContext context);
-  void _checkInputBudget(QueryBatch batch, OperationContext context);
   Never _fail(String code, String message, MSourceSpan span);
 }
 
