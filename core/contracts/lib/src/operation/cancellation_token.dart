@@ -19,7 +19,8 @@ final class CancellationToken {
     }
   }
 
-  void removeListener(CancellationListener listener) => _listeners.remove(listener);
+  void removeListener(CancellationListener listener) =>
+      _listeners.remove(listener);
 
   void cancel() {
     if (_isCancelled) return;

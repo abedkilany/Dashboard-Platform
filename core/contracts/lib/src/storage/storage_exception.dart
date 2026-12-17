@@ -1,4 +1,12 @@
-enum StorageErrorCode { notFound, alreadyExists, revisionConflict, unsupportedSchema, invalidDocument, unavailable, cancelled }
+enum StorageErrorCode {
+  notFound,
+  alreadyExists,
+  revisionConflict,
+  unsupportedSchema,
+  invalidDocument,
+  unavailable,
+  cancelled,
+}
 
 final class StorageException implements Exception {
   const StorageException(this.code, this.message);

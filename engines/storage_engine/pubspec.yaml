@@ -1,0 +1,13 @@
+name: dashboard_storage_engine
+description: Public contract package for the storage engine.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+dependencies:
+  dashboard_contracts: {path: ../../core/contracts}
+  drift: 2.36.0
+  drift_flutter: 0.3.1
+dev_dependencies:
+  test: 1.27.2

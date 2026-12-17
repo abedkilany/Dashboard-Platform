@@ -24,7 +24,13 @@ enum EngineId {
   update,
 }
 
-enum EngineCapability { read, writeProject, executeQuery, export, platformSecureStorage }
+enum EngineCapability {
+  read,
+  writeProject,
+  executeQuery,
+  export,
+  platformSecureStorage,
+}
 
 /// Common lifecycle and capability boundary implemented by each engine facade.
 abstract interface class EngineContract {
@@ -52,7 +58,11 @@ final class EngineFailed<T> extends EngineResult<T> {
 }
 
 final class EngineFailure {
-  const EngineFailure({required this.code, required this.message, this.retryable = false});
+  const EngineFailure({
+    required this.code,
+    required this.message,
+    this.retryable = false,
+  });
   final String code;
   final String message;
   final bool retryable;

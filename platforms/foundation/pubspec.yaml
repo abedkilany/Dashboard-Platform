@@ -1,0 +1,12 @@
+name: dashboard_platform_foundation
+description: Conditional platform secure storage adapters.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+dependencies:
+  dashboard_contracts: {path: ../../core/contracts}
+  dashboard_security_engine: {path: ../../engines/security_engine}
+dev_dependencies:
+  test: 1.27.2

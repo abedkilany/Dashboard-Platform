@@ -1,5 +1,3 @@
-import '../security/credential_reference.dart';
-
 import 'connection_parameter_value.dart';
 import '../security/credential_reference.dart';
 
@@ -20,6 +18,7 @@ final class ConnectionProfile {
   final String providerId;
   final Uri endpoint;
   final CredentialReference? credential;
+
   /// Null values are explicit and distinct from an omitted optional parameter.
   final Map<String, ConnectionParameterValue?> parameters;
   final int revision;
