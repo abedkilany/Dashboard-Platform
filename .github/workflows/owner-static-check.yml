@@ -3,9 +3,6 @@ on:
   issue_comment:
     types: [created]
 permissions: {}
-concurrency:
-  group: owner-static-check-${{ github.event.issue.number }}
-  cancel-in-progress: false
 
 jobs:
   authorize:
@@ -52,6 +49,9 @@ jobs:
 
   static:
     needs: authorize
+    concurrency:
+      group: owner-static-check-${{ github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions: {}
@@ -66,6 +66,7 @@ jobs:
         shell: bash
     steps:
       - name: Fetch public repository at pinned commits without credentials
+        id: checkout
         run: |
           set -euo pipefail
           git init .
@@ -77,6 +78,7 @@ jobs:
           git merge-base "$BASE_SHA" HEAD
           test -z "$(git status --porcelain)"
       - name: Verify pinned official Flutter and Dart SDK
+        id: sdk
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/flutter.tar.xz"
@@ -91,6 +93,7 @@ jobs:
           cat "$RUNNER_TEMP/sdk-version.json"
           jq -e '.frameworkVersion == "3.50.3" and .frameworkRevision == "493b58a7f990b9f69491a0116208c713946ece77" and .dartSdkVersion == "3.14.3"' "$RUNNER_TEMP/sdk-version.json"
       - name: Resolve dependencies without lock changes
+        id: deps
         run: |
           set -euo pipefail
           test -f pubspec.lock
@@ -103,7 +106,7 @@ jobs:
       - name: Flutter static analysis
         run: flutter analyze --no-pub --fatal-infos
       - name: Dart formatting check only
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
         run: |
           set -euo pipefail
           command -v dart
@@ -114,14 +117,14 @@ jobs:
           test "${#roots[@]}" -gt 0
           dart format --output=none --set-exit-if-changed "${roots[@]}"
       - name: Git whitespace and source integrity
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: |
           set -euo pipefail
           git diff --check "$BASE_SHA"...HEAD
           git diff --exit-code
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
       - name: Engine dependency and import boundaries
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
