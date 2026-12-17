@@ -1,4 +1,6 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_storage_engine/src/project/project_database.dart';
+import 'package:dashboard_storage_engine/src/project/project_migrations.dart';
 import 'package:dashboard_storage_engine/src/project/project_store_adapter.dart';
 import 'package:test/test.dart';
 

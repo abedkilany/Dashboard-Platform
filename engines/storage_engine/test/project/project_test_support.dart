@@ -1,4 +1,4 @@
-import 'package:dashboard_storage_engine/src/project/project_store_adapter.dart';
+import 'package:dashboard_storage_engine/src/project/project_database.dart';
 
 final class MemoryProjectDatabase implements ProjectDatabase {
   final Map<String, StoredProject> rows = <String, StoredProject>{};
