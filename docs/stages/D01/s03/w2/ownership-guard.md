@@ -36,7 +36,10 @@ immutable historical copy. A locally calculated digest is not sufficient.
 
 ## Authored fixture coverage
 
-`tools/tests/test_ownership_manifest_anchor.py` contains source cases for a
-trusted reservation, missing and incorrect anchors, tampering/self-grant, and an
-expired reservation accepted only in historical audit mode. The cases are
+`tools/tests/fixtures/trusted-reservation.json` is a static, future-dated valid
+reservation with a fixed digest, so its active positive case remains repeatable
+after the live reservation expires. `tools/tests/test_ownership_manifest_anchor.py`
+also checks the live reservation against the manager's Issue #7813239799 digest
+in historical mode, plus missing and incorrect anchors, tampering/self-grant,
+and an expired fixture accepted only in historical audit mode. These cases are
 fixtures only and were not run during S03.
