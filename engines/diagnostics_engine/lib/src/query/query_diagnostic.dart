@@ -1,6 +1,9 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
-/// Safe, bounded query execution record. It intentionally has no SQL or values.
+enum QueryDialectLabel { sqlite, postgresql, mysql, mariadb, oracle, unknown }
+enum QueryOutcomeLabel { success, timeout, cancelled, denied, failed, unsupported }
+
+/// Safe, bounded query execution record with constrained labels.
 final class QueryDiagnostic {
   QueryDiagnostic({
     required this.correlationId,
@@ -13,39 +16,42 @@ final class QueryDiagnostic {
     required this.bytes,
     required this.cancelled,
   }) {
-    if (correlationId.isEmpty || elapsed < Duration.zero || rows < 0 || bytes < 0) {
+    if (elapsed < Duration.zero || rows < 0 || bytes < 0) {
       throw ArgumentError('Invalid query diagnostic.');
     }
   }
 
-  final String correlationId, sourceAlias, dialect, planSummary, outcome;
+  final String correlationId, sourceAlias, planSummary;
+  final QueryDialectLabel dialect;
+  final QueryOutcomeLabel outcome;
   final Duration elapsed;
   final int rows, bytes;
   final bool cancelled;
 
   SafeEvent toSafeEvent() => SafeEvent(schemaVersion: 1, fields: {
     'kind': 'query',
-    'correlationId': _safe(correlationId, 128),
+    'correlationId': _opaqueId(correlationId),
     'sourceAlias': 'source',
-    'dialect': _safe(dialect, 40),
+    'dialect': dialect.name,
     'planSummary': _safePlan(planSummary),
     'elapsedMicros': elapsed.inMicroseconds,
-    'outcome': _safe(outcome, 64),
+    'outcome': outcome.name,
     'rows': rows,
     'bytes': bytes,
     'cancelled': cancelled,
   });
+
+  static String _opaqueId(String value) {
+    // Accept canonical UUIDs only. Other IDs are useful to callers but may
+    // contain endpoint/error text, so redact them at the diagnostic boundary.
+    return RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$')
+        .hasMatch(value) ? value.toLowerCase() : 'redacted';
+  }
 
   static String _safePlan(String value) {
     const allowed = <String>{'scan', 'project', 'filter', 'aggregate', 'sort',
       'limit', 'parameterized', 'batch'};
     return value.toLowerCase().split(RegExp(r'[^a-z]+'))
         .where(allowed.contains).take(16).join(' ');
-  }
-
-  static String _safe(String value, int maxLength) {
-    // Keep only conservative diagnostic label characters; never pass SQL text.
-    final cleaned = value.replaceAll(RegExp(r'[^A-Za-z0-9 _.,:/()-]'), '?');
-    return cleaned.length <= maxLength ? cleaned : cleaned.substring(0, maxLength);
   }
 }

@@ -82,4 +82,12 @@ void main() {
     expect(() => const RelationalPlanValidator().validate(duplicate, schema), throwsFormatException);
   });
 
+
+  test('rejects aggregate alias colliding with group column', () {
+    final query = plan(ast: {'op': 'aggregate', 'input': {'op': 'scan', 'tableId': 't1'},
+      'groups': ['c1'], 'measures': [{'fn': 'sum', 'columnId': 'c1', 'alias': 'c1'}]},
+      projection: const ['c1']);
+    expect(() => const RelationalPlanValidator().validate(query, schema), throwsFormatException);
+  });
+
 }

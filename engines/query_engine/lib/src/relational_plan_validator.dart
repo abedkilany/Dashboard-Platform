@@ -12,10 +12,13 @@ final class QuerySchemaSnapshot {
   QuerySchemaSnapshot({required this.sourceId, required this.revision,
     required Map<String, String> tables, required Map<String, String> columnTypes,
     required Map<String, String> columnTables,
+    Map<String, String> physicalTables = const {}, Map<String, String> physicalColumns = const {},
     Map<String, AuthorizedJoin> joins = const {}})
       : tables = Map.unmodifiable(tables),
         columnTypes = Map.unmodifiable(columnTypes),
         columnTables = Map.unmodifiable(columnTables),
+        physicalTables = Map.unmodifiable(physicalTables),
+        physicalColumns = Map.unmodifiable(physicalColumns),
         joins = Map.unmodifiable(joins) {
     if (sourceId.isEmpty || revision < 0 || tables.isEmpty ||
         columnTypes.isEmpty || columnTypes.keys.toSet().difference(columnTables.keys.toSet()).isNotEmpty ||
@@ -39,6 +42,9 @@ final class QuerySchemaSnapshot {
   final Map<String, String> tables;
   final Map<String, String> columnTypes;
   final Map<String, String> columnTables;
+  /// Trusted physical names resolved from the authorized source snapshot.
+  final Map<String, String> physicalTables;
+  final Map<String, String> physicalColumns;
   final Map<String, AuthorizedJoin> joins;
 }
 
@@ -53,12 +59,13 @@ final class _CheckedNode {
 /// Private checked representation, intentionally not a provider execution plan.
 final class ValidatedRelationalPlan {
   ValidatedRelationalPlan._(this.sourceId, this.schemaRevision, this.root,
-      this.parameters, this.projection, this.limit);
+      this.parameters, this.projection, this.order, this.limit);
   final String sourceId;
   final int schemaRevision;
   final Map<String, Object?> root;
   final Map<String, TypedValue> parameters;
   final List<String> projection;
+  final List<QuerySort> order;
   final int limit;
 }
 
@@ -94,9 +101,24 @@ final class RelationalPlanValidator {
     if (root.limit != null && plan.limit > root.limit!) _fail();
     if (plan.projection.toSet().length != plan.projection.length ||
         plan.projection.any((id) => !root.columns.contains(id))) _fail();
+    final astSorts = <List<Map<String, Object?>>>[];
+    void collectSorts(Map<String, Object?> node) {
+      if (node['op'] == 'sort') astSorts.add(_mapList(node['keys']));
+      for (final key in const ['input', 'left', 'right']) {
+        final child = node[key];
+        if (child is Map<String, Object?>) collectSorts(child);
+      }
+    }
+    collectSorts(root.ast);
+    if (astSorts.length > 1 ||
+        (astSorts.isEmpty && plan.order.isNotEmpty) ||
+        (astSorts.length == 1 && astSorts.single.length != plan.order.length)) _fail();
     final orderIds = <String>{};
-    for (final item in plan.order) {
-      if (!root.columns.contains(item.columnId) || !orderIds.add(item.columnId)) _fail();
+    for (var i = 0; i < plan.order.length; i++) {
+      final item = plan.order[i];
+      final astKey = astSorts.single[i];
+      if (!root.columns.contains(item.columnId) || !orderIds.add(item.columnId) ||
+          astKey['columnId'] != item.columnId || astKey['ascending'] != item.ascending) _fail();
     }
     final aliases = <String>{};
     for (final aggregate in plan.aggregates) {
@@ -108,7 +130,7 @@ final class RelationalPlanValidator {
     }
     return ValidatedRelationalPlan._(schema.sourceId, schema.revision,
       Map.unmodifiable(root.ast), Map.unmodifiable(params),
-      List.unmodifiable(plan.projection), plan.limit);
+      List.unmodifiable(plan.projection), List.unmodifiable(plan.order), plan.limit);
   }
 
   _CheckedNode _node(Map<String, Object?> value, QuerySchemaSnapshot schema,
@@ -146,7 +168,8 @@ final class RelationalPlanValidator {
         final aliases = <String>{};
         final checked = measures.map((m) {
           final agg = _aggregate(_map(m), schema, input.tables);
-          if (!aliases.add(agg['alias']! as String)) _fail();
+          final alias = agg['alias']! as String;
+          if (groups.contains(alias) || !aliases.add(alias)) _fail();
           return agg;
         }).toList();
         final output = {...groups, ...aliases};
@@ -267,6 +290,7 @@ final class RelationalPlanValidator {
   }
   List<Object?> _list(Object? v) { if (v is! List<Object?> || v.length > maxListItems) _fail(); return v; }
   List<String> _strings(Object? v) => _list(v).map(_string).toList();
+  List<Map<String, Object?>> _mapList(Object? v) => _list(v).map(_map).toList();
   Map<String, Object?> _map(Object? v) { if (v is! Map<String, Object?>) _fail(); return v; }
   String _string(Object? v) { if (v is! String || v.isEmpty) _fail(); return v; }
   Never _fail() => throw const FormatException('Unsupported or invalid relational query.');

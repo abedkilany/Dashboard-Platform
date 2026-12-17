@@ -3,8 +3,8 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  QueryCacheScope scope({String incarnation = 'inc-1', String principal = 'u1'}) =>
-      QueryCacheScope(projectId: 'p1', principalId: principal, roleId: 'analyst',
+  QueryCacheScope scope({String incarnation = 'inc-1', String principal = 'u1', String? roleId = 'analyst'}) =>
+      QueryCacheScope(projectId: 'p1', principalId: principal, roleId: roleId,
         sourceId: 's1', profileId: 'profile', incarnationId: incarnation,
         profileRevision: 1, schemaRevision: 2, modelRevision: 3,
         policyRevision: 4, canonicalQuery: 'q', canonicalParameters: '[]',
@@ -48,4 +48,9 @@ void main() {
     expect(cache.get(other, grantActive: true,
       currentGeneration: generation(other)), isNull);
   });
+
+  test('rejects empty role identity instead of aliasing it with no role', () {
+    expect(() => scope(roleId: ''), throwsArgumentError);
+  });
+
 }
