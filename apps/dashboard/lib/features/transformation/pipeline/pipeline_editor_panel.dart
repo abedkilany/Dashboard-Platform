@@ -56,7 +56,7 @@ class PipelineEditorPanel extends StatelessWidget {
         Expanded(
           child: ReorderableListView.builder(
             itemCount: steps.length,
-            onReorder: onReorder,
+            onReorderItem: onReorder,
             itemBuilder: (context, index) {
               final step = steps[index];
               return ListTile(

@@ -48,7 +48,11 @@ final class MQuery {
 }
 
 final class MLetBinding {
-  const MLetBinding({required this.name, required this.value, required this.span});
+  const MLetBinding({
+    required this.name,
+    required this.value,
+    required this.span,
+  });
 
   final String name;
   final MExpression value;
@@ -56,12 +60,16 @@ final class MLetBinding {
 }
 
 sealed class MExpression {
-  const MExpression(this.span);
+  const MExpression({required this.span});
   final MSourceSpan span;
 }
 
 final class MLiteral extends MExpression {
-  const MLiteral({required super.span, required this.value, required this.kind});
+  const MLiteral({
+    required super.span,
+    required this.value,
+    required this.kind,
+  });
 
   /// Decimal numbers stay as their original lexeme; no binary float is made.
   final Object? value;
@@ -82,7 +90,11 @@ final class MList extends MExpression {
 }
 
 final class MRecordField {
-  const MRecordField({required this.name, required this.value, required this.span});
+  const MRecordField({
+    required this.name,
+    required this.value,
+    required this.span,
+  });
   final String name;
   final MExpression value;
   final MSourceSpan span;
@@ -100,8 +112,11 @@ final class MFieldReference extends MExpression {
 }
 
 final class MTableCall extends MExpression {
-  MTableCall({required super.span, required this.function, required List<MExpression> args})
-    : args = List.unmodifiable(args);
+  MTableCall({
+    required super.span,
+    required this.function,
+    required List<MExpression> args,
+  }) : args = List.unmodifiable(args);
   final String function;
   final List<MExpression> args;
 }
@@ -112,14 +127,23 @@ final class MEach extends MExpression {
 }
 
 final class MBinary extends MExpression {
-  const MBinary({required super.span, required this.operator, required this.left, required this.right});
+  const MBinary({
+    required super.span,
+    required this.operator,
+    required this.left,
+    required this.right,
+  });
   final String operator;
   final MExpression left;
   final MExpression right;
 }
 
 final class MUnary extends MExpression {
-  const MUnary({required super.span, required this.operator, required this.operand});
+  const MUnary({
+    required super.span,
+    required this.operator,
+    required this.operand,
+  });
   final String operator;
   final MExpression operand;
 }

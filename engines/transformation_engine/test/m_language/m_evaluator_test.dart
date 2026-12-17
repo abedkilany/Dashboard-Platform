@@ -6,53 +6,57 @@ import 'package:test/test.dart';
 
 void main() {
   group('MQueryEvaluator', () {
-    test('evaluates let aliases and delegates to the injected table operator', () {
-      final parsed = MParser().parse(
-        'let InputStep = Source, OutputStep = Table.SelectColumns(InputStep, {"col-id"}) in OutputStep',
-      );
-      final input = _batch();
-      var called = false;
-      final evaluator = MQueryEvaluator(
-        validateInput: _approveInput,
-        resolveTableCall: (call, context) {
-          called = true;
-          expect(context.requestId, 'request-1');
-          expect(call.function, 'SelectColumns');
-          expect(call.arguments.first, isA<MRuntimeTable>());
-          final columns = call.arguments[1] as MRuntimeList;
-          expect((columns.values.single as MRuntimeScalar).value, 'col-id');
-          return EngineResult<QueryBatch>.success(input);
-        },
-      );
+    test(
+      'evaluates let aliases and delegates to the injected table operator',
+      () {
+        final parsed = MParser().parse(
+          'let InputStep = Source, OutputStep = Table.SelectColumns(InputStep, {"col-id"}) in OutputStep',
+        );
+        final input = _batch();
+        var called = false;
+        final evaluator = MQueryEvaluator(
+          validateInput: _approveInput,
+          resolveTableCall: (call, context) {
+            called = true;
+            expect(context.requestId, 'request-1');
+            expect(call.function, 'SelectColumns');
+            expect(call.arguments.first, isA<MRuntimeTable>());
+            final columns = call.arguments[1] as MRuntimeList;
+            expect((columns.values.single as MRuntimeScalar).value, 'col-id');
+            return EngineResult<QueryBatch>.success(input);
+          },
+        );
 
-      final result = evaluator.evaluate(
-        query: parsed.query!,
-        boundedInput: input,
-        context: _context(),
-      );
+        final result = evaluator.evaluate(
+          query: parsed.query!,
+          boundedInput: input,
+          context: _context(),
+        );
 
-      expect(parsed.isSuccess, isTrue);
-      expect(called, isTrue);
-      expect(result.isSuccess, isTrue);
-      expect(result.batch, same(input));
-    });
+        expect(parsed.isSuccess, isTrue);
+        expect(called, isTrue);
+        expect(result.isSuccess, isTrue);
+        expect(result.batch, same(input));
+      },
+    );
 
     test('rejects unresolved null predicates before invoking an operator', () {
       final parsed = MParser().parse(
         'let Filtered = Table.SelectRows(Source, each [amount] = null) in Filtered',
       );
       var called = false;
-      final result = MQueryEvaluator(
-        validateInput: _approveInput,
-        resolveTableCall: (call, context) {
-          called = true;
-          return EngineResult<QueryBatch>.success(_batch());
-        },
-      ).evaluate(
-        query: parsed.query!,
-        boundedInput: _batch(),
-        context: _context(),
-      );
+      final result =
+          MQueryEvaluator(
+            validateInput: _approveInput,
+            resolveTableCall: (call, context) {
+              called = true;
+              return EngineResult<QueryBatch>.success(_batch());
+            },
+          ).evaluate(
+            query: parsed.query!,
+            boundedInput: _batch(),
+            context: _context(),
+          );
 
       expect(parsed.isSuccess, isTrue);
       expect(called, isFalse);
@@ -63,16 +67,21 @@ void main() {
       final parsed = MParser().parse(
         'let OutputStep = Table.SelectColumns(Source, {"missing"}) in OutputStep',
       );
-      final result = MQueryEvaluator(
-        validateInput: _approveInput,
-        resolveTableCall: (call, context) => EngineResult<QueryBatch>.failure(
-          const EngineFailure(code: 'unknown_column', message: 'Column is not available.'),
-        ),
-      ).evaluate(
-        query: parsed.query!,
-        boundedInput: _batch(),
-        context: _context(),
-      );
+      final result =
+          MQueryEvaluator(
+            validateInput: _approveInput,
+            resolveTableCall: (call, context) =>
+                EngineResult<QueryBatch>.failure(
+                  const EngineFailure(
+                    code: 'unknown_column',
+                    message: 'Column is not available.',
+                  ),
+                ),
+          ).evaluate(
+            query: parsed.query!,
+            boundedInput: _batch(),
+            context: _context(),
+          );
 
       expect(result.isSuccess, isFalse);
       expect(result.batch, isNull);
@@ -85,17 +94,18 @@ void main() {
         'let OutputStep = Table.SelectColumns(Source, {"col-id"}) in OutputStep',
       );
       var called = false;
-      final result = MQueryEvaluator(
-        validateInput: _approveInput,
-        resolveTableCall: (call, context) {
-          called = true;
-          return EngineResult<QueryBatch>.success(_batch());
-        },
-      ).evaluate(
-        query: parsed.query!,
-        boundedInput: _batch(),
-        context: _context(maxRows: 0),
-      );
+      final result =
+          MQueryEvaluator(
+            validateInput: _approveInput,
+            resolveTableCall: (call, context) {
+              called = true;
+              return EngineResult<QueryBatch>.success(_batch());
+            },
+          ).evaluate(
+            query: parsed.query!,
+            boundedInput: _batch(),
+            context: _context(maxRows: 0),
+          );
 
       expect(called, isFalse);
       expect(result.diagnostics.single.code, 'runtime.budgetRequired');
@@ -106,19 +116,23 @@ void main() {
         'let OutputStep = Table.SelectColumns(Source, {"col-id"}) in OutputStep',
       );
       var called = false;
-      final result = MQueryEvaluator(
-        validateInput: (input, context) => EngineResult<QueryBatch>.failure(
-          const EngineFailure(code: 'stale_input', message: 'Input revision is stale.'),
-        ),
-        resolveTableCall: (call, context) {
-          called = true;
-          return EngineResult<QueryBatch>.success(_batch());
-        },
-      ).evaluate(
-        query: parsed.query!,
-        boundedInput: _batch(),
-        context: _context(),
-      );
+      final result =
+          MQueryEvaluator(
+            validateInput: (input, context) => EngineResult<QueryBatch>.failure(
+              const EngineFailure(
+                code: 'stale_input',
+                message: 'Input revision is stale.',
+              ),
+            ),
+            resolveTableCall: (call, context) {
+              called = true;
+              return EngineResult<QueryBatch>.success(_batch());
+            },
+          ).evaluate(
+            query: parsed.query!,
+            boundedInput: _batch(),
+            context: _context(),
+          );
 
       expect(called, isFalse);
       expect(result.diagnostics.single.code, 'stale_input');
@@ -145,8 +159,15 @@ OperationContext _context({int maxRows = 10}) => OperationContext(
 
 QueryBatch _batch() => QueryBatch(
   columns: const [
-    QueryColumn(id: 'col-id', name: 'amount', logicalType: 'integer', nullable: false),
+    QueryColumn(
+      id: 'col-id',
+      name: 'amount',
+      logicalType: 'integer',
+      nullable: false,
+    ),
   ],
-  rows: const [[IntegerValue(4)]],
+  rows: const [
+    [IntegerValue(4)],
+  ],
   partial: false,
 );

@@ -54,23 +54,24 @@ void main() {
     });
 
     test('a new edit after undo discards the abandoned redo branch', () {
-      final first = PipelineRevisionHistory<String>.empty().replaceSteps(
-        expectedRevision: 0,
-        steps: ['step-a'],
-      ).history;
-      final second = first.replaceSteps(
-        expectedRevision: 1,
-        steps: ['step-a', 'step-b'],
-      ).history;
+      final first = PipelineRevisionHistory<String>.empty()
+          .replaceSteps(expectedRevision: 0, steps: ['step-a'])
+          .history;
+      final second = first
+          .replaceSteps(expectedRevision: 1, steps: ['step-a', 'step-b'])
+          .history;
       final undone = second.undo(expectedRevision: 2).history;
-      final fork = undone.replaceSteps(
-        expectedRevision: 3,
-        steps: ['step-a', 'step-c'],
-      ).history;
+      final fork = undone
+          .replaceSteps(expectedRevision: 3, steps: ['step-a', 'step-c'])
+          .history;
 
       expect(fork.steps, ['step-a', 'step-c']);
       expect(fork.canRedo, isFalse);
-      expect(fork.snapshots, [[], ['step-a'], ['step-a', 'step-c']]);
+      expect(fork.snapshots, <List<String>>[
+        <String>[],
+        <String>['step-a'],
+        <String>['step-a', 'step-c'],
+      ]);
     });
   });
 }

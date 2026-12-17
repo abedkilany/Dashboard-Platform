@@ -67,7 +67,10 @@ in
       const source =
           'let Caption = "🧭", SourceStep = Source, Bad = Table.Profile(SourceStep) in Bad';
       final result = MParser().parse(source);
-      final expected = source.substring(0, source.indexOf('Table.Profile')).runes.length;
+      final expected = source
+          .substring(0, source.indexOf('Table.Profile'))
+          .runes
+          .length;
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.span.startOffset, expected);
@@ -84,7 +87,9 @@ in
     });
 
     test('rejects each outside SelectRows and compound predicate code', () {
-      final outside = MParser().parse('let Predicate = each [amount] > 1 in Predicate');
+      final outside = MParser().parse(
+        'let Predicate = each [amount] > 1 in Predicate',
+      );
       final compound = MParser().parse(
         'let SourceStep = Source, Bad = Table.SelectRows(SourceStep, each [amount] + 1 > 2) in Bad',
       );
@@ -94,7 +99,9 @@ in
     });
 
     test('rejects arbitrary member access', () {
-      final result = MParser().parse('let Step = File.Contents("secret.txt") in Step');
+      final result = MParser().parse(
+        'let Step = File.Contents("secret.txt") in Step',
+      );
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'syntax.expectedToken');
@@ -131,7 +138,8 @@ in
     });
 
     test('enforces source byte budget before parsing', () {
-      final result = MParser(maxSourceBytes: 8).parse('let Long = Source in Long');
+      final result = MParser(maxSourceBytes: 8)
+          .parse('let Long = Source in Long');
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'budget.sourceBytes');

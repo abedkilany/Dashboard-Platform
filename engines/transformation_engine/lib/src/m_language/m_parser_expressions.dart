@@ -95,11 +95,12 @@ mixin _MParserExpressions on _MParserStateBase {
         final value = operand.value;
         final signed = switch (value) {
           int number => operator.lexeme == '-' ? -number : number,
-          String number => operator.lexeme == '+'
-              ? number
-              : number.startsWith('-')
-              ? number.substring(1)
-              : '-$number',
+          String number =>
+            operator.lexeme == '+'
+                ? number
+                : number.startsWith('-')
+                ? number.substring(1)
+                : '-$number',
           _ => null,
         };
         if (signed != null) {
@@ -133,7 +134,11 @@ mixin _MParserExpressions on _MParserStateBase {
 
   MExpression _parsePrimary() {
     if (_match(MTokenKind.text)) {
-      return MLiteral(span: _previous.span, value: _previous.lexeme, kind: MLiteralKind.text);
+      return MLiteral(
+        span: _previous.span,
+        value: _previous.lexeme,
+        kind: MLiteralKind.text,
+      );
     }
     if (_match(MTokenKind.number)) {
       return MLiteral(
@@ -143,10 +148,18 @@ mixin _MParserExpressions on _MParserStateBase {
       );
     }
     if (_matchWord('null')) {
-      return MLiteral(span: _previous.span, value: null, kind: MLiteralKind.nullValue);
+      return MLiteral(
+        span: _previous.span,
+        value: null,
+        kind: MLiteralKind.nullValue,
+      );
     }
     if (_matchWord('true') || _matchWord('false')) {
-      return MLiteral(span: _previous.span, value: _previous.lexeme == 'true', kind: MLiteralKind.boolean);
+      return MLiteral(
+        span: _previous.span,
+        value: _previous.lexeme == 'true',
+        kind: MLiteralKind.boolean,
+      );
     }
     if (_matchIdentifier('#date')) return _parseDate(false, _previous);
     if (_matchIdentifier('#datetime')) return _parseDate(true, _previous);
@@ -162,6 +175,10 @@ mixin _MParserExpressions on _MParserStateBase {
     if (_match(MTokenKind.identifier)) {
       return MIdentifier(span: _previous.span, name: _previous.lexeme);
     }
-    _fail('syntax.unexpectedToken', 'Expected a supported M expression.', _peek());
+    _fail(
+      'syntax.unexpectedToken',
+      'Expected a supported M expression.',
+      _peek(),
+    );
   }
 }

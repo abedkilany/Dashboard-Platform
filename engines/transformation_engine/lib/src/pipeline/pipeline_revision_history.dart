@@ -46,8 +46,7 @@ final class PipelineRevisionHistory<T> {
         'Pipeline steps failed validation; no change was applied.',
       );
     }
-    final snapshots = this.snapshots.take(cursor + 1).toList()
-      ..add(nextSteps);
+    final snapshots = this.snapshots.take(cursor + 1).toList()..add(nextSteps);
     return PipelineHistoryResult.success(
       PipelineRevisionHistory<T>._(
         revision: revision + 1,
