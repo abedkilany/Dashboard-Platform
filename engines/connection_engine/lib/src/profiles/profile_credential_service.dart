@@ -213,9 +213,9 @@ final class ProfileCredentialService {
       sourceScope: context.sourceScope,
     );
     try {
-      await connector.close(session, cleanup).timeout(
-        const Duration(seconds: 5),
-      );
+      await connector
+          .close(session, cleanup)
+          .timeout(const Duration(seconds: 5));
     } on Object {
       // Never return the rejected session. Provider cleanup is best effort;
       // D02/D03 must also enforce session expiry and generation checks.
