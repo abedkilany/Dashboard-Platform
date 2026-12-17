@@ -1,0 +1,193 @@
+name: Owner requested static check
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+concurrency:
+  group: owner-static-check-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    if: >-
+      github.repository == 'abedkilany/Dashboard-Platform' &&
+      github.event.issue.pull_request != null &&
+      github.event.comment.user.id == 153457997 &&
+      github.event.comment.author_association == 'OWNER' &&
+      startsWith(github.event.comment.body, '/static-check')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      pull-requests: read
+    outputs:
+      head: ${{ steps.pin.outputs.head }}
+      base: ${{ steps.pin.outputs.base }}
+    steps:
+      - name: Authorize and pin exact PR source
+        id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          body=$(jq -r '.comment.body' "$GITHUB_EVENT_PATH")
+          if [[ "$body" == '/static-check' ]]; then
+            expected=""
+          elif [[ "$body" =~ ^/static-check[[:space:]]([0-9a-f]{40})$ ]]; then
+            expected="${BASH_REMATCH[1]}"
+          else
+            echo 'Expected /static-check or /static-check FULL_HEAD_SHA'
+            exit 1
+          fi
+          pr=$(gh api "repos/$REPO/pulls/$PR")
+          jq -e --arg repo "$REPO" '.state == "open" and .head.repo.full_name == $repo and .base.repo.full_name == $repo and .base.ref == "main"' <<< "$pr" >/dev/null
+          head=$(jq -r '.head.sha' <<< "$pr")
+          base=$(jq -r '.base.sha' <<< "$pr")
+          [[ "$head" =~ ^[0-9a-f]{40}$ && "$base" =~ ^[0-9a-f]{40}$ ]]
+          [[ -z "$expected" || "$expected" == "$head" ]]
+          printf 'head=%s\nbase=%s\n' "$head" "$base" >> "$GITHUB_OUTPUT"
+          printf 'Pinned PR #%s: %s (base %s)\n' "$PR" "$head" "$base"
+
+  static:
+    needs: authorize
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions: {}
+    env:
+      CI: 'true'
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      PUB_CACHE: ${{ runner.temp }}/dashboard-pub-cache
+      HEAD_SHA: ${{ needs.authorize.outputs.head }}
+      BASE_SHA: ${{ needs.authorize.outputs.base }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Fetch public repository at pinned commits without credentials
+        run: |
+          set -euo pipefail
+          git init .
+          git config core.hooksPath /dev/null
+          git remote add origin https://github.com/abedkilany/Dashboard-Platform.git
+          git fetch --no-tags origin "$HEAD_SHA" "$BASE_SHA"
+          git checkout --detach "$HEAD_SHA"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base "$BASE_SHA" HEAD
+          test -z "$(git status --porcelain)"
+      - name: Verify pinned official Flutter and Dart SDK
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/flutter.tar.xz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.3-stable.tar.xz \
+            --output "$archive"
+          echo "2e33e549e2dc61593bad95296ca55da2bae072c2d84e9c010d80a982037364ce  $archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          flutter --version --machine > "$RUNNER_TEMP/sdk-version.json"
+          cat "$RUNNER_TEMP/sdk-version.json"
+          jq -e '.frameworkVersion == "3.50.3" and .frameworkRevision == "493b58a7f990b9f69491a0116208c713946ece77" and .dartSdkVersion == "3.14.3"' "$RUNNER_TEMP/sdk-version.json"
+      - name: Resolve dependencies without lock changes
+        run: |
+          set -euo pipefail
+          test -f pubspec.lock
+          sha256sum pubspec.lock
+          flutter pub get --enforce-lockfile
+          git diff --exit-code -- pubspec.lock
+          git diff --exit-code
+          dart pub deps --json > "$RUNNER_TEMP/deps.json"
+          sha256sum pubspec.lock
+      - name: Flutter static analysis
+        run: flutter analyze --no-pub --fatal-infos
+      - name: Dart formatting check only
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          command -v dart
+          roots=()
+          for path in core engines packages platforms apps; do
+            [[ ! -d "$path" ]] || roots+=("$path")
+          done
+          test "${#roots[@]}" -gt 0
+          dart format --output=none --set-exit-if-changed "${roots[@]}"
+      - name: Git whitespace and source integrity
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          git diff --check "$BASE_SHA"...HEAD
+          git diff --exit-code
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+      - name: Engine dependency and import boundaries
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          root = pathlib.Path.cwd()
+          engines = sorted(p for p in (root / 'engines').iterdir()
+                           if p.is_dir() and (p / 'pubspec.yaml').is_file())
+          if len(engines) != 21:
+              raise SystemExit(f'Expected 21 engine packages; found {len(engines)}')
+          names = {}
+          for p in engines:
+              match = re.search(r'^name:\s*([a-z0-9_]+)\s*$', (p/'pubspec.yaml').read_text(), re.M)
+              if not match or match[1] in names:
+                  raise SystemExit(f'Missing or duplicate engine name: {p}')
+              names[match[1]] = p
+          graph = json.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'deps.json').read_text())
+          packages = {p['name']:p for p in graph['packages']}
+          errors = []
+          for name, path in names.items():
+              if name not in packages:
+                  errors.append(f'{name}: absent from resolved workspace graph')
+                  continue
+              for dep in packages[name].get('dependencies', []):
+                  if dep in names and dep != name:
+                      errors.append(f'{name}: direct engine dependency on {dep}')
+              for source in path.rglob('*.dart'):
+                  if any(part in {'.dart_tool', 'build'} for part in source.relative_to(path).parts):
+                      continue
+                  for uri in re.findall(r"\b(?:import|export|part)\s+['\"]([^'\"]+)['\"]", source.read_text()):
+                      if uri.startswith('package:'):
+                          target = uri[8:].split('/', 1)[0]
+                          if target in names and target != name:
+                              errors.append(f'{source.relative_to(root)}: cross-engine import {uri}')
+                      elif ':' not in uri:
+                          target = (source.parent / uri).resolve()
+                          if target.is_relative_to(root / 'engines') and not target.is_relative_to(path):
+                              errors.append(f'{source.relative_to(root)}: cross-engine relative import {uri}')
+          if errors:
+              raise SystemExit('\n'.join(errors))
+          print(f'{len(engines)} engines; no direct inter-engine dependency/import edges or cycles in that graph.')
+          PY
+
+  report:
+    needs: [authorize, static]
+    if: ${{ always() && needs.authorize.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Publish exact-commit result to PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          HEAD_SHA: ${{ needs.authorize.outputs.head }}
+          BASE_SHA: ${{ needs.authorize.outputs.base }}
+          RESULT: ${{ needs.static.result }}
+          RUN_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha')
+          note=""
+          if [[ "$current" != "$HEAD_SHA" ]]; then
+            note=" PR head has changed: this result is historical, not evidence for the new head."
+          fi
+          printf '### Static-only verification: %s\n\nReviewed head: %s\nBase at dispatch: %s\n\nRun and per-step logs: %s\n\nTests/build/app execution: NOT RUN. No merge or stage acceptance authorized.%s\n' "$RESULT" "$HEAD_SHA" "$BASE_SHA" "$RUN_LINK" "$note" > "$RUNNER_TEMP/report.md"
+          gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/report.md"
