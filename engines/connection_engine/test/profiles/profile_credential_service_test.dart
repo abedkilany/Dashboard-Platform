@@ -61,6 +61,25 @@ void main() {
     expect(connector.connectedCredentialId, 'vault-ref-p1');
     expect(vault.lastRead?.isDisposed, isTrue);
   });
+  test('rejects a session opened while its profile is replaced', () async {
+    final profiles = _Profiles()..items['p1'] = _profile('p1');
+    final vault = _Vault()
+      ..entries['vault-ref-p1'] = SecretMaterial([1, 2, 3]);
+    final connector = _Connector()
+      ..onConnect = () => profiles.items.remove('p1');
+    final service = ProfileCredentialService(
+      profileLifecycle: ProfileLifecycleService(
+        profiles: profiles,
+        invalidator: _Invalidator(),
+      ),
+      vault: vault,
+      connector: connector,
+    );
+    final result = await service.reconnect('p1', _context());
+    expect(result, isA<EngineFailed<SessionRef>>());
+    expect(connector.closed, isTrue);
+    expect(vault.lastRead?.isDisposed, isTrue);
+  });
 }
 
 OperationContext _context() => OperationContext(
@@ -212,6 +231,8 @@ final class _Vault implements CredentialVaultPort {
 
 final class _Connector implements ConnectorPort {
   String? connectedCredentialId;
+  void Function()? onConnect;
+  bool closed = false;
 
   @override
   Future<EngineResult<void>> cancel(
@@ -224,7 +245,10 @@ final class _Connector implements ConnectorPort {
   Future<EngineResult<void>> close(
     SessionRef session,
     OperationContext context,
-  ) async => const EngineResult<void>.success(null);
+  ) async {
+    closed = true;
+    return const EngineResult<void>.success(null);
+  }
 
   @override
   Future<EngineResult<SessionRef>> connect(
@@ -234,6 +258,7 @@ final class _Connector implements ConnectorPort {
   ) async {
     connectedCredentialId = profile.credential?.id;
     if (secret != null) secret.exposeForVault();
+    onConnect?.call();
     return const EngineResult<SessionRef>.success(
       SessionRef('fixture-session'),
     );
