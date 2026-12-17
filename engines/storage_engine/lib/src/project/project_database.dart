@@ -1,0 +1,44 @@
+import 'package:dashboard_contracts/dashboard_contracts.dart';
+
+/// A persisted row in the private project store. It contains project metadata
+/// only; source rows, credentials and runtime cache belong elsewhere.
+final class StoredProject {
+  const StoredProject({
+    required this.id,
+    required this.name,
+    required this.schemaVersion,
+    required this.revision,
+    required this.updatedAt,
+    required this.data,
+  });
+
+  final String id;
+  final String name;
+  final int schemaVersion;
+  final int revision;
+  final DateTime updatedAt;
+  final Map<String, Object?> data;
+
+  ProjectDocument toDocument() => ProjectDocument(
+        id: id,
+        name: name,
+        schemaVersion: schemaVersion,
+        revision: revision,
+        updatedAt: updatedAt,
+        data: data,
+      );
+}
+
+/// Database transaction contract. Implementations must commit all callback
+/// writes atomically and roll back the whole callback if it throws.
+abstract interface class ProjectTransaction {
+  Future<StoredProject?> findProject(String id);
+  Future<List<StoredProject>> allProjects();
+  Future<void> insertProject(StoredProject project);
+  Future<void> replaceProject(StoredProject project);
+  Future<void> removeProject(String id);
+}
+
+abstract interface class ProjectDatabase {
+  Future<T> transaction<T>(Future<T> Function(ProjectTransaction tx) action);
+}
