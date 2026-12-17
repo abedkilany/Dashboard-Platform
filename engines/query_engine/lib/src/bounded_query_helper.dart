@@ -24,40 +24,47 @@ final class BoundedQueryCollector {
     final rows = <List<TypedValue>>[];
     final warnings = <String>[];
     var bytes = 0;
+    var schemaCounted = false;
     var partial = false;
     String? continuation;
     context.checkActive();
-    await for (final batch in batches) {
-      context.checkActive();
-      if (watch.elapsed >= timeout) throw const QueryBoundExceeded('Query time budget exceeded.');
-      if (columns == null) {
-        columns = batch.columns;
-        bytes = _schemaSize(batch.columns);
-        if (bytes > maxBytes) throw const QueryBoundExceeded('Query schema exceeded its byte budget.');
-      }
-      if (!_sameColumns(columns, batch.columns)) {
-        throw const QueryBoundExceeded('Query batch schema changed.');
-      }
-      for (final row in batch.rows) {
-        if (row.length != columns.length) throw const QueryBoundExceeded('Query row shape is invalid.');
-        final rowBytes = _rowSize(row);
-        if (rows.length + 1 > maxRows || bytes + rowBytes > maxBytes) {
-          throw const QueryBoundExceeded('Query result exceeded its budget.');
+    final iterator = StreamIterator<QueryBatch>(batches);
+    try {
+      while (await _moveNextWithinBounds(iterator, context, watch, timeout)) {
+        context.checkActive();
+        final batch = iterator.current;
+        columns ??= batch.columns;
+        if (columns.length != batch.columns.length || !_sameColumns(columns, batch.columns)) {
+          throw const QueryBoundExceeded('Query batch schema changed.');
         }
-        rows.add(List<TypedValue>.unmodifiable(row));
-        bytes += rowBytes;
-      }
-      for (final warning in batch.warnings) {
-        if (warning.length > 1024) throw const QueryBoundExceeded('Query warning exceeded its byte budget.');
-        if (warnings.length < 64) {
-          final warningBytes = utf8.encode(warning).length;
-          if (bytes + warningBytes > maxBytes) throw const QueryBoundExceeded('Query result exceeded its byte budget.');
-          warnings.add(warning);
-          bytes += warningBytes;
+        if (!schemaCounted) {
+          schemaCounted = true;
+          bytes = _schemaSize(batch.columns);
+          if (bytes > maxBytes) throw const QueryBoundExceeded('Query schema exceeded its byte budget.');
         }
+        for (final row in batch.rows) {
+          if (row.length != columns.length) throw const QueryBoundExceeded('Query row shape is invalid.');
+          final rowBytes = _rowSize(row);
+          if (rows.length + 1 > maxRows || bytes + rowBytes > maxBytes) {
+            throw const QueryBoundExceeded('Query result exceeded its budget.');
+          }
+          rows.add(List<TypedValue>.unmodifiable(row));
+          bytes += rowBytes;
+        }
+        for (final warning in batch.warnings) {
+          if (warning.length > 1024) throw const QueryBoundExceeded('Query warning exceeded its byte budget.');
+          if (warnings.length < 64) {
+            final warningBytes = utf8.encode(warning).length;
+            if (bytes + warningBytes > maxBytes) throw const QueryBoundExceeded('Query result exceeded its byte budget.');
+            warnings.add(warning);
+            bytes += warningBytes;
+          }
+        }
+        continuation = batch.continuation;
+        partial = partial || batch.partial;
       }
-      continuation = batch.continuation;
-      partial = partial || batch.partial;
+    } finally {
+      await iterator.cancel();
     }
     context.checkActive();
     if (watch.elapsed > timeout) throw const QueryBoundExceeded('Query time budget exceeded.');
@@ -70,10 +77,40 @@ final class BoundedQueryCollector {
       sum + 24 + utf8.encode(column.id).length + utf8.encode(column.name).length +
       utf8.encode(column.logicalType).length);
 
+  Future<bool> _moveNextWithinBounds(StreamIterator<QueryBatch> iterator,
+      OperationContext context, Stopwatch watch, Duration timeout) async {
+    context.checkActive();
+    final queryRemaining = timeout - watch.elapsed;
+    if (queryRemaining <= Duration.zero) {
+      throw const QueryBoundExceeded('Query time budget exceeded.');
+    }
+    final operationRemaining = context.deadlineUtc.difference(DateTime.now().toUtc());
+    if (operationRemaining <= Duration.zero) context.checkActive();
+    final waitDuration = operationRemaining < queryRemaining ? operationRemaining : queryRemaining;
+    final operationDeadlineFirst = operationRemaining <= queryRemaining;
+    final interrupted = Completer<void>();
+    void wake() { if (!interrupted.isCompleted) interrupted.complete(); }
+    context.cancellation.addListener(wake);
+    final timer = Timer(waitDuration, wake);
+    try {
+      return await Future.any<bool>([
+        iterator.moveNext(),
+        interrupted.future.then((_) {
+          context.checkActive();
+          if (operationDeadlineFirst) context.checkActive();
+          throw const QueryBoundExceeded('Query time budget exceeded.');
+        }),
+      ]);
+    } finally {
+      timer.cancel();
+      context.cancellation.removeListener(wake);
+    }
+  }
+
   bool _sameColumns(List<QueryColumn> a, List<QueryColumn> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
-      if (a[i].id != b[i].id || a[i].logicalType != b[i].logicalType ||
+      if (a[i].id != b[i].id || a[i].name != b[i].name || a[i].logicalType != b[i].logicalType ||
           a[i].nullable != b[i].nullable) return false;
     }
     return true;
@@ -85,10 +122,10 @@ final class BoundedQueryCollector {
       total += switch (value) {
         NullValue() => 1,
         BooleanValue() => 2,
-        IntegerValue() => 16,
+        IntegerValue(:final value) => 16 + value.toString().length,
         DecimalValue(:final value) => 16 + utf8.encode(value).length,
         TextValue(:final value) => 16 + utf8.encode(value).length,
-        DateTimeValue() => 24,
+        DateTimeValue(:final value) => 16 + utf8.encode(value.toIso8601String()).length,
         BinaryValue(:final value) => 16 + value.length,
       };
     }

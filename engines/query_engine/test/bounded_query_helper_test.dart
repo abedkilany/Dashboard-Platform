@@ -64,4 +64,44 @@ void main() {
     releaseFirst.complete();
     await first;
   });
+
+  test('times out and cancels a provider stream that emits no batches', () async {
+    var cancelled = false;
+    final controller = StreamController<QueryBatch>(onCancel: () { cancelled = true; });
+    final ctx = context(budget: const ExecutionBudget(maxRows: 10, maxBytes: 1000,
+      timeout: Duration(milliseconds: 20), maxConcurrency: 2));
+    await expectLater(const BoundedQueryCollector().collect(controller.stream, ctx),
+      throwsA(isA<QueryBoundExceeded>()));
+    expect(cancelled, isTrue);
+  });
+
+  test('cancellation interrupts a silent provider stream and cancels subscription', () async {
+    var cancelled = false;
+    final controller = StreamController<QueryBatch>(onCancel: () { cancelled = true; });
+    final token = CancellationToken();
+    final pending = const BoundedQueryCollector().collect(controller.stream, context(token: token));
+    token.cancel();
+    await expectLater(pending, throwsA(isA<OperationCancelled>()));
+    expect(cancelled, isTrue);
+  });
+
+  test('counts integer and datetime values conservatively and checks column names', () async {
+    final smallBudget = context(budget: const ExecutionBudget(maxRows: 10, maxBytes: 50,
+      timeout: Duration(seconds: 30), maxConcurrency: 2));
+    final integerBatch = QueryBatch(columns: const [QueryColumn(id: 'c', name: 'value', logicalType: 'integer')],
+      rows: const [[IntegerValue(9223372036854775807)]], partial: false);
+    await expectLater(const BoundedQueryCollector().collect(Stream.value(integerBatch), smallBudget),
+      throwsA(isA<QueryBoundExceeded>()));
+    final dateBatch = QueryBatch(columns: const [QueryColumn(id: 'c', name: 'value', logicalType: 'datetime')],
+      rows: [[DateTimeValue(DateTime.utc(2026, 12, 18, 1, 2, 3))]], partial: false);
+    await expectLater(const BoundedQueryCollector().collect(Stream.value(dateBatch), smallBudget),
+      throwsA(isA<QueryBoundExceeded>()));
+    final mismatchFuture = const BoundedQueryCollector().collect(Stream.fromIterable([
+      batch([[const TextValue('a')]]),
+      QueryBatch(columns: const [QueryColumn(id: 'c', name: 'renamed', logicalType: 'text')],
+        rows: const [], partial: false),
+    ]), context());
+    await expectLater(mismatchFuture, throwsA(isA<QueryBoundExceeded>()));
+  });
+
 }
