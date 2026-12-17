@@ -13,6 +13,7 @@ void main() {
   test('rejects non-array, non-object row, invalid encoding and limits', () {
     expect(() => parseJsonRows(utf8.encode('{}')), throwsFormatException);
     expect(() => parseJsonRows(utf8.encode('[1]')), throwsFormatException);
+    expect(() => parseJsonRows(utf8.encode('[\"large\",\"large\"]'), maxRows: 1), throwsFormatException);
     expect(() => parseJsonRows([0xff]), throwsFormatException);
     expect(() => parseJsonRows(utf8.encode('[{}]'), maxRows: 0), throwsFormatException);
     expect(() => parseJsonRows(utf8.encode('[]'), maxBytes: 1), throwsFormatException);
