@@ -1,0 +1,238 @@
+import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:test/test.dart';
+
+import '../../lib/src/basic/basic_filter_sort.dart';
+import '../../lib/src/basic/basic_null_conversion.dart';
+import '../../lib/src/basic/basic_type_conversion.dart';
+import '../../lib/src/basic/basic_types.dart';
+import 'support.dart';
+
+void main() {
+  group('AC-F021 stable sort', () {
+    test('sorts multiple keys, explicit nulls and stable ties', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'group', name: 'Group', logicalType: 'text'),
+          QueryColumn(id: 'value', name: 'Value', logicalType: 'integer'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('b'), IntegerValue(1)],
+          <TypedValue>[TextValue('a'), NullValue()],
+          <TypedValue>[TextValue('a'), IntegerValue(2)],
+          <TypedValue>[TextValue('a'), IntegerValue(2)],
+        ],
+      );
+      final output = BasicFilterSort.sortRows(
+        input: input,
+        keys: const <BasicSortKey>[
+          BasicSortKey(columnId: 'group', ascending: true, nullsFirst: false),
+          BasicSortKey(columnId: 'value', ascending: false, nullsFirst: false),
+        ],
+        context: context(),
+      );
+      expect(output.rows, const <List<TypedValue>>[
+        <TypedValue>[TextValue('a'), IntegerValue(2)],
+        <TypedValue>[TextValue('a'), IntegerValue(2)],
+        <TypedValue>[TextValue('a'), NullValue()],
+        <TypedValue>[TextValue('b'), IntegerValue(1)],
+      ]);
+      expect(input.rows.first.first, const TextValue('b'));
+    });
+
+    test('rejects boolean ordering', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'flag', name: 'Flag', logicalType: 'boolean'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[BooleanValue(false)],
+        ],
+      );
+      expect(
+        () => BasicFilterSort.sortRows(
+          input: input,
+          keys: const <BasicSortKey>[
+            BasicSortKey(columnId: 'flag', ascending: true, nullsFirst: true),
+          ],
+          context: context(),
+        ),
+        throwsA(isA<BasicOperatorFailure>()),
+      );
+    });
+  });
+
+  group('AC-F022 null handling', () {
+    final input = batch(
+      columns: integerColumn,
+      rows: const <List<TypedValue>>[
+        <TypedValue>[NullValue()],
+        <TypedValue>[IntegerValue(0)],
+        <TypedValue>[IntegerValue(3)],
+      ],
+    );
+    test('replaces only null, keeping zero distinct', () {
+      final output = BasicNullConversion.replaceNulls(
+        input: input,
+        columnIds: const <String>['n'],
+        replacement: const IntegerValue(7),
+        context: context(),
+      );
+      expect(output.rows, const <List<TypedValue>>[
+        <TypedValue>[IntegerValue(7)],
+        <TypedValue>[IntegerValue(0)],
+        <TypedValue>[IntegerValue(3)],
+      ]);
+    });
+    test('removes rows null in any selected column', () {
+      final output = BasicNullConversion.removeRowsWithNulls(
+        input: input,
+        columnIds: const <String>['n'],
+        context: context(),
+      );
+      expect(output.rows, const <List<TypedValue>>[
+        <TypedValue>[IntegerValue(0)],
+        <TypedValue>[IntegerValue(3)],
+      ]);
+    });
+
+    test('preserves empty text independently from null', () {
+      final textInput = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'text', name: 'Text', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[NullValue()],
+          <TypedValue>[TextValue('')],
+          <TypedValue>[TextValue('value')],
+        ],
+      );
+      final output = BasicNullConversion.replaceNulls(
+        input: textInput,
+        columnIds: const <String>['text'],
+        replacement: const TextValue('replacement'),
+        context: context(),
+      );
+      expect(output.rows[0].single, const TextValue('replacement'));
+      expect(output.rows[1].single, const TextValue(''));
+      expect(output.rows[2].single, const TextValue('value'));
+    });
+  });
+
+  group('AC-F023 strict conversion', () {
+    test('preserves exact decimal text without binary floating point', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'amount', name: 'Amount', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('0.1000')],
+        ],
+      );
+      final output = BasicTypeConversion.convert(
+        input: input,
+        conversions: const <BasicColumnConversion>[
+          BasicColumnConversion(
+            columnId: 'amount',
+            targetType: 'decimal',
+            precision: 5,
+            scale: 4,
+          ),
+        ],
+        context: context(),
+      );
+      expect(
+        output.rows.single.single,
+        isA<DecimalValue>().having((value) => value.value, 'value', '0.1'),
+      );
+      expect(output.columns.single.id, 'amount');
+      expect(output.columns.single.logicalType, 'decimal');
+    });
+
+    test('surfaces invalid row without partial output or zero coercion', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'count', name: 'Count', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('12')],
+          <TypedValue>[TextValue('bad')],
+        ],
+      );
+      expect(
+        () => BasicTypeConversion.convert(
+          input: input,
+          conversions: const <BasicColumnConversion>[
+            BasicColumnConversion(columnId: 'count', targetType: 'integer'),
+          ],
+          context: context(),
+        ),
+        throwsA(
+          isA<BasicOperatorFailure>()
+              .having((failure) => failure.code, 'code', 'conversion_invalid_value')
+              .having((failure) => failure.rowIndex, 'rowIndex', 1),
+        ),
+      );
+      expect(input.rows.last.single, const TextValue('bad'));
+    });
+
+    test('rejects precision loss instead of rounding', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'amount', name: 'Amount', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('1.235')],
+        ],
+      );
+      expect(
+        () => BasicTypeConversion.convert(
+          input: input,
+          conversions: const <BasicColumnConversion>[
+            BasicColumnConversion(
+              columnId: 'amount',
+              targetType: 'decimal',
+              precision: 4,
+              scale: 2,
+            ),
+          ],
+          context: context(),
+        ),
+        throwsA(
+          isA<BasicOperatorFailure>().having(
+            (failure) => failure.code,
+            'code',
+            'conversion_precision_overflow',
+          ),
+        ),
+      );
+      expect(input.rows.single.single, const TextValue('1.235'));
+    });
+
+    test('rejects integers outside the exact portable range', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'n', name: 'N', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('9007199254740992')],
+        ],
+      );
+      expect(
+        () => BasicTypeConversion.convert(
+          input: input,
+          conversions: const <BasicColumnConversion>[
+            BasicColumnConversion(columnId: 'n', targetType: 'integer'),
+          ],
+          context: context(),
+        ),
+        throwsA(
+          isA<BasicOperatorFailure>().having(
+            (failure) => failure.code,
+            'code',
+            'conversion_precision_overflow',
+          ),
+        ),
+      );
+    });
+  });
+}
