@@ -1,8 +1,8 @@
 # D01/S02 W1 report
 
-**Worker:** W1 (owner-selected model evidence is recorded by the manager)  
-**Branch:** `dev/D01/s02/w1`  
-**Pinned parent:** `f5407b5e5af294d11f282899dc9ce894c9336d13`  
+**Worker:** W1 (owner-selected model evidence is recorded by the manager)
+**Branch:** `dev/D01/s02/w1`
+**Pinned parent:** `f5407b5e5af294d11f282899dc9ce894c9336d13`
 **W1 head:** `3a019c591303a3908d71970d8ca0e3bf2a749efc` (before this report-only commit)
 
 ## Delivered
