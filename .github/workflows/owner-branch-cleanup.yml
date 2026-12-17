@@ -36,21 +36,21 @@ jobs:
           python3 - <<'PY'
           import json, os, re, subprocess, tempfile
           from pathlib import Path
-          
+
           def require(ok, message):
               if not ok:
                   raise SystemExit(message)
-          
+
           def run(*args):
               return subprocess.check_output(args)
-          
+
           def gh(path, *args):
               return json.loads(run("gh", "api", path, *args))
-          
+
           repo = os.environ["REPO"]
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
           require(repo == "abedkilany/Dashboard-Platform", "Wrong repo")
-          require(event["issue"]["number"] == 1 and "pull_request" not in event["issue"], "Wrong issue")
+          require(event["issue"]["number"] == 1 and event["issue"].get("pull_request") is None, "Wrong issue")
           require(event["comment"]["user"]["id"] == 153457997 and event["comment"]["author_association"] == "OWNER", "Not owner")
           lines = event["comment"]["body"].strip().splitlines()
           match = re.fullmatch(r"/cleanup (D(?:0[1-9]|10)|infra) ([1-9][0-9]*) ([0-9a-f]{40}) ([0-9a-f]{40})", lines[0])
