@@ -72,7 +72,9 @@ final class ConnectionProfileCredentialOwnerResolver
       current.revision,
       context,
     );
-    context.checkActive();
+    // Once the revocation is persisted, return its new generation even if the
+    // caller's token was cancelled during the write. The caller must still
+    // invalidate the prior generation before considering vault deletion.
     return CredentialOwner(
       projectId: persisted.projectId,
       profileId: persisted.id,
