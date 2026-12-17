@@ -176,10 +176,9 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
     _validateReference(reference);
     _requirePendingWrite(reference, profileId, context);
     try {
-      _requireNoPersistedOwners(await _ownerResolver.resolveOwners(
-        reference,
-        context,
-      ));
+      _requireNoPersistedOwners(
+        await _ownerResolver.resolveOwners(reference, context),
+      );
       _checkContext(context);
       await _store.delete(_key(reference));
       _pendingWrites.remove(reference.id);
@@ -314,11 +313,7 @@ final class ScopedCredentialRevocationHandler {
         if (!seen.add('${owner.projectId}/${owner.profileId}')) {
           throw const CredentialVaultInputException();
         }
-        final revoked = await _ownerResolver.revoke(
-          owner,
-          reference,
-          context,
-        );
+        final revoked = await _ownerResolver.revoke(owner, reference, context);
         // Revocation may already be persisted when cancellation arrives. Make
         // the invalidation attempt before honoring that cancellation.
         _validateRevokedOwner(owner, revoked, context);

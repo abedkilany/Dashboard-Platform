@@ -359,40 +359,37 @@ void main() {
       },
     );
 
-    test(
-      'cancellation after revocation fails closed',
-      () async {
-        final ownerResolver = _MemoryCredentialOwnerResolver(<CredentialOwner>[
-          const CredentialOwner(
-            projectId: 'project-1',
-            profileId: 'profile-1',
-            profileRevision: 7,
-          ),
-        ])..cancelAfterRevoke = true;
-        final invalidator = _MemorySourceInvalidationPort();
-        final scopedVault = _scopedVault(ownerResolver, invalidator, store);
-        final reference = await scopedVault.put(
-          'profile-1',
-          SecretMaterial([1]),
-          _context(projectId: 'project-1'),
-        );
-        final cancellation = CancellationToken();
+    test('cancellation after revocation fails closed', () async {
+      final ownerResolver = _MemoryCredentialOwnerResolver(<CredentialOwner>[
+        const CredentialOwner(
+          projectId: 'project-1',
+          profileId: 'profile-1',
+          profileRevision: 7,
+        ),
+      ])..cancelAfterRevoke = true;
+      final invalidator = _MemorySourceInvalidationPort();
+      final scopedVault = _scopedVault(ownerResolver, invalidator, store);
+      final reference = await scopedVault.put(
+        'profile-1',
+        SecretMaterial([1]),
+        _context(projectId: 'project-1'),
+      );
+      final cancellation = CancellationToken();
 
-        await expectLater(
-          scopedVault.delete(
-            reference,
-            _context(projectId: 'project-1', cancellation: cancellation),
-          ),
-          throwsA(isA<OperationCancelled>()),
-        );
+      await expectLater(
+        scopedVault.delete(
+          reference,
+          _context(projectId: 'project-1', cancellation: cancellation),
+        ),
+        throwsA(isA<OperationCancelled>()),
+      );
 
-        expect(ownerResolver.revoked.single.profileRevision, 8);
-        expect(invalidator.requests, hasLength(1));
-        expect(invalidator.requests.single.previous.profileRevision, 7);
-        expect(invalidator.requests.single.current.profileRevision, 8);
-        expect(store.values, hasLength(1));
-      },
-    );
+      expect(ownerResolver.revoked.single.profileRevision, 8);
+      expect(invalidator.requests, hasLength(1));
+      expect(invalidator.requests.single.previous.profileRevision, 7);
+      expect(invalidator.requests.single.current.profileRevision, 8);
+      expect(store.values, hasLength(1));
+    });
   });
 }
 
