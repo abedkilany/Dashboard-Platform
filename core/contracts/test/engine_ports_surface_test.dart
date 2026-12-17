@@ -91,7 +91,8 @@ void main() {
     final report = PermissionReport(
       scope: RequiredScope(
         schemaVersion: 1,
-        fields: const {'scope': 'database'},
+        resource: const SecurityResource(kind: 'database', id: 'db1'),
+        operations: const ['select'],
       ),
       required: const [
         PermissionItem(operation: 'select', state: PermissionState.granted),

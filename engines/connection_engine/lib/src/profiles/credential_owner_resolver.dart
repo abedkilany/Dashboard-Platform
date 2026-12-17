@@ -1,5 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+import 'profile_lifecycle_service.dart';
+
 /// Resolves credential ownership only within the active project scope.
 final class ConnectionProfileCredentialOwnerResolver
     implements CredentialOwnerResolver {

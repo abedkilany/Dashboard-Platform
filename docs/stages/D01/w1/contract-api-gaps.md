@@ -1,13 +1,45 @@
-# D01 contract DTO precision and open fields
+# D01 contract API boundaries and gaps
 
-The public port interfaces in `core/contracts/lib/src/engine/engine_ports.dart` materialize the G0.1 port table. Core DTO fields explicitly listed in that specification are modeled as concrete fields, including query plans and batches, schema snapshots and columns, permission reports, transform steps, relationship edges, metric definitions and bindings, filter contexts, visual specifications, dashboard documents, refresh policies, export requests, and project references.
+The public port interfaces in `core/contracts/lib/src/engine/engine_ports.dart`
+materialize the G0.1 port table. Core top-level DTOs are typed, immutable
+handoffs for query batches/plans, schema snapshots, permission reports,
+transform steps, relationships, metrics/bindings, filters, visuals, dashboards,
+refresh, exports, and projects. Profile and operation records are project-scoped
+where they represent project-owned state.
 
-`ContractPayload` remains only for nested data where G0.1 names the concept without fixing a field schema or grammar. Its `schemaVersion` and immutable `fields` map preserve versioning and nominal top-level API types; the map is an explicit unresolved schema boundary and must be replaced or constrained by the owning stage before runtime acceptance. Current examples include:
+D01/S02 freezes the source-generation invalidation and credential-owner API and
+documents the minimum shared boundary contracts in
+[`S02 contract freeze`](../s02/w1/contracts.md). The concrete resolver persists
+credential removal by exact opaque reference and optimistic profile revision.
+It does not claim real session, query, result, visual, or cache enforcement;
+those consumer bindings belong to D02/D03/D08/D10.
 
-- `RequiredScope`, `ObservedGrants`, and `CatalogDatabase`: exact scope/catalog identifiers and provider-specific permission metadata are not frozen.
-- `Projection`, `SchemaDelta`, relational AST nodes, query predicates/aggregates, transform validation, and `JoinPath`: exact operators, AST node variants, and validation details are not defined in G0.1.
-- `MetricGrain`, `MetricInput`, date/null policy, `ExpressionAst`, `TypedExpression`, metric graphs and validation: supported M/DAX grammar and policy field schemas are stage specifications.
-- Hierarchies/calendar, visual format/style/interaction/data, dashboard layout/theme/commands/bookmarks and setup state: conceptual fields are named but their wire forms require the relevant product contracts.
-- Refresh events, performance samples/reports/recommendations, cache entry metadata, security decisions, export artifact details, safe diagnostics, locale format specs, and update verification/plan internals: exact payload fields are not given in G0.1.
+`ContractPayload` remains only for nested schemas where G0.1 names a concept but
+does not define its field grammar. Its positive `schemaVersion` and immutable
+fields map provide a handoff boundary, not a production acceptance contract.
+The current open fields are assigned as follows:
 
-These types do not claim runtime support, serialization compatibility, query correctness or security acceptance. The responsible engine stage must freeze a concrete schema before binding implementations. Project identity is explicit in `OperationContext`, `ConnectionProfile`, and `ConnectionProfileDraft`; profile names are scoped to a project. `OperationContext` retains the original required fields and adds optional project, principal, role, request, source-scope, budget and model-revision metadata.
+- `RequiredScope`, `ObservedGrants`, `CatalogDatabase`: D02 owns provider
+  permission scope/catalog metadata and evidence mapping.
+- `Projection`, `SchemaDelta`: D02 owns provider mapping; D07 owns schema drift
+  semantics.
+- `QueryPredicate`, `QueryAggregate`, `RelationalQueryAst`, `AuthorizedPlan`:
+  D03 owns exact relational AST/operator grammar, query authorization and wire
+  representation.
+- `TransformValidation`: D03 owns M parser diagnostics, supported operator
+  arguments and error schema.
+- `MetricGrain`, `MetricInput`, date/null policy, `ExpressionAst`,
+  `TypedExpression`, metric graphs and validation: D06 owns supported M/DAX
+  grammar, policy schema and evaluation semantics.
+- `VisualStyle`, `VisualInteraction`, `VisualData`, format and renderer inputs:
+  D08 owns visual type/style/interaction schema, accessibility and renderer
+  binding.
+- Dashboard layout/theme/commands/bookmarks and setup state belong to D08; cache,
+  diagnostics, refresh, update and export details remain assigned in G0.1 to
+  their named downstream engines.
+
+These open nested DTOs must be versioned, validated against the exact schema
+published by their owner, and rejected when a schema version or operator is
+unknown. They do not claim serialization compatibility, query correctness,
+provider support, or security acceptance. See the S02 freeze document for
+inputs/outputs, validation invariants, version rules, and concrete owners.

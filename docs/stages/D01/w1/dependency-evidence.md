@@ -1,6 +1,6 @@
 # D01/S01 dependency resolution evidence (W1)
 
-Status: dependency graph resolved for the W1 workspace configuration; **proposed pending owner approval** because the listed `test: 1.27.2` pin did not exist in the registry. Exact available dev-only version `test: 1.27.0` was used for this candidate lock. Do not treat this as final dependency acceptance until owner decision. Production dependencies remain only the approved D01 candidates actually needed by the workspace: `drift 2.36.0`, `drift_flutter 0.3.1`, and `flutter_secure_storage 11.2.0`; engine/source packages refer to local contracts. `test 1.27.0` is development-only for authored tests and test support.
+S01 recorded the exact `test: 1.27.0` dev-only pin as pending owner approval. The owner accepted this exact pin in S02 authorization comment #7806299355; no unrelated dependency changes are authorized. Production dependencies remain only the approved D01 candidates actually needed by the workspace: `drift 2.36.0`, `drift_flutter 0.3.1`, and `flutter_secure_storage 11.2.0`; engine/source packages refer to local contracts. `test 1.27.0` is development-only for authored tests and test support.
 
 ## Commands and outcomes
 
@@ -25,6 +25,12 @@ Status: dependency graph resolved for the W1 workspace configuration; **proposed
 The lockfile records each resolved package version and hosted archive checksum. Full graph: [pubspec.lock](../../../../pubspec.lock). SDK metadata is pinned in [`tools/flutter_sdk.json`](../../../../tools/flutter_sdk.json).
 
 The ownership guard requires `--baseline` to match the manifest and each `--range-base` to descend from that pinned main SHA. Optional `--range-head` bounds a commit interval. W3's worktree contains a shared W1 workspace cherry-pick (`d3e9b02`) between W3 source commits, so two ranges exclude those W1-only paths while covering W3's initial implementation and follow-up commits. These are static path checks, not tests.
+
+## D01/S02 dependency and advisory delta
+
+- Owner authorization comment #7806299355 accepts the resolved dev-only `test 1.27.0`; the lockfile remains the S01 resolved graph and no unrelated package was upgraded.
+- The S02 preflight found no `osv-scanner`, `trivy`, or `grype` executable. The selected Cloud network policy is enforced and does not allow the OSV vulnerability database host. Pub.dev lockfile checksums/metadata establish package identity and resolution only, not known-vulnerability status. Advisory result: **NOT CHECKED**; no security clearance is claimed.
+- .NET provider packages and Oracle distribution/platform review remain deferred to D02/D03 per the authorized S01 revision.
 
 ## License/notice inventory
 

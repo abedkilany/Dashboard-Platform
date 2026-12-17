@@ -29,7 +29,11 @@ class ContractPayload {
   ContractPayload({
     required this.schemaVersion,
     required Map<String, Object?> fields,
-  }) : fields = Map<String, Object?>.unmodifiable(fields);
+  }) : fields = Map<String, Object?>.unmodifiable(fields) {
+    if (schemaVersion < 1) {
+      throw ArgumentError.value(schemaVersion, 'schemaVersion');
+    }
+  }
   final int schemaVersion;
   final Map<String, Object?> fields;
 }
@@ -70,12 +74,41 @@ final class ExecutionBudget {
   final int maxConcurrency;
 }
 
-final class RequiredScope extends ContractPayload {
-  RequiredScope({required super.schemaVersion, required super.fields});
+/// Required provider operations on one explicit resource scope.
+final class RequiredScope {
+  RequiredScope({
+    required this.schemaVersion,
+    required this.resource,
+    required List<String> operations,
+  }) : operations = List<String>.unmodifiable(operations) {
+    if (schemaVersion < 1 || operations.any((operation) => operation.isEmpty)) {
+      throw ArgumentError('Invalid required permission scope.');
+    }
+  }
+
+  final int schemaVersion;
+  final SecurityResource resource;
+  final List<String> operations;
 }
 
-final class ObservedGrants extends ContractPayload {
-  ObservedGrants({required super.schemaVersion, required super.fields});
+/// Provider-observed operations and redacted evidence for one resource.
+final class ObservedGrants {
+  ObservedGrants({
+    required this.schemaVersion,
+    required this.resource,
+    required List<PermissionItem> operations,
+    required List<PermissionEvidence> evidence,
+  }) : operations = List<PermissionItem>.unmodifiable(operations),
+       evidence = List<PermissionEvidence>.unmodifiable(evidence) {
+    if (schemaVersion < 1) {
+      throw ArgumentError.value(schemaVersion, 'schemaVersion');
+    }
+  }
+
+  final int schemaVersion;
+  final SecurityResource resource;
+  final List<PermissionItem> operations;
+  final List<PermissionEvidence> evidence;
 }
 
 final class PermissionEvidence {
@@ -124,8 +157,25 @@ final class PermissionReport {
   final int revision;
 }
 
-final class CatalogDatabase extends ContractPayload {
-  CatalogDatabase({required super.schemaVersion, required super.fields});
+/// Stable source-scoped database identity plus non-secret provider metadata.
+final class CatalogDatabase {
+  CatalogDatabase({
+    required this.schemaVersion,
+    required this.sourceId,
+    required this.id,
+    required this.name,
+    Map<String, String> providerMetadata = const <String, String>{},
+  }) : providerMetadata = Map<String, String>.unmodifiable(providerMetadata) {
+    if (schemaVersion < 1 || sourceId.isEmpty || id.isEmpty || name.isEmpty) {
+      throw ArgumentError('Invalid provider catalog database.');
+    }
+  }
+
+  final int schemaVersion;
+  final SourceId sourceId;
+  final DatabaseId id;
+  final String name;
+  final Map<String, String> providerMetadata;
 }
 
 final class SchemaColumn {
@@ -191,12 +241,64 @@ final class SchemaSnapshot {
   final String fingerprint;
 }
 
-final class SchemaDelta extends ContractPayload {
-  SchemaDelta({required super.schemaVersion, required super.fields});
+enum SchemaChangeKind { added, removed, logicalTypeChanged }
+
+final class SchemaChange {
+  const SchemaChange({
+    required this.kind,
+    required this.tableId,
+    required this.columnId,
+    this.previousLogicalType,
+    this.currentLogicalType,
+  });
+
+  final SchemaChangeKind kind;
+  final TableId tableId;
+  final ColumnId columnId;
+  final String? previousLogicalType;
+  final String? currentLogicalType;
 }
 
-final class Projection extends ContractPayload {
-  Projection({required super.schemaVersion, required super.fields});
+/// Versioned schema-revision transition; owner stages define comparison policy.
+final class SchemaDelta {
+  SchemaDelta({
+    required this.schemaVersion,
+    required this.sourceId,
+    required this.previousRevision,
+    required this.currentRevision,
+    required this.previousFingerprint,
+    required this.currentFingerprint,
+    required List<SchemaChange> changes,
+  }) : changes = List<SchemaChange>.unmodifiable(changes) {
+    if (schemaVersion < 1 || currentRevision <= previousRevision) {
+      throw ArgumentError('Invalid schema revision transition.');
+    }
+  }
+
+  final int schemaVersion;
+  final SourceId sourceId;
+  final int previousRevision;
+  final int currentRevision;
+  final String previousFingerprint;
+  final String currentFingerprint;
+  final List<SchemaChange> changes;
+}
+
+/// Projection references columns from one validated schema revision.
+final class Projection {
+  Projection({
+    required this.schemaVersion,
+    required List<ColumnId> columns,
+    required this.schemaFingerprint,
+  }) : columns = List<ColumnId>.unmodifiable(columns) {
+    if (schemaVersion < 1 || schemaFingerprint.isEmpty) {
+      throw ArgumentError('Invalid schema projection.');
+    }
+  }
+
+  final int schemaVersion;
+  final List<ColumnId> columns;
+  final String schemaFingerprint;
 }
 
 /// Tagged scalar values preserve null/decimal semantics across providers.
@@ -431,8 +533,17 @@ final class TransformStep {
 }
 
 final class TransformPlan {
-  TransformPlan({required List<TransformStep> steps, required this.revision})
-    : steps = List<TransformStep>.unmodifiable(steps);
+  TransformPlan({
+    required List<TransformStep> steps,
+    required this.revision,
+    this.schemaVersion = 1,
+  }) : steps = List<TransformStep>.unmodifiable(steps) {
+    if (schemaVersion < 1) {
+      throw ArgumentError.value(schemaVersion, 'schemaVersion');
+    }
+  }
+
+  final int schemaVersion;
   final List<TransformStep> steps;
   final int revision;
 }

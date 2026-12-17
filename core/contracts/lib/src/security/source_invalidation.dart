@@ -28,7 +28,8 @@ final class SourceGenerationStamp {
       other.profileRevision == profileRevision;
 
   @override
-  int get hashCode => Object.hash(projectId, profileId, sourceId, profileRevision);
+  int get hashCode =>
+      Object.hash(projectId, profileId, sourceId, profileRevision);
 }
 
 enum SourceInvalidationReason { profileReplaced, credentialRevoked }
