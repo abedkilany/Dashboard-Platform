@@ -334,3 +334,6 @@ Validation: 150 baseline IDs; 150 allocations; 150 unique; missing 0; duplicates
 ## Part B (separate after D10 acceptance)
 
 Full regression → separate PASS / FAIL / SKIP / BLOCKED / NOT RUN → fix and run only individually named failed tests → repeat full regression until all required tests pass → build/install Windows and practical validation → log/repair runtime issues → final regression and affected-flow verification before release. Follow the approved governance; this is not an eleventh development stage.
+
+## Binding operational amendment — ADR-004
+All D01–D10 reviews now include Branch Cleanup Gate after protected squash merge and verified source preservation; dependent stage admission requires cleanup closure. See docs/g0/09_BRANCH_CLEANUP.md. No change to the 150 F-ID baseline, lane distribution or Part A/Part B boundary.

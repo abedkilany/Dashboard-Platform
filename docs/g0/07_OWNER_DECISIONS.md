@@ -11,3 +11,6 @@ The product owner explicitly approved the following three decisions. These decis
 Scope clarification: this approval specifically covers the three decisions presented to the owner. Custom visual ABI, PBIDS scope, UI details and performance/security defaults remain as proposed specifications, not individually approved changes to functional requirements. Escalate material tradeoffs, not ordinary engineering details.
 
 Operational status: branch protection approval is not proof of activation. Connected GitHub tools do not expose branch protection/ruleset mutation or verification. Exact SDK/package versions, provider license/redistribution, cloud model/workspace readiness, and explicit D01 authorization remain to be resolved. No code, builds, tests or manager launch.
+
+## ADR-004 — Branch Cleanup Gate
+Owner approved 2026-12-17; [decision record](https://github.com/abedkilany/Dashboard-Platform/issues/1#issuecomment-7822477036). Stage closure requires verified merged source, evidence preservation and cleanup of all verified integrated temporary stage branches; unresolved branches block administrative closure. Main protection and no-test Part A rules remain binding. [Protocol](09_BRANCH_CLEANUP.md).

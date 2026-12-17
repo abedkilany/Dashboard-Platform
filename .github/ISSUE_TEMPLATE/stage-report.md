@@ -19,3 +19,10 @@ assignees: ""
 - Next-session exact restart steps, responsible worker role, remaining scope:
 - Confirmation no forbidden actions:
 - Architect review (separate): accepted/rework, reviewed SHA, minor fixes/major returns, evidence.
+
+## Branch Cleanup Gate (architect completes after merge)
+- Accepted PR number, reviewed head SHA, verified squash merge SHA, current main SHA/protection:
+- Exact stage-owned remote refs and expected tip SHAs; integration proof and open PR dependency check:
+- Reports, ownership and worker evidence preserved:
+- Owner cleanup command/run/report link, deletion outcomes, remaining refs:
+- Main SHA/protection after cleanup, final status CLOSED or CLEANUP_PENDING:
