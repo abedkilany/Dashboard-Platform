@@ -35,7 +35,9 @@ final class PbidsExporter {
     if (byProvider.length != entries.length) {
       throw ArgumentError('PBIDS provider IDs must be unique.');
     }
-    return PbidsExporter._(Map<String, PbidsProtocolAdapter>.unmodifiable(byProvider));
+    return PbidsExporter._(
+      Map<String, PbidsProtocolAdapter>.unmodifiable(byProvider),
+    );
   }
 
   const PbidsExporter._(this._adapters);
@@ -67,7 +69,9 @@ final class PbidsExporter {
       );
     }
     final address = Map<String, Object?>.unmodifiable(adapter.address(profile));
-    if (adapter.pbidsProtocol.trim().isEmpty || address.isEmpty || _containsSecretKey(address)) {
+    if (adapter.pbidsProtocol.trim().isEmpty ||
+        address.isEmpty ||
+        _containsSecretKey(address)) {
       throw const UnsupportedPbidsProfileException(
         'PBIDS address is empty or contains a secret-bearing field.',
       );
@@ -94,8 +98,13 @@ final class PbidsExporter {
     if (value is Map) {
       for (final entry in value.entries) {
         if (entry.key is String &&
-            const {'password', 'secret', 'clientsecret', 'accesstoken', 'refreshtoken'}
-                .contains((entry.key as String).toLowerCase())) {
+            const {
+              'password',
+              'secret',
+              'clientsecret',
+              'accesstoken',
+              'refreshtoken',
+            }.contains((entry.key as String).toLowerCase())) {
           return true;
         }
         if (_containsSecretKey(entry.value)) return true;

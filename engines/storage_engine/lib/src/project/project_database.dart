@@ -20,13 +20,13 @@ final class StoredProject {
   final Map<String, Object?> data;
 
   ProjectDocument toDocument() => ProjectDocument(
-        id: id,
-        name: name,
-        schemaVersion: schemaVersion,
-        revision: revision,
-        updatedAt: updatedAt,
-        data: data,
-      );
+    id: id,
+    name: name,
+    schemaVersion: schemaVersion,
+    revision: revision,
+    updatedAt: updatedAt,
+    data: data,
+  );
 }
 
 /// Database transaction contract. Implementations must commit all callback
@@ -35,8 +35,11 @@ abstract interface class ProjectTransaction {
   Future<StoredProject?> findProject(String id);
   Future<List<StoredProject>> allProjects();
   Future<void> insertProject(StoredProject project);
-  Future<void> replaceProject(StoredProject project);
-  Future<void> removeProject(String id);
+  Future<bool> replaceProject(
+    StoredProject project, {
+    required int expectedRevision,
+  });
+  Future<bool> removeProject(String id, {required int expectedRevision});
 }
 
 abstract interface class ProjectDatabase {

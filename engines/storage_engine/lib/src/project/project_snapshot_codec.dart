@@ -26,16 +26,7 @@ final class ProjectSnapshotCodec {
   final int currentSchemaVersion;
 
   String encode(ProjectSnapshot snapshot) {
-    if (snapshot.schemaVersion != currentSchemaVersion) {
-      throw ProjectFormatException(
-        'Cannot write schema ${snapshot.schemaVersion}; expected '
-        '$currentSchemaVersion.',
-      );
-    }
-    if (snapshot.projectId.trim().isEmpty || snapshot.revision < 0) {
-      throw const ProjectFormatException('Project identity or revision is invalid.');
-    }
-    _rejectSecretFields(snapshot.payload);
+    validate(snapshot);
     return jsonEncode(<String, Object?>{
       'schemaVersion': snapshot.schemaVersion,
       'projectId': snapshot.projectId,
@@ -45,19 +36,41 @@ final class ProjectSnapshotCodec {
     });
   }
 
+  void validate(ProjectSnapshot snapshot) {
+    if (snapshot.schemaVersion != currentSchemaVersion) {
+      throw ProjectFormatException(
+        'Cannot write schema ${snapshot.schemaVersion}; expected '
+        '$currentSchemaVersion.',
+      );
+    }
+    if (snapshot.projectId.trim().isEmpty || snapshot.revision < 0) {
+      throw const ProjectFormatException(
+        'Project identity or revision is invalid.',
+      );
+    }
+    _rejectSecretFields(snapshot.payload);
+    jsonEncode(snapshot.payload);
+  }
+
   ProjectSnapshot decode(String source) {
     final Object? decoded;
     try {
       decoded = jsonDecode(source);
     } on FormatException catch (error) {
-      throw ProjectFormatException('Project document is not valid JSON: ${error.message}');
+      throw ProjectFormatException(
+        'Project document is not valid JSON: ${error.message}',
+      );
     }
     if (decoded is! Map<String, Object?>) {
-      throw const ProjectFormatException('Project document must be a JSON object.');
+      throw const ProjectFormatException(
+        'Project document must be a JSON object.',
+      );
     }
     final version = decoded['schemaVersion'];
     if (version is! int || version < 1) {
-      throw const ProjectFormatException('Project schema version is missing or invalid.');
+      throw const ProjectFormatException(
+        'Project schema version is missing or invalid.',
+      );
     }
     if (version > currentSchemaVersion) {
       throw UnsupportedProjectSchemaException(version, currentSchemaVersion);
@@ -69,10 +82,15 @@ final class ProjectSnapshotCodec {
     final revision = decoded['revision'];
     final updatedAt = decoded['updatedAtUtc'];
     final payload = decoded['payload'];
-    if (projectId is! String || projectId.trim().isEmpty ||
-        revision is! int || revision < 0 || updatedAt is! String ||
+    if (projectId is! String ||
+        projectId.trim().isEmpty ||
+        revision is! int ||
+        revision < 0 ||
+        updatedAt is! String ||
         payload is! Map<String, Object?>) {
-      throw const ProjectFormatException('Project metadata is incomplete or invalid.');
+      throw const ProjectFormatException(
+        'Project metadata is incomplete or invalid.',
+      );
     }
     final parsedTime = DateTime.tryParse(updatedAt);
     if (parsedTime == null || !parsedTime.isUtc) {
@@ -93,7 +111,9 @@ final class ProjectSnapshotCodec {
       for (final entry in value.entries) {
         final key = entry.key;
         if (key is String && _secretKeys.contains(key.toLowerCase())) {
-          throw ProjectFormatException('Secret-bearing field is forbidden at $path.$key.');
+          throw ProjectFormatException(
+            'Secret-bearing field is forbidden at $path.$key.',
+          );
         }
         _rejectSecretFields(entry.value, '$path.$key');
       }
@@ -123,7 +143,9 @@ class ProjectFormatException implements Exception {
 
 final class UnsupportedProjectSchemaException extends ProjectFormatException {
   UnsupportedProjectSchemaException(this.actual, this.supported)
-      : super('Project schema $actual is not supported; current schema is $supported.');
+    : super(
+        'Project schema $actual is not supported; current schema is $supported.',
+      );
 
   final int actual;
   final int supported;

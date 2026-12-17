@@ -4,7 +4,9 @@ final class MemoryProjectDatabase implements ProjectDatabase {
   final Map<String, StoredProject> rows = <String, StoredProject>{};
 
   @override
-  Future<T> transaction<T>(Future<T> Function(ProjectTransaction tx) action) async {
+  Future<T> transaction<T>(
+    Future<T> Function(ProjectTransaction tx) action,
+  ) async {
     final pending = Map<String, StoredProject>.of(rows);
     final result = await action(_MemoryProjectTransaction(pending));
     rows
@@ -31,13 +33,20 @@ final class _MemoryProjectTransaction implements ProjectTransaction {
   }
 
   @override
-  Future<void> removeProject(String id) async {
+  Future<bool> removeProject(String id, {required int expectedRevision}) async {
+    if (rows[id]?.revision != expectedRevision) return false;
     rows.remove(id);
+    return true;
   }
 
   @override
-  Future<void> replaceProject(StoredProject project) async {
+  Future<bool> replaceProject(
+    StoredProject project, {
+    required int expectedRevision,
+  }) async {
     if (!rows.containsKey(project.id)) throw StateError('missing key');
+    if (rows[project.id]!.revision != expectedRevision) return false;
     rows[project.id] = project;
+    return true;
   }
 }

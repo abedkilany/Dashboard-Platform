@@ -23,55 +23,68 @@ void main() {
     );
   });
 
-  test('creates and reopens a project with a revisioned metadata snapshot', () async {
-    final created = await storage.saveProject(
-      const ProjectWrite(
-        id: 'project-1',
-        name: 'Finance',
-        schemaVersion: 1,
-        expectedRevision: null,
-        data: {'selectedProfileIds': ['profile-1']},
-      ),
-      context,
-    );
-
-    expect(created.revision, 0);
-    final reopened = await storage.readProject('project-1', context);
-    expect(reopened?.data['selectedProfileIds'], ['profile-1']);
-    expect(reopened?.revision, 0);
-  });
-
-  test('failed revision update leaves previous stored revision intact', () async {
-    await storage.saveProject(
-      const ProjectWrite(
-        id: 'project-1',
-        name: 'Finance',
-        schemaVersion: 1,
-        expectedRevision: null,
-        data: {'theme': 'light'},
-      ),
-      context,
-    );
-
-    await expectLater(
-      storage.saveProject(
+  test(
+    'creates and reopens a project with a revisioned metadata snapshot',
+    () async {
+      final created = await storage.saveProject(
         const ProjectWrite(
           id: 'project-1',
-          name: 'Changed',
+          name: 'Finance',
           schemaVersion: 1,
-          expectedRevision: 9,
-          data: {'theme': 'dark'},
+          expectedRevision: null,
+          data: {
+            'selectedProfileIds': ['profile-1'],
+          },
         ),
         context,
-      ),
-      throwsA(isA<StorageException>().having(
-        (error) => error.code,
-        'code',
-        StorageErrorCode.revisionConflict,
-      )),
-    );
-    expect((await storage.readProject('project-1', context))?.name, 'Finance');
-  });
+      );
+
+      expect(created.revision, 0);
+      final reopened = await storage.readProject('project-1', context);
+      expect(reopened?.data['selectedProfileIds'], ['profile-1']);
+      expect(reopened?.revision, 0);
+    },
+  );
+
+  test(
+    'failed revision update leaves previous stored revision intact',
+    () async {
+      await storage.saveProject(
+        const ProjectWrite(
+          id: 'project-1',
+          name: 'Finance',
+          schemaVersion: 1,
+          expectedRevision: null,
+          data: {'theme': 'light'},
+        ),
+        context,
+      );
+
+      await expectLater(
+        storage.saveProject(
+          const ProjectWrite(
+            id: 'project-1',
+            name: 'Changed',
+            schemaVersion: 1,
+            expectedRevision: 9,
+            data: {'theme': 'dark'},
+          ),
+          context,
+        ),
+        throwsA(
+          isA<StorageException>().having(
+            (error) => error.code,
+            'code',
+            StorageErrorCode.revisionConflict,
+          ),
+        ),
+      );
+      expect(
+        (await storage.readProject('project-1', context))?.name,
+        'Finance',
+      );
+    },
+  );
 
   test('rejects newer schema without modifying the stored record', () async {
     database.rows['future'] = StoredProject(
@@ -85,37 +98,44 @@ void main() {
 
     await expectLater(
       storage.readProject('future', context),
-      throwsA(isA<StorageException>().having(
-        (error) => error.code,
-        'code',
-        StorageErrorCode.unsupportedSchema,
-      )),
+      throwsA(
+        isA<StorageException>().having(
+          (error) => error.code,
+          'code',
+          StorageErrorCode.unsupportedSchema,
+        ),
+      ),
     );
     expect(database.rows['future']?.revision, 4);
     expect(database.rows['future']?.schemaVersion, 2);
   });
 
-  test('migrates a supported older project within the open transaction', () async {
-    storage = ProjectStoreAdapter(
-      database: database,
-      migrations: ProjectMigrationRegistry(migrations: [_AddWorkspaceMigration()]),
-      currentSchemaVersion: 2,
-    );
-    database.rows['legacy'] = StoredProject(
-      id: 'legacy',
-      name: 'Legacy',
-      schemaVersion: 1,
-      revision: 7,
-      updatedAt: DateTime.utc(2025),
-      data: const {'theme': 'light'},
-    );
+  test(
+    'migrates a supported older project within the open transaction',
+    () async {
+      storage = ProjectStoreAdapter(
+        database: database,
+        migrations: ProjectMigrationRegistry(
+          migrations: [_AddWorkspaceMigration()],
+        ),
+        currentSchemaVersion: 2,
+      );
+      database.rows['legacy'] = StoredProject(
+        id: 'legacy',
+        name: 'Legacy',
+        schemaVersion: 1,
+        revision: 7,
+        updatedAt: DateTime.utc(2025),
+        data: const {'theme': 'light'},
+      );
 
-    final opened = await storage.readProject('legacy', context);
-    expect(opened?.schemaVersion, 2);
-    expect(opened?.revision, 8);
-    expect(opened?.data['workspace'], 'default');
-    expect(database.rows['legacy']?.schemaVersion, 2);
-  });
+      final opened = await storage.readProject('legacy', context);
+      expect(opened?.schemaVersion, 2);
+      expect(opened?.revision, 8);
+      expect(opened?.data['workspace'], 'default');
+      expect(database.rows['legacy']?.schemaVersion, 2);
+    },
+  );
 
   test('rejects secret-bearing project fields before persistence', () async {
     await expectLater(
@@ -125,7 +145,9 @@ void main() {
           name: 'Finance',
           schemaVersion: 1,
           expectedRevision: null,
-          data: {'source': {'password': 'never-persist'}},
+          data: {
+            'source': {'password': 'never-persist'},
+          },
         ),
         context,
       ),
@@ -142,7 +164,7 @@ final class _AddWorkspaceMigration implements ProjectDataMigration {
   int get toVersion => 2;
   @override
   Map<String, Object?> migrate(Map<String, Object?> data) => {
-        ...data,
-        'workspace': 'default',
-      };
+    ...data,
+    'workspace': 'default',
+  };
 }

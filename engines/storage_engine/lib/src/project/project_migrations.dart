@@ -10,12 +10,14 @@ abstract interface class ProjectDataMigration {
 
 final class ProjectMigrationRegistry {
   ProjectMigrationRegistry({required Iterable<ProjectDataMigration> migrations})
-      : _steps = Map<int, ProjectDataMigration>.unmodifiable({
-          for (final migration in migrations) migration.fromVersion: migration,
-        }) {
+    : _steps = Map<int, ProjectDataMigration>.unmodifiable({
+        for (final migration in migrations) migration.fromVersion: migration,
+      }) {
     if (_steps.length != migrations.length ||
         _steps.values.any((step) => step.toVersion != step.fromVersion + 1)) {
-      throw ArgumentError('Migrations must have unique, consecutive version steps.');
+      throw ArgumentError(
+        'Migrations must have unique, consecutive version steps.',
+      );
     }
   }
 
@@ -39,7 +41,9 @@ final class ProjectMigrationRegistry {
           'No migration is registered from schema $version.',
         );
       }
-      value = Map<String, Object?>.of(step.migrate(Map<String, Object?>.unmodifiable(value)));
+      value = Map<String, Object?>.of(
+        step.migrate(Map<String, Object?>.unmodifiable(value)),
+      );
       version = step.toVersion;
     }
     return Map<String, Object?>.unmodifiable(value);

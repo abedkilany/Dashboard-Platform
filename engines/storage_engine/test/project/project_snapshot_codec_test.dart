@@ -32,13 +32,17 @@ void main() {
 
   test('rejects raw credential material in the project payload', () {
     expect(
-      () => codec.encode(ProjectSnapshot(
-        projectId: 'project-1',
-        schemaVersion: 1,
-        revision: 0,
-        updatedAtUtc: DateTime.utc(2026),
-        payload: const {'source': {'password': 'not-allowed'}},
-      )),
+      () => codec.encode(
+        ProjectSnapshot(
+          projectId: 'project-1',
+          schemaVersion: 1,
+          revision: 0,
+          updatedAtUtc: DateTime.utc(2026),
+          payload: const {
+            'source': {'password': 'not-allowed'},
+          },
+        ),
+      ),
       throwsA(isA<ProjectFormatException>()),
     );
   });
