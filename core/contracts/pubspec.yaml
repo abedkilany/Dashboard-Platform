@@ -1,0 +1,6 @@
+name: dashboard_contracts
+description: Public, platform-neutral contracts for Dashboard Platform engines.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: '>=3.14.0 <4.0.0'
