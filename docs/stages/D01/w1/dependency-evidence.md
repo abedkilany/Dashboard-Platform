@@ -1,6 +1,6 @@
 # D01/S01 dependency resolution evidence (W1)
 
-Status: dependency graph resolved for the W1 workspace configuration; **proposed pending owner approval** because the listed `test: 1.27.2` pin did not exist in the registry. Exact available dev-only version `test: 1.27.0` was used for this candidate lock. Do not treat this as final dependency acceptance until owner decision. Production dependencies remain only the approved D01 candidates actually needed by the workspace: `drift 2.36.0`, `drift_flutter 0.3.1`; engine/source packages refer to local contracts. `test 1.27.0` is development-only for authored tests and test support.
+Status: dependency graph resolved for the W1 workspace configuration; **proposed pending owner approval** because the listed `test: 1.27.2` pin did not exist in the registry. Exact available dev-only version `test: 1.27.0` was used for this candidate lock. Do not treat this as final dependency acceptance until owner decision. Production dependencies remain only the approved D01 candidates actually needed by the workspace: `drift 2.36.0`, `drift_flutter 0.3.1`, and `flutter_secure_storage 11.2.0`; engine/source packages refer to local contracts. `test 1.27.0` is development-only for authored tests and test support.
 
 ## Commands and outcomes
 
@@ -12,8 +12,8 @@ Status: dependency graph resolved for the W1 workspace configuration; **proposed
 | `/workspace/sdk/flutter/bin/dart --version` | 0 | Dart 3.14.3 stable, linux_x64. |
 | `/workspace/sdk/flutter/bin/flutter pub get` (initial, test 1.27.2) | 1 | Failed: that exact version does not exist in pub registry. |
 | `python3` Pub API version lookup (`https://pub.dev/api/packages/test`) | 0 | Verified available exact version `1.27.0` (latest at lookup: 1.34.0); substitution is proposed only, owner approval pending. |
-| `/workspace/sdk/flutter/bin/flutter pub get` (test 1.27.0 candidate) | 0 | Resolved 79 hosted packages; created workspace `pubspec.lock`. Repeated after adding the contract API test dependency; exit 0, same lock graph. Flutter reported 8 packages have newer versions incompatible with current constraints. No app build or tests were run. |
-| `/workspace/sdk/flutter/bin/dart pub deps --json` | 0 | Graph inventory: 106 packages total, including workspace and SDK packages; 77 hosted packages listed below. |
+| `/workspace/sdk/flutter/bin/flutter pub get` (test 1.27.0 candidate) | 0 | Resolved 85 hosted packages; created/updated workspace `pubspec.lock`. Repeated after adding the contract API test dependency and after pinning `flutter_secure_storage 11.2.0`; final exit 0. Flutter reported 8 packages have newer versions incompatible with current constraints. No app build or tests were run. |
+| `/workspace/sdk/flutter/bin/dart pub deps --json > /workspace/work/w1_pub_deps.json` | 0 | Final graph inventory: 115 packages total, including workspace and SDK packages; 85 hosted packages listed below. |
 | `/workspace/sdk/flutter/bin/dart format --output=none --set-exit-if-changed core/contracts/lib core/contracts/test core/testing/lib engines/connection_engine/lib engines/connection_engine/test packages/gateway_protocol/lib engines/*_engine/lib packages/design_system/lib` | 0 | 57 Dart files checked; no formatting changes required. |
 | `/workspace/sdk/flutter/bin/dart analyze --fatal-infos core/contracts core/testing engines/connection_engine packages/gateway_protocol` | 0 | No issues found. Static analysis only. |
 | `/workspace/sdk/flutter/bin/flutter analyze --no-pub --fatal-infos packages/design_system` | 0 | No issues found. Static analysis only. |
@@ -28,10 +28,10 @@ The ownership guard requires `--baseline` to match the manifest and each `--rang
 
 ## License/notice inventory
 
-Read the installed `LICENSE`/`NOTICE` file for each resolved hosted package and recorded its SHA256. The label is a simple text marker classification, not legal clearance. Every one of the 77 hosted dependencies has at least one local `LICENSE` file; multi-license notices and transitive native-code terms still need product distribution review.
+Read the installed `LICENSE`/`NOTICE` file for each resolved hosted package and recorded its SHA256. The label is a simple text marker classification, not legal clearance. Every one of the 85 hosted dependencies has at least one local `LICENSE` file; multi-license notices and transitive native-code terms still need product distribution review.
 
 | Package | Resolved | File | Text marker | File SHA256 |
-|---|---|---|---|---|
+|---|---:|---|---|---|
 | `_fe_analyzer_shared` | `92.0.0` | LICENSE | BSD | `efa31b5ac790016736fa9761642b0af16d37cd4fb483de2905adb5258cb89722` |
 | `analyzer` | `9.0.0` | LICENSE | BSD | `7e124af6a556f045cb3a20cafbdaa31602ac2c82cbcb3c3b15faaaf514b06028` |
 | `args` | `2.7.0` | LICENSE | BSD | `dfb09c74e29386cd3e2719f32d4995d59526179753931d31840757c77fbf2791` |
@@ -48,7 +48,14 @@ Read the installed `LICENSE`/`NOTICE` file for each resolved hosted package and 
 | `drift` | `2.36.0` | LICENSE | MIT | `31f84e4edff98f0238a5bef1c2ce754e401fbab149782f0ff4dc9b68fd086f75` |
 | `drift_flutter` | `0.3.1` | LICENSE | MIT | `7cf86321e740e4ff631ab6d00962c2d65fa85e4163bdd89334f1d22354ab0306` |
 | `ffi` | `2.2.0` | LICENSE | BSD | `0371d1da6a57fb791db29d29b95333429205f51f3cb2eb3a0c12d91838a38744` |
+| `ffi_leak_tracker` | `0.1.2` | LICENSE | BSD | `332f290333e64ed007b4f59aeeebd8fd3ceaadfbfa226a6cf2a3ab1583281624` |
 | `file` | `7.0.1` | LICENSE | BSD | `f6df86b1412172537273e8e80ee2fb8a66aa7307ce0b39ea5ddab47ca41b8c49` |
+| `flutter_secure_storage` | `11.2.0` | LICENSE | BSD | `55dafb084270616f95b9bea53654adda8bdcad95c022a83c4cf8769073f829fa` |
+| `flutter_secure_storage_darwin` | `0.4.3` | LICENSE | BSD | `3754c516086c62307896512b68024837bee5d2bea42a55cfd03f7448b92b06c8` |
+| `flutter_secure_storage_linux` | `3.0.3` | LICENSE | BSD | `55dafb084270616f95b9bea53654adda8bdcad95c022a83c4cf8769073f829fa` |
+| `flutter_secure_storage_platform_interface` | `2.1.1` | LICENSE | BSD | `55dafb084270616f95b9bea53654adda8bdcad95c022a83c4cf8769073f829fa` |
+| `flutter_secure_storage_web` | `2.1.1` | LICENSE | BSD | `55dafb084270616f95b9bea53654adda8bdcad95c022a83c4cf8769073f829fa` |
+| `flutter_secure_storage_windows` | `4.2.2` | LICENSE | BSD | `55dafb084270616f95b9bea53654adda8bdcad95c022a83c4cf8769073f829fa` |
 | `frontend_server_client` | `4.2.0` | LICENSE | BSD | `2cfa3ee8e7512e6d44c854b986510810fadc815f93f890373b3a81c1b6ccd256` |
 | `glob` | `2.2.0` | LICENSE | BSD | `3c32b53167c7dae9190c38dab5dd9fe1789c53623ebc7d1babcb29914c5b3f16` |
 | `hooks` | `2.2.0` | LICENSE | BSD | `21ae23b0b9ff67a2dc75ab085d1e8db8ac548c5faf370af17f28dd2ef3b52b7b` |
@@ -107,10 +114,11 @@ Read the installed `LICENSE`/`NOTICE` file for each resolved hosted package and 
 | `web_socket` | `1.0.1` | LICENSE | BSD | `cbe822ef3446af4366b2b82c48b0979d0b12865edfe74c22b9aa617fc362d6e0` |
 | `web_socket_channel` | `3.0.3` | LICENSE | BSD | `a4b5d7d31626e90b77e8696f1c47643aa31f52e17c1907c1ab60b068110e6e10` |
 | `webkit_inspection_protocol` | `1.2.1` | LICENSE | BSD | `eb9a6b9672316612439514f10b5d3b24bcd140313c96a73c370bb7b07897a8cd` |
+| `win32` | `6.4.0` | LICENSE | BSD | `87ef8bccdd619f2345ba5b9026cf1d6cccb305e36ab83849a8a3af9293abde7e` |
 | `xdg_directories` | `1.1.0` | LICENSE | BSD | `89519eca6f7b9529b35bdddd623a58c3af06a88c458dbd6531ddb4675acf75a9` |
 | `yaml` | `3.1.4` | LICENSE | Unclassified from text (review required) | `d47b93335401b052d79a2f5a3710e4cf7b5aed782faedf84d40fbdd6eb934ec7` |
 
-Flutter/Dart SDK and Flutter SDK packages are governed by their upstream SDK notices and are not included among these 77 hosted packages. Local workspace packages are project code. The workspace has no .NET/provider-host packages yet; Oracle redistribution checks remain deferred to D03 as authorized by the revised mission.
+Flutter/Dart SDK and Flutter SDK packages are governed by their upstream SDK notices and are not included among these 85 hosted packages. Local workspace packages are project code. The workspace has no .NET/provider-host packages yet; Oracle redistribution checks remain deferred to D03 as authorized by the revised mission.
 
 The resolved graph includes `sqlite3_flutter_libs 0.6.0+eol` and `sqlcipher_flutter_libs 0.7.0+eol` as transitive packages. Their `+eol` version suffixes are a maintenance concern to review before product distribution; no substitution was made because the approved candidate is drift_flutter 0.3.1 and the mission forbids silent dependency changes.
 
