@@ -42,6 +42,7 @@ final class PermissionPolicyEditor extends StatefulWidget {
 
 final class _PermissionPolicyEditorState extends State<PermissionPolicyEditor> {
   int _resourceIndex = -1;
+  int _initialResourceIndex = -1;
   int? _expectedPolicyRevision;
   late Set<String> _selected;
   bool _saving = false;
@@ -56,6 +57,7 @@ final class _PermissionPolicyEditorState extends State<PermissionPolicyEditor> {
     if (_resourceIndex < 0 && widget.initialPolicy == null && widget.resources.isNotEmpty) {
       _resourceIndex = 0;
     }
+    _initialResourceIndex = _resourceIndex;
     _expectedPolicyRevision = widget.expectedPolicyRevision;
     _selected = widget.initialPolicy?.operations.toSet() ?? <String>{};
   }
@@ -94,7 +96,15 @@ final class _PermissionPolicyEditorState extends State<PermissionPolicyEditor> {
               onChanged: _saving || widget.resources.isEmpty
                   ? null
                   : (value) {
-                      if (value != null) setState(() => _resourceIndex = value);
+                      if (value != null) {
+                        setState(() {
+                          _resourceIndex = value;
+                          _expectedPolicyRevision =
+                              value == _initialResourceIndex
+                                  ? widget.expectedPolicyRevision
+                                  : null;
+                        });
+                      }
                     },
             ),
             const SizedBox(height: 8),
