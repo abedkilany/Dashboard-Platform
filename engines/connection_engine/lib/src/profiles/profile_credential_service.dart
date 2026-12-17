@@ -39,9 +39,10 @@ final class ProfileCredentialService {
           profile.credential?.id != reference.id) {
         throw const ProfilePersistenceInvariantException();
       }
+      await vault.confirmAttachment(reference, draft.id, context);
       return EngineResult<ConnectionProfile>.success(profile);
     } on ProfileValidationException {
-      if (await _rollback(reference, context)) {
+      if (await _rollback(reference, draft.id, context)) {
         return const EngineResult<ConnectionProfile>.failure(
           EngineFailure(
             code: 'credential_rollback_failed',
@@ -63,7 +64,7 @@ final class ProfileCredentialService {
         ),
       );
     } on Object catch (error) {
-      final cleanupFailed = await _rollback(reference, context);
+      final cleanupFailed = await _rollback(reference, draft.id, context);
       if (cleanupFailed) {
         return const EngineResult<ConnectionProfile>.failure(
           EngineFailure(
@@ -158,11 +159,12 @@ final class ProfileCredentialService {
 
   Future<bool> _rollback(
     CredentialReference? reference,
+    String profileId,
     OperationContext context,
   ) async {
     if (reference == null) return false;
     try {
-      await vault.delete(reference, context);
+      await vault.rollbackUnattached(reference, profileId, context);
       return false;
     } on Object {
       return true;

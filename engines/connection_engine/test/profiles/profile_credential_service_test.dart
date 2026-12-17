@@ -162,6 +162,13 @@ final class _Vault implements CredentialVaultPort {
   SecretMaterial? lastRead;
 
   @override
+  Future<void> confirmAttachment(
+    CredentialReference reference,
+    String profileId,
+    OperationContext context,
+  ) async {}
+
+  @override
   Future<void> delete(
     CredentialReference reference,
     OperationContext context,
@@ -169,6 +176,13 @@ final class _Vault implements CredentialVaultPort {
     deleted.add(reference.id);
     entries.remove(reference.id)?.dispose();
   }
+
+  @override
+  Future<void> rollbackUnattached(
+    CredentialReference reference,
+    String profileId,
+    OperationContext context,
+  ) async => delete(reference, context);
 
   @override
   Future<SecretMaterial?> read(
