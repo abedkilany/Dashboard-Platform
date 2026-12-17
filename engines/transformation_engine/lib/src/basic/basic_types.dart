@@ -2,11 +2,7 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 /// Safe, stable validation diagnostic for a W1 transformation operation.
 final class BasicOperatorFailure implements Exception {
-  const BasicOperatorFailure(
-    this.code, {
-    this.rowIndex,
-    this.columnId,
-  });
+  const BasicOperatorFailure(this.code, {this.rowIndex, this.columnId});
 
   final String code;
   final int? rowIndex;

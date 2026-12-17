@@ -78,9 +78,11 @@ abstract final class BasicDistinctQuality {
     final issues = <BasicRowIssue>[];
     var issuesTruncated = false;
 
-    for (var selectionIndex = 0;
-        selectionIndex < positions.length;
-        selectionIndex++) {
+    for (
+      var selectionIndex = 0;
+      selectionIndex < positions.length;
+      selectionIndex++
+    ) {
       final columnIndex = positions[selectionIndex];
       final column = input.columns[columnIndex];
       final distinct = <String>{};
@@ -150,10 +152,7 @@ abstract final class BasicDistinctQuality {
     );
   }
 
-  static List<int> _positions(
-    List<ColumnId> ids,
-    Map<ColumnId, int> indexes,
-  ) {
+  static List<int> _positions(List<ColumnId> ids, Map<ColumnId, int> indexes) {
     final seen = <ColumnId>{};
     final positions = <int>[];
     for (final id in ids) {
@@ -161,7 +160,8 @@ abstract final class BasicDistinctQuality {
         throw BasicOperatorFailure('duplicate_column', columnId: id);
       }
       final index = indexes[id];
-      if (index == null) throw BasicOperatorFailure('unknown_column', columnId: id);
+      if (index == null)
+        throw BasicOperatorFailure('unknown_column', columnId: id);
       positions.add(index);
     }
     return positions;

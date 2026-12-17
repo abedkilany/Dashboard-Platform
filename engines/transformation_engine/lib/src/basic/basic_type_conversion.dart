@@ -79,7 +79,13 @@ abstract final class BasicTypeConversion {
   }
 
   static void _validateTarget(BasicColumnConversion conversion) {
-    const targets = <String>{'text', 'boolean', 'integer', 'decimal', 'datetime'};
+    const targets = <String>{
+      'text',
+      'boolean',
+      'integer',
+      'decimal',
+      'datetime',
+    };
     if (!targets.contains(conversion.targetType)) {
       throw BasicOperatorFailure(
         'invalid_argument',
@@ -122,10 +128,12 @@ abstract final class BasicTypeConversion {
           TextValue() => source,
           BooleanValue(:final value) => TextValue(value.toString()),
           IntegerValue(:final value) => TextValue(value.toString()),
-          DecimalValue(:final value) =>
-            TextValue(BasicValidation.canonicalDecimal(value)),
-          DateTimeValue(:final value) =>
-            TextValue(value.toUtc().toIso8601String()),
+          DecimalValue(:final value) => TextValue(
+            BasicValidation.canonicalDecimal(value),
+          ),
+          DateTimeValue(:final value) => TextValue(
+            value.toUtc().toIso8601String(),
+          ),
           _ => throw const BasicOperatorFailure('conversion_invalid_value'),
         };
       case 'boolean':

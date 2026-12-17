@@ -82,7 +82,10 @@ abstract final class BasicFilterSort {
       }
       final type = BasicValidation.logicalType(input.columns[index]);
       if (type == 'boolean' || type == 'bool') {
-        throw BasicOperatorFailure('unsupported_comparison', columnId: key.columnId);
+        throw BasicOperatorFailure(
+          'unsupported_comparison',
+          columnId: key.columnId,
+        );
       }
       positions.add(index);
     }
@@ -93,9 +96,7 @@ abstract final class BasicFilterSort {
         if (value is! NullValue &&
             !BasicValidation.valueMatchesType(
               value,
-              BasicValidation.logicalType(
-                input.columns[positions[keyIndex]],
-              ),
+              BasicValidation.logicalType(input.columns[positions[keyIndex]]),
             )) {
           throw BasicOperatorFailure(
             'type_mismatch',
@@ -117,11 +118,7 @@ abstract final class BasicFilterSort {
         final key = keys[keyIndex];
         final leftValue = left[positions[keyIndex]];
         final rightValue = right[positions[keyIndex]];
-        final comparison = _compareWithNullOrder(
-          leftValue,
-          rightValue,
-          key,
-        );
+        final comparison = _compareWithNullOrder(leftValue, rightValue, key);
         if (comparison != 0) return comparison;
       }
       return leftIndex.compareTo(rightIndex);
@@ -198,7 +195,9 @@ abstract final class BasicFilterSort {
       case 'gte':
         return BasicValidation.compare(actual, expected) >= 0;
       case 'contains':
-        return (actual as TextValue).value.contains((expected as TextValue).value);
+        return (actual as TextValue).value.contains(
+          (expected as TextValue).value,
+        );
       case 'starts_with':
         return (actual as TextValue).value.startsWith(
           (expected as TextValue).value,

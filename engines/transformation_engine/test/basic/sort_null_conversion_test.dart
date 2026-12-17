@@ -168,7 +168,11 @@ void main() {
         ),
         throwsA(
           isA<BasicOperatorFailure>()
-              .having((failure) => failure.code, 'code', 'conversion_invalid_value')
+              .having(
+                (failure) => failure.code,
+                'code',
+                'conversion_invalid_value',
+              )
               .having((failure) => failure.rowIndex, 'rowIndex', 1),
         ),
       );
