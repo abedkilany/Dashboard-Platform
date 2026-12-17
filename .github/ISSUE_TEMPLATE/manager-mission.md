@@ -30,3 +30,6 @@ Part A: write source and tests, no test execution, no builds or application exec
 
 ## Required report
 Use stage report template. Include exact final SHA, changed paths, tests written/NOT RUN, analysis evidence, gaps, worker ownership and continuation instructions.
+
+## Mandatory closure gate (ADR-004)
+Before submission, freeze work and list every stage-owned remote branch with its exact tip SHA, integration ancestry, associated PR and any unmerged work or active dependency. Preserve all worker/manager reports and ownership evidence. Do not delete branches before architect acceptance and verified squash merge. Architect controls cleanup through the owner-only protocol; unresolved refs leave CLEANUP_PENDING and block dependent stage admission.

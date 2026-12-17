@@ -1,0 +1,155 @@
+name: Owner requested branch cleanup
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+
+jobs:
+  cleanup:
+    if: >-
+      github.repository == 'abedkilany/Dashboard-Platform' &&
+      github.event.issue.number == 1 &&
+      github.event.issue.pull_request == null &&
+      github.event.comment.user.id == 153457997 &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.triggering_actor == 'abedkilany' &&
+      startsWith(github.event.comment.body, '/cleanup ')
+    concurrency:
+      group: owner-branch-cleanup
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Verify and delete exact integrated refs
+        id: remove
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, subprocess, tempfile
+          from pathlib import Path
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def run(*args):
+              return subprocess.check_output(args)
+
+          def gh(path, *args):
+              return json.loads(run("gh", "api", path, *args))
+
+          repo = os.environ["REPO"]
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          require(repo == "abedkilany/Dashboard-Platform", "Wrong repo")
+          require(event["issue"]["number"] == 1 and event["issue"].get("pull_request") is None, "Wrong issue")
+          require(event["comment"]["user"]["id"] == 153457997 and event["comment"]["author_association"] == "OWNER", "Not owner")
+          lines = event["comment"]["body"].strip().splitlines()
+          match = re.fullmatch(r"/cleanup (D(?:0[1-9]|10)|infra) ([1-9][0-9]*) ([0-9a-f]{40}) ([0-9a-f]{40})", lines[0])
+          require(match is not None, "Invalid command header")
+          stage, number, head, main = match.groups()
+          targets = {}
+          for line in lines[1:]:
+              item = re.fullmatch(r"([A-Za-z0-9/_-]+) ([0-9a-f]{40})", line)
+              require(item is not None, "Invalid exact branch/SHA entry")
+              name, sha = item.groups()
+              allowed = (re.fullmatch(r"infra/[a-z0-9][a-z0-9_-]*", name) if stage == "infra"
+                         else re.fullmatch(r"dev/" + stage + r"/s[0-9]{2}/(?:integration|w[123])", name))
+              require(allowed and name not in targets and name != "main", "Invalid or duplicate target")
+              targets[name] = sha
+          require(0 < len(targets) <= 40, "Provide 1–40 exact refs")
+          pr = gh(f"repos/{repo}/pulls/{number}")
+          require(pr["merged"] and pr["state"] == "closed" and pr["base"]["ref"] == "main"
+                  and pr["base"]["repo"]["full_name"] == repo and pr["head"]["repo"]["full_name"] == repo
+                  and pr["head"]["sha"] == head, "PR is not exact accepted merged same-repo head")
+          require(targets.get(pr["head"]["ref"]) == head, "Merged PR head must be listed")
+          if stage == "infra":
+              require(len(targets) == 1, "Infrastructure cleanup permits only PR head")
+          merge = pr["merge_commit_sha"]
+          require(re.fullmatch(r"[0-9a-f]{40}", merge), "Invalid merge SHA")
+          def check_main():
+              b = gh(f"repos/{repo}/branches/main")
+              require(b["commit"]["sha"] == main and b["protected"], "Main changed or unprotected")
+          check_main()
+          with tempfile.TemporaryDirectory() as tmp:
+              os.chdir(tmp)
+              run("git", "init", "--bare", ".")
+              run("git", "remote", "add", "origin", f"https://github.com/{repo}.git")
+              run("gh", "auth", "setup-git", "--hostname", "github.com")
+              def inventory():
+                  return {ref.removeprefix("refs/heads/"): sha for sha, ref in
+                          (line.split() for line in run("git", "ls-remote", "--heads", "origin").decode().splitlines())}
+              def check_inventory():
+                  refs = inventory()
+                  require(refs.get("main") == main, "Remote main moved")
+                  require(all(refs.get(k) == v for k, v in targets.items()), "Target missing or changed")
+                  if stage != "infra":
+                      require({k for k in refs if k.startswith(f"dev/{stage}/")} == set(targets), "Incomplete stage inventory")
+                  return refs
+              before = check_inventory()
+              run("git", "fetch", "--no-tags", "origin", *sorted(set([main, head, merge, *targets.values()])))
+              def ancestor(a, b):
+                  return subprocess.run(["git", "merge-base", "--is-ancestor", a, b]).returncode == 0
+              require(ancestor(merge, main), "Merge is not on pinned main")
+              parents = run("git", "rev-list", "--parents", "-n", "1", merge).decode().split()
+              require(len(parents) == 2, "Expected single-parent squash merge")
+              parent = parents[1]
+              common = run("git", "merge-base", parent, head).decode().strip()
+              def paths(a, b):
+                  return set(run("git", "diff", "--name-only", "--no-renames", "-z", a, b).split(b"\0")) - {b""}
+              changed = paths(common, head)
+              require(changed and changed == paths(parent, merge), "Squash changed-path set mismatch")
+              for path in sorted(changed):
+                  pathspec = ":(literal)" + os.fsdecode(path)
+                  require(run("git", "ls-tree", "-z", head, "--", pathspec) ==
+                          run("git", "ls-tree", "-z", merge, "--", pathspec), "Squash tree entry mismatch")
+              for name, sha in targets.items():
+                  require(ancestor(sha, head), f"Unintegrated/non-ancestor target: {name}")
+              def check_open_prs():
+                  open_prs = gh(f"repos/{repo}/pulls?state=open&per_page=100", "--paginate", "--slurp")
+                  for page in open_prs:
+                      for pending in page:
+                          for end in ("head", "base"):
+                              info = pending[end]
+                              if info.get("repo") and info["repo"]["full_name"] == repo:
+                                  require(info["ref"] not in targets, f"Open PR #{pending['number']} depends on a target")
+              check_open_prs()
+              check_main()
+              require(check_inventory() == before, "Remote refs changed during verification")
+              print(f"Verified merged PR #{number}, {len(changed)} exact changed paths; main {main}", flush=True)
+              for name, sha in sorted(targets.items()):
+                  print(f"Authorized exact deletion: {name} {sha}", flush=True)
+              leases = [f"--force-with-lease=refs/heads/{name}:{sha}" for name, sha in sorted(targets.items())]
+              deletions = [f":refs/heads/{name}" for name in sorted(targets)]
+              subprocess.run(["git", "push", "--atomic", *leases, "origin", *deletions], check=True)
+              after = inventory()
+              require(after == {k: v for k, v in before.items() if k not in targets}, "Post-delete ref inventory mismatch")
+              check_main()
+              report = f"Deleted {len(targets)} exact refs after verifying merged PR #{number}; main {main} unchanged and protected."
+              print(report, flush=True)
+              Path(os.environ["RUNNER_TEMP"], "cleanup-result.txt").write_text(report + "\n" + "\n".join(sorted(targets)))
+          PY
+      - name: Report cleanup outcome
+        if: ${{ always() }}
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.remove.outcome }}
+          RUN_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          printf '### Branch Cleanup Gate: %s\n\n' "$OUTCOME" > "$RUNNER_TEMP/cleanup-report.md"
+          if [[ "$OUTCOME" == success && -f "$RUNNER_TEMP/cleanup-result.txt" ]]; then
+            cat "$RUNNER_TEMP/cleanup-result.txt" >> "$RUNNER_TEMP/cleanup-report.md"
+          else
+            printf 'CLEANUP_PENDING. Inspect the run and current refs; do not assume deletion or retry blindly.\n' >> "$RUNNER_TEMP/cleanup-report.md"
+          fi
+          printf '\n\nRun: %s\n\nNo application tests/builds executed.\n' "$RUN_LINK" >> "$RUNNER_TEMP/cleanup-report.md"
+          gh api --method POST "repos/$REPO/issues/1/comments" -F body=@"$RUNNER_TEMP/cleanup-report.md"
