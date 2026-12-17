@@ -7,14 +7,23 @@ void main() {
   group('CredentialVaultAdapter', () {
     late _MemorySecureSecretStore store;
     late _MemoryCredentialRevocationHandler revocationHandler;
+    late _MemoryCredentialOwnerResolver ownerResolver;
     late CredentialVaultAdapter vault;
 
     setUp(() {
       store = _MemorySecureSecretStore();
       revocationHandler = _MemoryCredentialRevocationHandler();
+      ownerResolver = _MemoryCredentialOwnerResolver(const <CredentialOwner>[
+        CredentialOwner(
+          projectId: 'project-1',
+          profileId: 'profile-1',
+          profileRevision: 1,
+        ),
+      ]);
       vault = CredentialVaultAdapter(
         store: store,
         providerId: 'provider.test',
+        ownerResolver: ownerResolver,
         revocationHandler: revocationHandler,
       );
     });
@@ -24,14 +33,21 @@ void main() {
       () async {
         final secretBytes = <int>[0, 1, 127, 255];
         final secret = SecretMaterial(secretBytes);
-        final reference = await vault.put('profile-1', secret, _context());
+        final reference = await vault.put(
+          'profile-1',
+          secret,
+          _context(projectId: 'project-1'),
+        );
 
         expect(secret.isDisposed, isTrue);
         expect(reference.providerId, 'provider.test');
         expect(reference.id, isNotEmpty);
         expect(store.values.values.single, isNot(contains('profile-1')));
         expect(store.values.values.single, isNot(contains('REDACTED')));
-        final readBack = await vault.read(reference, _context());
+        final readBack = await vault.read(
+          reference,
+          _context(projectId: 'project-1'),
+        );
         expect(readBack?.exposeForVault(), secretBytes);
         expect(readBack.toString(), 'SecretMaterial([REDACTED])');
       },
@@ -43,13 +59,16 @@ void main() {
         final reference = await vault.put(
           'profile-1',
           SecretMaterial([1, 2, 3]),
-          _context(),
+          _context(projectId: 'project-1'),
         );
 
-        await vault.delete(reference, _context());
+        await vault.delete(reference, _context(projectId: 'project-1'));
 
         expect(store.values, isEmpty);
-        expect(await vault.read(reference, _context()), isNull);
+        expect(
+          await vault.read(reference, _context(projectId: 'project-1')),
+          isNull,
+        );
         expect(revocationHandler.invalidated, [reference]);
       },
     );
@@ -61,7 +80,7 @@ void main() {
       );
 
       await expectLater(
-        vault.delete(foreignReference, _context()),
+        vault.delete(foreignReference, _context(projectId: 'project-1')),
         throwsA(isA<CredentialVaultInputException>()),
       );
       expect(store.values, isEmpty);
@@ -69,7 +88,7 @@ void main() {
 
     test('rejects empty profile identifiers before writing', () async {
       await expectLater(
-        vault.put('  ', SecretMaterial([1]), _context()),
+        vault.put('  ', SecretMaterial([1]), _context(projectId: 'project-1')),
         throwsA(isA<CredentialVaultInputException>()),
       );
       expect(store.values, isEmpty);
@@ -86,6 +105,7 @@ void main() {
             correlationId: 'test-correlation',
             cancellation: cancellation,
             deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+            projectId: 'project-1',
           ),
         ),
         throwsA(isA<OperationCancelled>()),
@@ -102,7 +122,7 @@ void main() {
       );
 
       await expectLater(
-        vault.read(reference, _context()),
+        vault.read(reference, _context(projectId: 'project-1')),
         throwsA(
           isA<CredentialVaultStorageException>().having(
             (error) => error.correlationId,
@@ -112,13 +132,197 @@ void main() {
         ),
       );
     });
+
+    test('prevents reads outside the owning project', () async {
+      final reference = await vault.put(
+        'profile-1',
+        SecretMaterial([5, 6]),
+        _context(projectId: 'project-1'),
+      );
+      store.failReads = true;
+
+      await expectLater(
+        vault.read(reference, _context(projectId: 'project-2')),
+        throwsA(isA<CredentialVaultInputException>()),
+      );
+    });
+
+    test(
+      'revokes a project owner and its generation before deleting secret',
+      () async {
+        final ownerResolver = _MemoryCredentialOwnerResolver(<CredentialOwner>[
+          const CredentialOwner(
+            projectId: 'project-1',
+            profileId: 'profile-1',
+            profileRevision: 4,
+            sourceId: 'source-1',
+          ),
+        ]);
+        final invalidator = _MemorySourceInvalidationPort();
+        final scopedVault = _scopedVault(ownerResolver, invalidator, store);
+        final reference = await scopedVault.put(
+          'profile-1',
+          SecretMaterial([9, 8, 7]),
+          _context(projectId: 'project-1'),
+        );
+
+        await scopedVault.delete(reference, _context(projectId: 'project-1'));
+
+        expect(ownerResolver.revoked, hasLength(1));
+        final request = invalidator.requests.single;
+        expect(request.reason, SourceInvalidationReason.credentialRevoked);
+        expect(request.previous.projectId, 'project-1');
+        expect(request.previous.profileId, 'profile-1');
+        expect(request.previous.profileRevision, 4);
+        expect(request.current.profileRevision, 5);
+        expect(request.previousCredential, reference);
+        expect(request.currentCredential, isNull);
+        // Consumers compare generation stamps before admitting results or cache
+        // entries; the prior stamp can no longer match the current generation.
+        expect(request.previous, isNot(request.current));
+        expect(store.values, isEmpty);
+      },
+    );
+
+    test(
+      'fails closed when the credential has no owner in the active project',
+      () async {
+        final ownerResolver = _MemoryCredentialOwnerResolver(const []);
+        final invalidator = _MemorySourceInvalidationPort();
+        final scopedVault = _scopedVault(ownerResolver, invalidator, store);
+        final reference = await scopedVault.put(
+          'profile-1',
+          SecretMaterial([1]),
+          _context(projectId: 'project-1'),
+        );
+
+        await expectLater(
+          scopedVault.delete(reference, _context(projectId: 'project-1')),
+          throwsA(isA<CredentialVaultInputException>()),
+        );
+
+        expect(store.values, hasLength(1));
+        expect(ownerResolver.revoked, isEmpty);
+        expect(invalidator.requests, isEmpty);
+      },
+    );
+
+    test(
+      'rejects a cross-project owner without revoking or deleting',
+      () async {
+        final ownerResolver = _MemoryCredentialOwnerResolver(<CredentialOwner>[
+          const CredentialOwner(
+            projectId: 'project-other',
+            profileId: 'profile-1',
+            profileRevision: 2,
+          ),
+        ]);
+        final invalidator = _MemorySourceInvalidationPort();
+        final scopedVault = _scopedVault(ownerResolver, invalidator, store);
+        final reference = await scopedVault.put(
+          'profile-1',
+          SecretMaterial([1]),
+          _context(projectId: 'project-1'),
+        );
+
+        await expectLater(
+          scopedVault.delete(reference, _context(projectId: 'project-1')),
+          throwsA(isA<CredentialVaultInputException>()),
+        );
+
+        expect(store.values, hasLength(1));
+        expect(ownerResolver.revoked, isEmpty);
+        expect(invalidator.requests, isEmpty);
+      },
+    );
+
+    test(
+      'retains secret when invalidation fails after profile revocation',
+      () async {
+        final ownerResolver = _MemoryCredentialOwnerResolver(<CredentialOwner>[
+          const CredentialOwner(
+            projectId: 'project-1',
+            profileId: 'profile-1',
+            profileRevision: 1,
+          ),
+        ]);
+        final invalidator = _MemorySourceInvalidationPort()..fail = true;
+        final scopedVault = _scopedVault(ownerResolver, invalidator, store);
+        final reference = await scopedVault.put(
+          'profile-1',
+          SecretMaterial([1, 2]),
+          _context(projectId: 'project-1'),
+        );
+
+        await expectLater(
+          scopedVault.delete(reference, _context(projectId: 'project-1')),
+          throwsA(isA<CredentialVaultStorageException>()),
+        );
+
+        expect(ownerResolver.revoked.single.profileRevision, 2);
+        expect(invalidator.requests.single.previous.profileRevision, 1);
+        expect(invalidator.requests.single.current.profileRevision, 2);
+        expect(store.values, hasLength(1));
+      },
+    );
+
+    test(
+      'cancellation after revocation fails closed',
+      () async {
+        final ownerResolver = _MemoryCredentialOwnerResolver(<CredentialOwner>[
+          const CredentialOwner(
+            projectId: 'project-1',
+            profileId: 'profile-1',
+            profileRevision: 7,
+          ),
+        ])..cancelAfterRevoke = true;
+        final invalidator = _MemorySourceInvalidationPort();
+        final scopedVault = _scopedVault(ownerResolver, invalidator, store);
+        final reference = await scopedVault.put(
+          'profile-1',
+          SecretMaterial([1]),
+          _context(projectId: 'project-1'),
+        );
+        final cancellation = CancellationToken();
+
+        await expectLater(
+          scopedVault.delete(
+            reference,
+            _context(projectId: 'project-1', cancellation: cancellation),
+          ),
+          throwsA(isA<OperationCancelled>()),
+        );
+
+        expect(ownerResolver.revoked.single.profileRevision, 8);
+        expect(invalidator.requests, isEmpty);
+        expect(store.values, hasLength(1));
+      },
+    );
   });
 }
 
-OperationContext _context() => OperationContext(
+CredentialVaultAdapter _scopedVault(
+  _MemoryCredentialOwnerResolver ownerResolver,
+  _MemorySourceInvalidationPort invalidator,
+  SecureSecretStore store,
+) => CredentialVaultAdapter(
+  store: store,
+  providerId: 'provider.test',
+  ownerResolver: ownerResolver,
+  revocationHandler: ScopedCredentialRevocationHandler(
+    ownerResolver: ownerResolver,
+    invalidator: invalidator,
+  ),
+);
+
+OperationContext _context({
+  String? projectId,
+  CancellationToken? cancellation,
+}) => OperationContext(
   correlationId: 'corr-1',
-  cancellation: CancellationToken(),
+  cancellation: cancellation ?? CancellationToken(),
   deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+  projectId: projectId,
 );
 
 final class _MemorySecureSecretStore implements SecureSecretStore {
@@ -153,5 +357,51 @@ final class _MemoryCredentialRevocationHandler
   ) async {
     context.checkActive();
     invalidated.add(reference);
+  }
+}
+
+final class _MemoryCredentialOwnerResolver implements CredentialOwnerResolver {
+  _MemoryCredentialOwnerResolver(this.owners);
+
+  final List<CredentialOwner> owners;
+  final List<CredentialOwner> revoked = <CredentialOwner>[];
+  bool cancelAfterRevoke = false;
+
+  @override
+  Future<List<CredentialOwner>> resolveOwners(
+    CredentialReference reference,
+    OperationContext context,
+  ) async => owners;
+
+  @override
+  Future<CredentialOwner> revoke(
+    CredentialOwner owner,
+    CredentialReference reference,
+    OperationContext context,
+  ) async {
+    final updated = CredentialOwner(
+      projectId: owner.projectId,
+      profileId: owner.profileId,
+      sourceId: owner.sourceId,
+      profileRevision: owner.profileRevision + 1,
+    );
+    revoked.add(updated);
+    if (cancelAfterRevoke) context.cancellation.cancel();
+    return updated;
+  }
+}
+
+final class _MemorySourceInvalidationPort implements SourceInvalidationPort {
+  final List<SourceInvalidationRequest> requests =
+      <SourceInvalidationRequest>[];
+  bool fail = false;
+
+  @override
+  Future<void> invalidate(
+    SourceInvalidationRequest request,
+    OperationContext context,
+  ) async {
+    requests.add(request);
+    if (fail) throw StateError('private invalidation detail');
   }
 }
