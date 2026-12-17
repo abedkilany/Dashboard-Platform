@@ -21,6 +21,10 @@ provider, filesystem, network, or raw SQL.
 `IntegerValue`, `DecimalValue` (canonical base-10 text), `DateTimeValue`, and
 `NullValue`. `BinaryValue` is not accepted as an operator argument. Identifiers,
 operator IDs, enum values and logical type names are case-sensitive UTF-8 text.
+Column logical types accepted by the implementation are exactly `text`/`string`,
+`boolean`/`bool`, `integer`/`int`, `decimal`, and `datetime`/`date`/`timestamp`;
+all listed spellings are lowercase and case-sensitive. Conversion targets use
+the canonical spellings `text`, `boolean`, `integer`, `decimal`, `datetime`.
 Compound collections use numbered keys with a required non-negative `count`
 (`column.count` then `column.0`, `column.1`, ...); missing, duplicate,
 out-of-range or extra numbered entries are validation errors. Unknown argument
@@ -60,6 +64,9 @@ must be positive and cannot exceed the argument safety cap of 256 entries.
   canonicalization removes an optional leading plus sign and trailing
   fractional zeroes; negative zero becomes zero. Scale/precision overflow is a
   typed error; no rounding in v1.
+- Integer values and text-to-integer conversions are restricted to the exact
+  portable signed range `[-9007199254740991, 9007199254740991]`; larger values
+  use `decimal` to avoid platform-dependent integer precision.
 - Datetimes compare as UTC instants. Text-to-datetime requires strict ISO-8601
   with explicit offset (or `Z`); local/ambiguous times are rejected. Integer
   parsing accepts a signed base-10 integer with no whitespace or separators.
