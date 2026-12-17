@@ -5,13 +5,19 @@
 final class SqliteReadOnlyPolicy {
   const SqliteReadOnlyPolicy._(this.databasePath);
 
-  /// Validates a caller supplied local database path without creating it.
+  /// Validates a caller supplied plain path without creating it.
   ///
-  /// Existence and filesystem permissions are checked by the native adapter
-  /// when opening. Empty paths are rejected here so a provider cannot
-  /// accidentally interpret them as an in-memory or create-new database.
+  /// Only a path is accepted: callers cannot pass `file:` URIs or URI query /
+  /// fragment options such as mode, create, or extension-loading flags. The
+  /// native adapter constructs its own read-only URI/options from this path.
+  /// Existence, symlink and platform-specific path checks happen at open time.
   static SqliteReadOnlyPolicy validate(String databasePath) {
-    if (databasePath.trim().isEmpty) {
+    final trimmed = databasePath.trim();
+    if (trimmed.isEmpty ||
+        databasePath.contains('\u0000') ||
+        trimmed.toLowerCase().startsWith('file:') ||
+        trimmed.contains('?') ||
+        trimmed.contains('#')) {
       throw const InvalidSqlitePath();
     }
     return SqliteReadOnlyPolicy._(databasePath);
@@ -28,5 +34,5 @@ final class SqliteReadOnlyPolicy {
 final class InvalidSqlitePath implements Exception {
   const InvalidSqlitePath();
   @override
-  String toString() => 'SQLite database path must not be empty';
+  String toString() => 'SQLite database path must be a plain path without URI options';
 }
