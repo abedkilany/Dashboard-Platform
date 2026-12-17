@@ -9,7 +9,10 @@ abstract final class BasicValidation {
   static const int maxArgumentItems = 256;
   static final BigInt _maxPortableInteger = BigInt.from(9007199254740991);
 
-  static ExecutionBudget checkInput(QueryBatch input, OperationContext context) {
+  static ExecutionBudget checkInput(
+    QueryBatch input,
+    OperationContext context,
+  ) {
     _checkActive(context);
     final budget = context.budget;
     if (budget == null || budget.maxRows <= 0 || budget.maxBytes <= 0) {
@@ -61,7 +64,9 @@ abstract final class BasicValidation {
 
   static void checkArgumentIds(Iterable<String> values) {
     for (final value in values) {
-      if (value.isEmpty || value.length > 256 || utf8.encode(value).length > 1024) {
+      if (value.isEmpty ||
+          value.length > 256 ||
+          utf8.encode(value).length > 1024) {
         throw const BasicOperatorFailure('invalid_argument');
       }
     }
@@ -91,16 +96,15 @@ abstract final class BasicValidation {
     BinaryValue(:final value) => value.length,
   };
 
-  static String logicalType(QueryColumn column) =>
-      column.logicalType;
+  static String logicalType(QueryColumn column) => column.logicalType;
 
   static bool valueMatchesType(TypedValue value, String logicalType) {
     if (value is NullValue) return true;
     return switch (logicalType) {
       'text' || 'string' => value is TextValue,
       'boolean' || 'bool' => value is BooleanValue,
-      'integer' || 'int' =>
-        value is IntegerValue && _isPortableInteger(value.value),
+      'integer' ||
+      'int' => value is IntegerValue && _isPortableInteger(value.value),
       'decimal' => value is DecimalValue && _validDecimal(value.value),
       'datetime' || 'date' || 'timestamp' => value is DateTimeValue,
       _ => false,
@@ -136,16 +140,18 @@ abstract final class BasicValidation {
       (IntegerValue(value: final value), IntegerValue(value: final other)) =>
         value == other,
       (DecimalValue(value: final value), DecimalValue(value: final other)) =>
-        _asDecimal(DecimalValue(value)).compareTo(
-              _asDecimal(DecimalValue(other)),
-            ) ==
+        _asDecimal(DecimalValue(value))
+                .compareTo(_asDecimal(DecimalValue(other))) ==
             0,
       (TextValue(value: final value), TextValue(value: final other)) =>
         value == other,
       (DateTimeValue(value: final value), DateTimeValue(value: final other)) =>
         value.toUtc() == other.toUtc(),
-      (BinaryValue(:final value), BinaryValue(:final other)) =>
-        _bytesEqual(value, other),
+      (
+        BinaryValue(value: final leftBytes),
+        BinaryValue(value: final rightBytes),
+      ) =>
+        _bytesEqual(leftBytes, rightBytes),
       _ => false,
     };
   }
@@ -156,7 +162,8 @@ abstract final class BasicValidation {
     IntegerValue(:final value) => 'number:${value.toString()}',
     DecimalValue(:final value) => 'number:${_asDecimal(DecimalValue(value))}',
     TextValue(:final value) => 'text:${jsonEncode(value)}',
-    DateTimeValue(:final value) => 'datetime:${value.toUtc().toIso8601String()}',
+    DateTimeValue(:final value) =>
+      'datetime:${value.toUtc().toIso8601String()}',
     BinaryValue(:final value) => 'binary:${base64Encode(value)}',
   };
 

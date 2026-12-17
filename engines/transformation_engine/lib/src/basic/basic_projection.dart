@@ -94,12 +94,11 @@ abstract final class BasicProjection {
     QueryBatch input,
     List<QueryColumn> columns,
     List<List<TypedValue>> rows,
-  ) =>
-      QueryBatch(
-        columns: columns,
-        rows: rows,
-        continuation: input.continuation,
-        partial: input.partial,
-        warnings: input.warnings,
-      );
+  ) => QueryBatch(
+    columns: columns,
+    rows: rows,
+    continuation: input.continuation,
+    partial: input.partial,
+    warnings: input.warnings,
+  );
 }
