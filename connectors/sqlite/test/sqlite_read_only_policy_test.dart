@@ -17,5 +17,24 @@ void main() {
       expect(() => SqliteReadOnlyPolicy.validate(''), throwsA(isA<InvalidSqlitePath>()));
       expect(() => SqliteReadOnlyPolicy.validate('  '), throwsA(isA<InvalidSqlitePath>()));
     });
+
+    test('rejects URI and caller-controlled open options', () {
+      for (final path in <String>[
+        'file:/tmp/data.db',
+        'FILE:C:/data.db',
+        '/tmp/data.db?mode=ro',
+        '/tmp/data.db?mode=rwc',
+        '/tmp/data.db?create=true',
+        '/tmp/data.db?loadExtensions=true',
+        '/tmp/data.db#fragment',
+        '/tmp/data\u0000.db',
+      ]) {
+        expect(
+          () => SqliteReadOnlyPolicy.validate(path),
+          throwsA(isA<InvalidSqlitePath>()),
+          reason: 'must reject $path',
+        );
+      }
+    });
   });
 }
