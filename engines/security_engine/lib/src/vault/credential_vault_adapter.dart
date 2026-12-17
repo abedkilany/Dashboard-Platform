@@ -7,8 +7,9 @@ import 'secure_secret_store.dart';
 
 /// Implements the public vault port over a platform protected key store.
 ///
-/// A vault instance is scoped to one provider identifier. References from any
-/// other provider are rejected before touching the underlying store.
+/// A vault instance is scoped to one provider identifier. Protected keys also
+/// include the project identity, so copied references cannot expose or delete
+/// another project's secret. Unscoped pre-release v1 keys are never read.
 final class CredentialVaultAdapter implements CredentialVaultPort {
   CredentialVaultAdapter({
     required SecureSecretStore store,
@@ -25,7 +26,7 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
        ),
        _random = random ?? Random.secure();
 
-  static const _keyPrefix = 'dashboard.credentials.v1';
+  static const _keyPrefix = 'dashboard.credentials.v2';
   final SecureSecretStore _store;
   final String _providerId;
   final CredentialOwnerResolver _ownerResolver;
@@ -52,7 +53,7 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
       reference = CredentialReference(id: _newId(), providerId: _providerId);
       bytes = secret.exposeForVault();
       _checkContext(context);
-      await _store.write(_key(reference), base64Encode(bytes));
+      await _store.write(_key(reference, context), base64Encode(bytes));
       stored = true;
       _pendingWrites[reference.id] = _PendingCredentialWrite(
         projectId: context.projectId!,
@@ -61,12 +62,12 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
       _checkContext(context);
       return reference;
     } on OperationCancelled {
-      if (stored && await _deleteAfterInterruptedWrite(reference!)) {
+      if (stored && await _deleteAfterInterruptedWrite(reference!, context)) {
         _pendingWrites.remove(reference.id);
       }
       rethrow;
     } on OperationDeadlineExceeded {
-      if (stored && await _deleteAfterInterruptedWrite(reference!)) {
+      if (stored && await _deleteAfterInterruptedWrite(reference!, context)) {
         _pendingWrites.remove(reference.id);
       }
       rethrow;
@@ -90,7 +91,7 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
     try {
       await _resolveOwners(reference, context);
       _checkContext(context);
-      final encoded = await _store.read(_key(reference));
+      final encoded = await _store.read(_key(reference, context));
       _checkContext(context);
       if (encoded == null) return null;
       final bytes = base64Decode(encoded);
@@ -124,7 +125,7 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
       // generation before this protected entry can be removed.
       await _revocationHandler.invalidate(reference, context);
       _checkContext(context);
-      await _store.delete(_key(reference));
+      await _store.delete(_key(reference, context));
       _checkContext(context);
     } on OperationCancelled {
       rethrow;
@@ -180,7 +181,7 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
         await _ownerResolver.resolveOwners(reference, context),
       );
       _checkContext(context);
-      await _store.delete(_key(reference));
+      await _store.delete(_key(reference, context));
       _pendingWrites.remove(reference.id);
     } on OperationCancelled {
       rethrow;
@@ -248,14 +249,18 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
     }
   }
 
-  String _key(CredentialReference reference) =>
-      '$_keyPrefix.$_providerId.${reference.id}';
+  String _key(CredentialReference reference, OperationContext context) {
+    _requireProjectScope(context);
+    final projectKey = base64Url.encode(utf8.encode(context.projectId!));
+    return '$_keyPrefix.$_providerId.$projectKey.${reference.id}';
+  }
 
   Future<bool> _deleteAfterInterruptedWrite(
     CredentialReference reference,
+    OperationContext context,
   ) async {
     try {
-      await _store.delete(_key(reference));
+      await _store.delete(_key(reference, context));
       return true;
     } catch (_) {
       // Preserve the cancellation/deadline signal and avoid exposing backend
