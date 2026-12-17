@@ -6,14 +6,14 @@ import 'package:test/test.dart';
 void main() {
   group('CredentialVaultAdapter', () {
     late _MemorySecureSecretStore store;
-    late _MemoryCredentialRevocationHandler revocationHandler;
     late _MemoryCredentialOwnerResolver ownerResolver;
+    late _MemorySourceInvalidationPort invalidator;
     late CredentialVaultAdapter vault;
 
     setUp(() {
       store = _MemorySecureSecretStore();
-      revocationHandler = _MemoryCredentialRevocationHandler();
-      ownerResolver = _MemoryCredentialOwnerResolver(const <CredentialOwner>[
+      invalidator = _MemorySourceInvalidationPort();
+      ownerResolver = _MemoryCredentialOwnerResolver(<CredentialOwner>[
         CredentialOwner(
           projectId: 'project-1',
           profileId: 'profile-1',
@@ -24,7 +24,7 @@ void main() {
         store: store,
         providerId: 'provider.test',
         ownerResolver: ownerResolver,
-        revocationHandler: revocationHandler,
+        invalidator: invalidator,
       );
     });
 
@@ -69,7 +69,8 @@ void main() {
           await vault.read(reference, _context(projectId: 'project-1')),
           isNull,
         );
-        expect(revocationHandler.invalidated, [reference]);
+        expect(invalidator.requests, hasLength(1));
+        expect(invalidator.requests.single.previousCredential, reference);
       },
     );
 
@@ -143,6 +144,98 @@ void main() {
 
       await expectLater(
         vault.read(reference, _context(projectId: 'project-2')),
+        throwsA(isA<CredentialVaultInputException>()),
+      );
+    });
+
+    test(
+      'confirms only the matching persisted attachment and consumes proof',
+      () async {
+        final reference = await vault.put(
+          'profile-1',
+          SecretMaterial([3, 2, 1]),
+          _context(projectId: 'project-1'),
+        );
+        final context = _context(projectId: 'project-1');
+
+        await expectLater(
+          vault.confirmAttachment(reference, 'profile-other', context),
+          throwsA(isA<CredentialVaultInputException>()),
+        );
+        ownerResolver.owners = <CredentialOwner>[
+          const CredentialOwner(
+            projectId: 'project-1',
+            profileId: 'profile-other',
+            profileRevision: 1,
+          ),
+        ];
+        await expectLater(
+          vault.confirmAttachment(reference, 'profile-1', context),
+          throwsA(isA<CredentialVaultInputException>()),
+        );
+        expect(store.values, hasLength(1));
+
+        ownerResolver.owners = <CredentialOwner>[
+          const CredentialOwner(
+            projectId: 'project-1',
+            profileId: 'profile-1',
+            profileRevision: 1,
+          ),
+        ];
+        await vault.confirmAttachment(reference, 'profile-1', context);
+
+        await expectLater(
+          vault.rollbackUnattached(reference, 'profile-1', context),
+          throwsA(isA<CredentialVaultInputException>()),
+        );
+        expect(store.values, hasLength(1));
+      },
+    );
+
+    test('rolls back only a pending write with no persisted owner', () async {
+      final reference = await vault.put(
+        'profile-1',
+        SecretMaterial([4, 5, 6]),
+        _context(projectId: 'project-1'),
+      );
+      final context = _context(projectId: 'project-1');
+
+      await expectLater(
+        vault.rollbackUnattached(reference, 'profile-other', context),
+        throwsA(isA<CredentialVaultInputException>()),
+      );
+      await expectLater(
+        vault.rollbackUnattached(
+          reference,
+          'profile-1',
+          _context(projectId: 'project-other'),
+        ),
+        throwsA(isA<CredentialVaultInputException>()),
+      );
+      expect(store.values, hasLength(1));
+
+      ownerResolver.owners = <CredentialOwner>[
+        const CredentialOwner(
+          projectId: 'project-1',
+          profileId: 'profile-1',
+          profileRevision: 1,
+        ),
+      ];
+      await expectLater(
+        vault.rollbackUnattached(reference, 'profile-1', context),
+        throwsA(isA<CredentialVaultInputException>()),
+      );
+      expect(store.values, hasLength(1));
+
+      ownerResolver.owners = <CredentialOwner>[];
+      await vault.rollbackUnattached(reference, 'profile-1', context);
+      expect(store.values, isEmpty);
+      await expectLater(
+        vault.rollbackUnattached(reference, 'profile-1', context),
+        throwsA(isA<CredentialVaultInputException>()),
+      );
+      await expectLater(
+        vault.delete(reference, context),
         throwsA(isA<CredentialVaultInputException>()),
       );
     });
@@ -311,10 +404,7 @@ CredentialVaultAdapter _scopedVault(
   store: store,
   providerId: 'provider.test',
   ownerResolver: ownerResolver,
-  revocationHandler: ScopedCredentialRevocationHandler(
-    ownerResolver: ownerResolver,
-    invalidator: invalidator,
-  ),
+  invalidator: invalidator,
 );
 
 OperationContext _context({
@@ -348,24 +438,10 @@ final class _MemorySecureSecretStore implements SecureSecretStore {
   }
 }
 
-final class _MemoryCredentialRevocationHandler
-    implements CredentialRevocationHandler {
-  final List<CredentialReference> invalidated = <CredentialReference>[];
-
-  @override
-  Future<void> invalidate(
-    CredentialReference reference,
-    OperationContext context,
-  ) async {
-    context.checkActive();
-    invalidated.add(reference);
-  }
-}
-
 final class _MemoryCredentialOwnerResolver implements CredentialOwnerResolver {
   _MemoryCredentialOwnerResolver(this.owners);
 
-  final List<CredentialOwner> owners;
+  List<CredentialOwner> owners;
   final List<CredentialOwner> revoked = <CredentialOwner>[];
   bool cancelAfterRevoke = false;
 

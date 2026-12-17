@@ -14,20 +14,25 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
     required SecureSecretStore store,
     required String providerId,
     required CredentialOwnerResolver ownerResolver,
-    required CredentialRevocationHandler revocationHandler,
+    required SourceInvalidationPort invalidator,
     Random? random,
   }) : _store = store,
        _providerId = _validateProviderId(providerId),
        _ownerResolver = ownerResolver,
-       _revocationHandler = revocationHandler,
+       _revocationHandler = ScopedCredentialRevocationHandler(
+         ownerResolver: ownerResolver,
+         invalidator: invalidator,
+       ),
        _random = random ?? Random.secure();
 
   static const _keyPrefix = 'dashboard.credentials.v1';
   final SecureSecretStore _store;
   final String _providerId;
   final CredentialOwnerResolver _ownerResolver;
-  final CredentialRevocationHandler _revocationHandler;
+  final ScopedCredentialRevocationHandler _revocationHandler;
   final Random _random;
+  final Map<String, _PendingCredentialWrite> _pendingWrites =
+      <String, _PendingCredentialWrite>{};
 
   @override
   Future<CredentialReference> put(
@@ -49,13 +54,21 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
       _checkContext(context);
       await _store.write(_key(reference), base64Encode(bytes));
       stored = true;
+      _pendingWrites[reference.id] = _PendingCredentialWrite(
+        projectId: context.projectId!,
+        profileId: profileId,
+      );
       _checkContext(context);
       return reference;
     } on OperationCancelled {
-      if (stored) await _deleteAfterInterruptedWrite(reference!);
+      if (stored && await _deleteAfterInterruptedWrite(reference!)) {
+        _pendingWrites.remove(reference.id);
+      }
       rethrow;
     } on OperationDeadlineExceeded {
-      if (stored) await _deleteAfterInterruptedWrite(reference!);
+      if (stored && await _deleteAfterInterruptedWrite(reference!)) {
+        _pendingWrites.remove(reference.id);
+      }
       rethrow;
     } on CredentialVaultInputException {
       rethrow;
@@ -124,6 +137,85 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
     }
   }
 
+  @override
+  Future<void> confirmAttachment(
+    CredentialReference reference,
+    String profileId,
+    OperationContext context,
+  ) async {
+    _checkContext(context);
+    _validateReference(reference);
+    final proof = _requirePendingWrite(reference, profileId, context);
+    try {
+      final owners = await _resolveOwners(reference, context);
+      _checkContext(context);
+      final attached =
+          owners.length == 1 &&
+          owners.single.projectId == proof.projectId &&
+          owners.single.profileId == proof.profileId;
+      if (!attached) throw const CredentialVaultInputException();
+      _pendingWrites.remove(reference.id);
+    } on OperationCancelled {
+      rethrow;
+    } on OperationDeadlineExceeded {
+      rethrow;
+    } on CredentialVaultInputException {
+      rethrow;
+    } catch (_) {
+      throw CredentialVaultStorageException(context.correlationId);
+    }
+  }
+
+  @override
+  Future<void> rollbackUnattached(
+    CredentialReference reference,
+    String profileId,
+    OperationContext context,
+  ) async {
+    _checkContext(context);
+    _validateReference(reference);
+    _requirePendingWrite(reference, profileId, context);
+    try {
+      _requireNoPersistedOwners(await _ownerResolver.resolveOwners(
+        reference,
+        context,
+      ));
+      _checkContext(context);
+      await _store.delete(_key(reference));
+      _pendingWrites.remove(reference.id);
+    } on OperationCancelled {
+      rethrow;
+    } on OperationDeadlineExceeded {
+      rethrow;
+    } on CredentialVaultInputException {
+      rethrow;
+    } catch (_) {
+      throw CredentialVaultStorageException(context.correlationId);
+    }
+  }
+
+  _PendingCredentialWrite _requirePendingWrite(
+    CredentialReference reference,
+    String profileId,
+    OperationContext context,
+  ) {
+    final projectId = context.projectId;
+    final proof = _pendingWrites[reference.id];
+    if (projectId == null ||
+        projectId.isEmpty ||
+        profileId.isEmpty ||
+        proof == null ||
+        proof.projectId != projectId ||
+        proof.profileId != profileId) {
+      throw const CredentialVaultInputException();
+    }
+    return proof;
+  }
+
+  void _requireNoPersistedOwners(List<CredentialOwner> owners) {
+    if (owners.isNotEmpty) throw const CredentialVaultInputException();
+  }
+
   void _checkContext(OperationContext context) => context.checkActive();
 
   Future<List<CredentialOwner>> _resolveOwners(
@@ -160,15 +252,17 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
   String _key(CredentialReference reference) =>
       '$_keyPrefix.$_providerId.${reference.id}';
 
-  Future<void> _deleteAfterInterruptedWrite(
+  Future<bool> _deleteAfterInterruptedWrite(
     CredentialReference reference,
   ) async {
     try {
       await _store.delete(_key(reference));
+      return true;
     } catch (_) {
       // Preserve the cancellation/deadline signal and avoid exposing backend
       // errors that could contain sensitive data. The backend must also expire
       // orphaned credentials through its OS-managed lifecycle policy.
+      return false;
     }
   }
 
@@ -193,8 +287,7 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
 /// stops the operation;
 /// the vault entry is retained. A credential shared across profiles is removed
 /// only after every matching profile has been detached and invalidated.
-final class ScopedCredentialRevocationHandler
-    implements CredentialRevocationHandler {
+final class ScopedCredentialRevocationHandler {
   const ScopedCredentialRevocationHandler({
     required CredentialOwnerResolver ownerResolver,
     required SourceInvalidationPort invalidator,
@@ -204,7 +297,6 @@ final class ScopedCredentialRevocationHandler
   final CredentialOwnerResolver _ownerResolver;
   final SourceInvalidationPort _invalidator;
 
-  @override
   Future<void> invalidate(
     CredentialReference reference,
     OperationContext context,
@@ -281,14 +373,6 @@ final class ScopedCredentialRevocationHandler
   }
 }
 
-/// Invalidates active sessions and scoped caches after a credential is cleared.
-abstract interface class CredentialRevocationHandler {
-  Future<void> invalidate(
-    CredentialReference reference,
-    OperationContext context,
-  );
-}
-
 /// Safe error for malformed references and invalid input.
 final class CredentialVaultInputException implements Exception {
   const CredentialVaultInputException();
@@ -302,4 +386,14 @@ final class CredentialVaultStorageException implements Exception {
   final String correlationId;
   @override
   String toString() => 'Credential vault storage failed ($correlationId)';
+}
+
+final class _PendingCredentialWrite {
+  const _PendingCredentialWrite({
+    required this.projectId,
+    required this.profileId,
+  });
+
+  final String projectId;
+  final String profileId;
 }
