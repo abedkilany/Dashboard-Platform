@@ -1,4 +1,5 @@
 import '../operation/operation_context.dart';
+import 'connection_parameter_value.dart';
 import 'connection_profile.dart';
 
 abstract interface class ConnectionProfilePort {
@@ -15,5 +16,5 @@ final class ConnectionProfileDraft {
   final String name;
   final String providerId;
   final Uri endpoint;
-  final Map<String, String> parameters;
+  final Map<String, ConnectionParameterValue?> parameters;
 }
