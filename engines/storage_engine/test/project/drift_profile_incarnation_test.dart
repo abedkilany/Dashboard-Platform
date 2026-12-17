@@ -86,12 +86,7 @@ void main() {
         (await profiles.getById('db', context))?.incarnationId,
         old.incarnationId,
       );
-      await profiles.delete(
-        old.id,
-        old.incarnationId,
-        old.revision,
-        context,
-      );
+      await profiles.delete(old.id, old.incarnationId, old.revision, context);
       final fresh = await profiles.create(
         ConnectionProfileDraft(
           id: old.id,

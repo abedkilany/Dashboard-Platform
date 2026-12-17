@@ -184,12 +184,7 @@ void main() {
       recreated.incarnationId,
     );
     await expectLater(
-      profiles.delete(
-        first.id,
-        first.incarnationId,
-        first.revision,
-        context,
-      ),
+      profiles.delete(first.id, first.incarnationId, first.revision, context),
       throwsA(
         isA<StorageException>().having(
           (error) => error.code,

@@ -2,9 +2,9 @@
 
 **Status: PARTIAL — submitted for independent architect review; D01 is not accepted.** No tests or builds were run.
 
-**Session start:** 2026-12-17 16:39:10 UTC (owner-confirmed Luna 6 High).  
-**Pinned main:** `ed42a7e5db68b19498000a089d485dfc092d46dd`.  
-**Pinned PR #2 parent:** `793b880ebb5b4aae9f651ed92af3d85ca4b7a239`.  
+**Session start:** 2026-12-17 16:39:10 UTC (owner-confirmed Luna 6 High).
+**Pinned main:** `ed42a7e5db68b19498000a089d485dfc092d46dd`.
+**Pinned PR #2 parent:** `793b880ebb5b4aae9f651ed92af3d85ca4b7a239`.
 **S03 reservation:** `8b2b015cc8a0456b8084e7c98775933311dfb7fb`; manifest blob `a5653c64b7685e03ad39ebfbd60827632aac8f0d`; external SHA-256 `c6e3cc5f8ef9429c25cbcb8da403c36f7bee3e42a712bc0772b87c7f03d5ba6c`; guard baseline `793b880ebb5b4aae9f651ed92af3d85ca4b7a239`.
 
 ## Repair lanes
