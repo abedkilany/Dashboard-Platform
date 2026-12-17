@@ -13,8 +13,8 @@ void main() {
     expect(driver.values, isEmpty);
   });
 
-  test('native factory refuses a missing OS secure-store driver', () {
-    expect(() => createSecureSecretStore(), throwsA(isA<StateError>()));
+  test('native factory uses the secure-storage plugin by default', () {
+    expect(createSecureSecretStore(), isA<NativeSecureSecretStore>());
   });
 
   test(

@@ -23,12 +23,10 @@ void main() {
       'stores only an opaque reference and reads the original bytes',
       () async {
         final secretBytes = <int>[0, 1, 127, 255];
-        final reference = await vault.put(
-          'profile-1',
-          SecretMaterial(secretBytes),
-          _context(),
-        );
+        final secret = SecretMaterial(secretBytes);
+        final reference = await vault.put('profile-1', secret, _context());
 
+        expect(secret.isDisposed, isTrue);
         expect(reference.providerId, 'provider.test');
         expect(reference.id, isNotEmpty);
         expect(store.values.values.single, isNot(contains('profile-1')));
@@ -79,10 +77,11 @@ void main() {
 
     test('does not write when the operation was cancelled', () async {
       final cancellation = CancellationToken()..cancel();
+      final secret = SecretMaterial([1]);
       await expectLater(
         vault.put(
           'profile-1',
-          SecretMaterial([1]),
+          secret,
           OperationContext(
             correlationId: 'test-correlation',
             cancellation: cancellation,
@@ -92,6 +91,7 @@ void main() {
         throwsA(isA<OperationCancelled>()),
       );
       expect(store.values, isEmpty);
+      expect(secret.isDisposed, isTrue);
     });
 
     test('maps backend failures to a redacted safe error', () async {

@@ -32,32 +32,34 @@ final class CredentialVaultAdapter implements CredentialVaultPort {
     SecretMaterial secret,
     OperationContext context,
   ) async {
-    _checkContext(context);
-    if (profileId.trim().isEmpty) {
-      throw const CredentialVaultInputException();
-    }
-    final id = _newId();
-    final reference = CredentialReference(id: id, providerId: _providerId);
-    final bytes = secret.exposeForVault();
+    List<int>? bytes;
+    CredentialReference? reference;
     var stored = false;
     try {
+      _checkContext(context);
+      if (profileId.trim().isEmpty) {
+        throw const CredentialVaultInputException();
+      }
+      reference = CredentialReference(id: _newId(), providerId: _providerId);
+      bytes = secret.exposeForVault();
       _checkContext(context);
       await _store.write(_key(reference), base64Encode(bytes));
       stored = true;
       _checkContext(context);
       return reference;
     } on OperationCancelled {
-      if (stored) await _deleteAfterInterruptedWrite(reference);
+      if (stored) await _deleteAfterInterruptedWrite(reference!);
       rethrow;
     } on OperationDeadlineExceeded {
-      if (stored) await _deleteAfterInterruptedWrite(reference);
+      if (stored) await _deleteAfterInterruptedWrite(reference!);
       rethrow;
     } on CredentialVaultInputException {
       rethrow;
     } catch (_) {
       throw CredentialVaultStorageException(context.correlationId);
     } finally {
-      bytes.fillRange(0, bytes.length, 0);
+      if (bytes != null) bytes.fillRange(0, bytes.length, 0);
+      secret.dispose();
     }
   }
 
