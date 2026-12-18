@@ -40,6 +40,7 @@ final class _RegisteredAuthorizedVisualViewState
     extends State<RegisteredAuthorizedVisualView> {
   StreamSubscription<QueryResultRevocation>? _revocations;
   Timer? _timer;
+  Timer? _expiryTimer;
   RegisteredVisualLease? _lease;
   bool _checking = false;
   bool _invalidated = false;
@@ -65,6 +66,7 @@ final class _RegisteredAuthorizedVisualViewState
       );
       _generation++;
       _lease = null;
+      _expiryTimer?.cancel();
       _checking = false;
       _invalidated = false;
       _watchRevocations();
@@ -106,6 +108,7 @@ final class _RegisteredAuthorizedVisualViewState
     // A stored payload is never carried across an asynchronous authorization
     // check. A stalled or late response cannot extend visibility.
     if (_lease != null) {
+      _expiryTimer?.cancel();
       setState(() => _lease = null);
     }
     try {
@@ -133,6 +136,7 @@ final class _RegisteredAuthorizedVisualViewState
         _lease = resolved.value;
         _invalidated = false;
       });
+      _scheduleExpiry(resolved.value);
     } catch (_) {
       if (!mounted || generation != _generation) return;
       _checking = false;
@@ -157,6 +161,8 @@ final class _RegisteredAuthorizedVisualViewState
     if (!mounted || _invalidated) return;
     _generation++;
     _checking = false;
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
     final previous = _lease;
     _lease = null;
     _invalidated = true;
@@ -166,10 +172,24 @@ final class _RegisteredAuthorizedVisualViewState
     }
   }
 
+  void _scheduleExpiry(RegisteredVisualLease lease) {
+    _expiryTimer?.cancel();
+    final expiresAt = lease.expiresAt.isBefore(widget.context.deadlineUtc)
+        ? lease.expiresAt
+        : widget.context.deadlineUtc;
+    final remaining = expiresAt.difference(DateTime.now().toUtc());
+    if (remaining <= Duration.zero) {
+      _hideAndRelease();
+      return;
+    }
+    _expiryTimer = Timer(remaining, _hideAndRelease);
+  }
+
   @override
   void dispose() {
     _generation++;
     _timer?.cancel();
+    _expiryTimer?.cancel();
     _revocations?.cancel();
     unawaited(widget.visualPort.releaseVisual(widget.visual, widget.context));
     super.dispose();
