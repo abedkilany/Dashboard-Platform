@@ -58,12 +58,21 @@ final class CatalogDiscoveryService {
     )) {
       return _access.rejected<Page<CatalogDatabase>>('catalog.source.stale');
     }
-    const scope = 'catalog:databases';
+    final cursorBinding = CatalogCursorBinding(
+      session: session,
+      projectId: generation.projectId,
+      principalId: context.principalId ?? '',
+      roleId: context.roleId,
+      generation: generation,
+      resources: <SecurityResource>[resource],
+      operation: 'listDatabases',
+      purpose: 'catalog.read',
+      pageLimit: page.limit,
+      grantRevisions: <String>[before],
+    );
     final cursor = _cursors.resolve(
       page.cursor,
-      generation: generation,
-      scope: scope,
-      grantRevision: before,
+      binding: cursorBinding,
     );
     if (page.cursor != null && cursor == null) {
       return _access.rejected<Page<CatalogDatabase>>('catalog.cursor.stale');
@@ -101,9 +110,7 @@ final class CatalogDiscoveryService {
           ? null
           : _cursors.issue(
               providerCursor: value.nextCursor!,
-              generation: generation,
-              scope: scope,
-              grantRevision: before,
+              binding: cursorBinding,
             );
       return EngineResult<Page<CatalogDatabase>>.success(
         Page<CatalogDatabase>(items: value.items, nextCursor: nextCursor),
@@ -157,13 +164,21 @@ final class CatalogDiscoveryService {
     )) {
       return _access.rejected<SchemaSnapshot>('catalog.source.stale');
     }
-    final scope = 'catalog:schema:${generation.sourceId}:$databaseId';
-    final cursorGrantRevision = '$sourceBefore:$databaseBefore';
+    final cursorBinding = CatalogCursorBinding(
+      session: session,
+      projectId: generation.projectId,
+      principalId: context.principalId ?? '',
+      roleId: context.roleId,
+      generation: generation,
+      resources: <SecurityResource>[sourceResource, databaseResource],
+      operation: 'schema',
+      purpose: 'catalog.read',
+      pageLimit: page.limit,
+      grantRevisions: <String>[sourceBefore, databaseBefore],
+    );
     final cursor = _cursors.resolve(
       page.cursor,
-      generation: generation,
-      scope: scope,
-      grantRevision: cursorGrantRevision,
+      binding: cursorBinding,
     );
     if (page.cursor != null && cursor == null) {
       return _access.rejected<SchemaSnapshot>('catalog.cursor.stale');
@@ -208,9 +223,7 @@ final class CatalogDiscoveryService {
           ? null
           : _cursors.issue(
               providerCursor: value.nextCursor!,
-              generation: generation,
-              scope: scope,
-              grantRevision: cursorGrantRevision,
+              binding: cursorBinding,
               fingerprint: value.fingerprint,
               schemaRevision: value.revision,
             );

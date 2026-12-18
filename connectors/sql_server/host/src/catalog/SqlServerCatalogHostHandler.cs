@@ -42,7 +42,9 @@ internal sealed class SqlServerCatalogHostHandler
 
             var snapshot = await ReadDatabaseSnapshotAsync(
                 session.Connection, cancellationToken).ConfigureAwait(false);
-            var offset = ResolveOffset(page.Cursor, sessionId, generation, "databases", snapshot.Fingerprint);
+            var offset = ResolveOffset(
+                page.Cursor, sessionId, generation, "listDatabases", "databases",
+                snapshot.Fingerprint, page.Limit);
             if (offset > snapshot.Items.Count)
                 throw new InvalidDataException("Invalid catalog continuation.");
 
@@ -58,7 +60,8 @@ internal sealed class SqlServerCatalogHostHandler
             var nextOffset = offset + items.Length;
             var nextCursor = nextOffset < snapshot.Items.Count
                 ? SqlServerCatalogCursorRegistry.Create(
-                    sessionId, generation, "databases", snapshot.Fingerprint, nextOffset)
+                    sessionId, generation, "listDatabases", "databases",
+                    snapshot.Fingerprint, page.Limit, nextOffset)
                 : null;
             var result = new { items, nextCursor };
             EnsurePagePayloadBounded(result);
@@ -111,7 +114,9 @@ internal sealed class SqlServerCatalogHostHandler
                 database,
                 SqlServerCatalogIdentity.QuoteIdentifier(database),
                 cancellationToken).ConfigureAwait(false);
-            var offset = ResolveOffset(page.Cursor, sessionId, generation, databaseId, catalog.Fingerprint);
+            var offset = ResolveOffset(
+                page.Cursor, sessionId, generation, "schema", databaseId,
+                catalog.Fingerprint, page.Limit);
             if (offset > catalog.Objects.Count)
                 throw new InvalidDataException("Invalid catalog continuation.");
 
@@ -143,7 +148,8 @@ internal sealed class SqlServerCatalogHostHandler
             var nextOffset = offset + objects.Length;
             var nextCursor = nextOffset < catalog.Objects.Count
                 ? SqlServerCatalogCursorRegistry.Create(
-                    sessionId, generation, databaseId, catalog.Fingerprint, nextOffset)
+                    sessionId, generation, "schema", databaseId,
+                    catalog.Fingerprint, page.Limit, nextOffset)
                 : null;
             var result = new
             {
@@ -219,12 +225,15 @@ internal sealed class SqlServerCatalogHostHandler
         string? cursor,
         string sessionId,
         JsonElement generation,
+        string operation,
         string resourceId,
-        string fingerprint)
+        string fingerprint,
+        int pageLimit)
     {
         if (cursor is null) return 0;
         if (!SqlServerCatalogCursorRegistry.TryResolve(
-            cursor, sessionId, generation, resourceId, fingerprint, out var offset))
+            cursor, sessionId, generation, operation, resourceId, fingerprint,
+            pageLimit, out var offset))
             throw new InvalidDataException("Invalid or stale catalog continuation.");
         return offset;
     }

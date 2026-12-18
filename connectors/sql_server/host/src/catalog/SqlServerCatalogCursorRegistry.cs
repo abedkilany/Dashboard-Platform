@@ -20,13 +20,17 @@ internal static class SqlServerCatalogCursorRegistry
     internal static string Create(
         string sessionId,
         JsonElement generation,
+        string operation,
         string resourceId,
         string fingerprint,
+        int pageLimit,
         int offset)
     {
         if (string.IsNullOrWhiteSpace(sessionId)
+            || string.IsNullOrWhiteSpace(operation)
             || string.IsNullOrWhiteSpace(resourceId)
             || string.IsNullOrWhiteSpace(fingerprint)
+            || pageLimit < 1 || pageLimit > 500
             || offset < 1)
             throw new ArgumentException("Invalid catalog continuation state.");
 
@@ -42,8 +46,10 @@ internal static class SqlServerCatalogCursorRegistry
             var entry = new Entry(
                 sessionId,
                 GenerationKey(generation),
+                operation,
                 resourceId,
                 fingerprint,
+                pageLimit,
                 offset,
                 now.Add(Lifetime));
             if (!Entries.TryAdd(token, entry))
@@ -56,8 +62,10 @@ internal static class SqlServerCatalogCursorRegistry
         string? token,
         string sessionId,
         JsonElement generation,
+        string operation,
         string resourceId,
         string fingerprint,
+        int pageLimit,
         out int offset)
     {
         offset = 0;
@@ -74,8 +82,10 @@ internal static class SqlServerCatalogCursorRegistry
         }
         if (!string.Equals(entry.SessionId, sessionId, StringComparison.Ordinal)
             || !string.Equals(entry.Generation, GenerationKey(generation), StringComparison.Ordinal)
+            || !string.Equals(entry.Operation, operation, StringComparison.Ordinal)
             || !string.Equals(entry.ResourceId, resourceId, StringComparison.Ordinal)
-            || !string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal))
+            || !string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal)
+            || entry.PageLimit != pageLimit)
             return false;
 
         offset = entry.Offset;
@@ -119,8 +129,10 @@ internal static class SqlServerCatalogCursorRegistry
     private sealed record Entry(
         string SessionId,
         string Generation,
+        string Operation,
         string ResourceId,
         string Fingerprint,
+        int PageLimit,
         int Offset,
         DateTimeOffset ExpiresAt);
 }

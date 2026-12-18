@@ -15,12 +15,14 @@ final testGeneration = SourceGenerationStamp(
 OperationContext testContext({
   CancellationToken? cancellation,
   String? principalId = 'principal-1',
+  String? roleId,
   int? modelRevision = 1,
 }) =>
     OperationContext(
       correlationId: 'request-1',
       projectId: 'project-1',
       principalId: principalId,
+      roleId: roleId,
       modelRevision: modelRevision,
       sourceScope: const <String>['source-1'],
       cancellation: cancellation ?? CancellationToken(),
@@ -76,9 +78,14 @@ CatalogAccessGuard _access(TestProfiles profiles, TestPermissions permissions) =
     );
 
 class TestConnector implements ConnectorPort {
-  TestConnector({this.schemaOverride, this.schemaPages});
+  TestConnector({
+    this.schemaOverride,
+    this.schemaPages,
+    this.databaseNextCursor,
+  });
   final SchemaSnapshot? schemaOverride;
   final List<SchemaSnapshot>? schemaPages;
+  final String? databaseNextCursor;
   int listCalls = 0;
   int schemaCalls = 0;
 
@@ -99,6 +106,7 @@ class TestConnector implements ConnectorPort {
             name: 'Warehouse',
           ),
         ],
+        nextCursor: databaseNextCursor,
       ),
     );
   }
@@ -202,12 +210,15 @@ class TestPermissions implements PermissionAuthorizationPort {
     this.granted = false,
     this.changingRevision = false,
     this.changingBetweenPages = false,
+    this.changingPolicyBetweenPages = false,
   });
   final bool granted;
   final bool changingRevision;
   final bool changingBetweenPages;
+  final bool changingPolicyBetweenPages;
   int _calls = 0;
-  final Map<String, (SessionRef, RequiredScope, int)> _issued = {};
+  final Map<String, (SessionRef, RequiredScope, int, String?, String?, int)>
+  _issued = {};
 
   @override
   Future<EngineResult<PermissionGrantRef>> authorizeRead(
@@ -229,10 +240,18 @@ class TestPermissions implements PermissionAuthorizationPort {
         : changingBetweenPages && _calls > 4
         ? 2
         : 1;
+    final policyRevision = changingPolicyBetweenPages && _calls > 4 ? 2 : 1;
     final ref = PermissionGrantRef(
       'fixture-grant-reference-${version.toString().padLeft(4, '0')}',
     );
-    _issued[ref.value] = (session, scope, version);
+    _issued[ref.value] = (
+      session,
+      scope,
+      version,
+      context.principalId,
+      context.roleId,
+      policyRevision,
+    );
     return EngineResult<PermissionGrantRef>.success(ref);
   }
 
@@ -256,10 +275,10 @@ class TestPermissions implements PermissionAuthorizationPort {
         ref: grant,
         session: issued.$1,
         generation: testGeneration,
-        principalId: 'principal-1',
-        roleId: null,
+        principalId: issued.$4 ?? 'missing-principal',
+        roleId: issued.$5,
         scope: issued.$2,
-        policyRevision: 1,
+        policyRevision: issued.$6,
         grantRevision: issued.$3,
         checkedAt: now,
         expiresAt: now.add(const Duration(seconds: 10)),
