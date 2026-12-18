@@ -58,10 +58,10 @@ void main() {
     );
     final columns = step.structuredArgs['columns']! as ListTransformArgument;
     expect(columns.values, hasLength(2));
-    expect(plan.steps.last.inputRefs.map((ref) => ref.id), [
-      'group',
-      'input-b',
-    ]);
+    expect(
+      plan.steps.last.inputRefs.map((ref) => ref.id),
+      ['group', 'input-b'],
+    );
     expect(() => columns.values.clear(), throwsUnsupportedError);
   });
 
