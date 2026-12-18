@@ -2,6 +2,8 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:test/test.dart';
 
 import '../../lib/src/basic/basic_distinct_quality.dart';
+import '../../lib/src/basic/basic_error_aware_operators.dart';
+import '../../lib/src/basic/basic_error_side_channel.dart';
 import '../../lib/src/basic/basic_filter_sort.dart';
 import '../../lib/src/basic/basic_operator_descriptor.dart';
 import '../../lib/src/basic/basic_types.dart';
@@ -126,7 +128,10 @@ void main() {
       expect(report.sampleRowCount, 3);
       expect(report.errorRowCount, 1);
       expect(report.errorRows.single.rowIndex, 1);
-      expect(report.errorRows.single.values, input.rows[1]);
+      expect(report.errorRows.single.values, const <TypedValue>[
+        NullValue(),
+        TextValue('invalid'),
+      ]);
       expect(report.issues.single.code, 'type_mismatch');
       expect(report.errorReasons, const <String, int>{'type_mismatch': 1});
       expect(input.rows, hasLength(3));
@@ -151,6 +156,7 @@ void main() {
       );
       expect(report.errorRowCount, 1);
       expect(report.errorRows.single.rowIndex, 1);
+      expect(report.errorRows.single.values, const <TypedValue>[NullValue()]);
       expect(report.errorReasons, const <String, int>{'conversion_failed': 1});
       expect(report.issues.single.code, 'conversion_failed');
     });
@@ -172,7 +178,7 @@ void main() {
       expect(report.errorReasons, isEmpty);
     });
 
-    test('rejects unsafe side-channel markers and bounds discovered rows', () {
+    test('rejects invalid side-channel markers and fails on overflow', () {
       final input = batch(
         columns: const <QueryColumn>[
           QueryColumn(id: 'n', name: 'N', logicalType: 'integer'),
@@ -196,17 +202,298 @@ void main() {
         ),
         throwsA(isA<BasicOperatorFailure>()),
       );
-      final bounded = BasicDistinctQuality.discoverRowsWithErrors(
-        input: input,
-        maxErrorRows: 1,
-        maxIssueRecords: 1,
+      expect(
+        () => BasicDistinctQuality.discoverRowsWithErrors(
+          input: input,
+          maxErrorRows: 1,
+          context: context(),
+        ),
+        throwsA(isA<BasicOperatorFailure>()),
+      );
+      expect(
+        () => BasicDistinctQuality.discoverRowsWithErrors(
+          input: input,
+          maxIssueRecords: 1,
+          context: context(),
+        ),
+        throwsA(isA<BasicOperatorFailure>()),
+      );
+    });
+
+    test(
+      'restricts error selection and separates profile errors from nulls',
+      () {
+        final input = batch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'n', name: 'N', logicalType: 'integer'),
+            QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[NullValue(), TextValue('valid')],
+          ],
+        );
+        const error = BasicRowIssue(
+          rowIndex: 0,
+          columnId: 'n',
+          code: 'conversion_invalid_value',
+        );
+        final restricted = BasicDistinctQuality.discoverRowsWithErrors(
+          input: input,
+          columnIds: const <String>['label'],
+          inputErrorIssues: const <BasicRowIssue>[error],
+          context: context(),
+        );
+        expect(restricted.errorRowCount, 0);
+        final profile = BasicDistinctQuality.analyzeQuality(
+          input: input,
+          columnIds: const <String>['n'],
+          inputErrorIssues: const <BasicRowIssue>[error],
+          context: context(),
+        );
+        expect(profile.columns.single.nullCount, 0);
+        expect(profile.columns.single.errorCount, 1);
+        expect(profile.columns.single.errorReasons, const <String, int>{
+          'conversion_invalid_value': 1,
+        });
+      },
+    );
+
+    test('masks converted issue cells and maps only safe B05 codes', () {
+      final raw = batch(
+        columns: integerColumn,
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('private-invalid-value')],
+        ],
+      );
+      final page = BasicErrorSideChannel.fromBasicIssues(
+        raw,
+        const <BasicRowIssue>[
+          BasicRowIssue(
+            rowIndex: 0,
+            columnId: 'n',
+            code: 'conversion_invalid_value',
+          ),
+        ],
         context: context(),
       );
-      expect(bounded.errorRowCount, 2);
-      expect(bounded.errorRows, hasLength(1));
-      expect(bounded.errorRowsTruncated, isTrue);
-      expect(bounded.issuesTruncated, isTrue);
+      expect(page.batch.rows.single, const <TypedValue>[NullValue()]);
+      expect(page.issues.single.code, 'conversion.invalid');
+      expect(page.issues.single.rowIndex, 0);
+      expect(page.issues.single.columnId, 'n');
+      expect(
+        BasicErrorSideChannel.toBasicIssues(page).single.code,
+        'conversion_invalid_value',
+      );
+      expect(
+        const BasicRowIssue(
+          rowIndex: 0,
+          columnId: 'n',
+          code: 'raw exception',
+        ).toTransformErrorCode(),
+        'operator.error',
+      );
+      expect(
+        () => BasicErrorSideChannel.fromBasicIssues(raw, const <BasicRowIssue>[
+          BasicRowIssue(rowIndex: 0, columnId: 'n', code: 'type_mismatch'),
+          BasicRowIssue(
+            rowIndex: 0,
+            columnId: 'n',
+            code: 'conversion_invalid_value',
+          ),
+        ], context: context()),
+        throwsA(isA<BasicOperatorFailure>()),
+      );
     });
+
+    test('restricted error selection preserves all row issues in B05 form', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'n', name: 'N', logicalType: 'integer'),
+          QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('bad-number'), IntegerValue(7)],
+          <TypedValue>[IntegerValue(1), TextValue('clean')],
+        ],
+      );
+      final inputPage = BasicErrorSideChannel.fromBasicIssues(
+        input,
+        const <BasicRowIssue>[
+          BasicRowIssue(rowIndex: 0, columnId: 'label', code: 'type_mismatch'),
+        ],
+        context: context(),
+      );
+      final selected = BasicErrorAwareOperators.selectRowsWithErrors(
+        input: inputPage,
+        columnIds: const <String>['n'],
+        context: context(),
+      );
+      expect(selected.batch.rows, const <List<TypedValue>>[
+        <TypedValue>[NullValue(), NullValue()],
+      ]);
+      expect(selected.issues, hasLength(2));
+      expect(selected.issues.map((issue) => issue.columnId), <String>[
+        'n',
+        'label',
+      ]);
+      expect(selected.issues.map((issue) => issue.rowIndex), <int>[0, 0]);
+      expect(selected.issues.map((issue) => issue.code), <String>[
+        'conversion.invalid',
+        'conversion.invalid',
+      ]);
+    });
+
+    test('error-aware projection and filter remap retained issues', () {
+      final raw = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'n', name: 'N', logicalType: 'integer'),
+          QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[IntegerValue(1), TextValue('bad')],
+          <TypedValue>[IntegerValue(2), TextValue('keep')],
+        ],
+      );
+      final page = BasicErrorSideChannel.fromBasicIssues(
+        raw,
+        const <BasicRowIssue>[
+          BasicRowIssue(rowIndex: 0, columnId: 'label', code: 'operator_error'),
+        ],
+        context: context(),
+      );
+      final projected = BasicErrorAwareOperators.selectColumns(
+        input: page,
+        columnIds: const <String>['label'],
+        context: context(),
+      );
+      expect(projected.issues, hasLength(1));
+      expect(projected.batch.rows.first.single, isA<NullValue>());
+
+      final filtered = BasicErrorAwareOperators.filterRows(
+        input: page,
+        predicate: const BasicPredicateLeaf(
+          columnId: 'n',
+          operatorId: 'eq',
+          value: IntegerValue(2),
+        ),
+        context: context(),
+      );
+      expect(filtered.batch.rows, const <List<TypedValue>>[
+        <TypedValue>[IntegerValue(2), TextValue('keep')],
+      ]);
+      expect(filtered.issues, isEmpty);
+
+      final laterIssue = BasicErrorSideChannel.fromBasicIssues(
+        batch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'n', name: 'N', logicalType: 'integer'),
+            QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[IntegerValue(1), TextValue('clean')],
+            <TypedValue>[IntegerValue(2), TextValue('bad')],
+          ],
+        ),
+        const <BasicRowIssue>[
+          BasicRowIssue(rowIndex: 1, columnId: 'label', code: 'operator_error'),
+        ],
+        context: context(),
+      );
+      final reindexed = BasicErrorAwareOperators.filterRows(
+        input: laterIssue,
+        predicate: const BasicPredicateLeaf(
+          columnId: 'n',
+          operatorId: 'eq',
+          value: IntegerValue(2),
+        ),
+        context: context(),
+      );
+      expect(reindexed.issues.single.rowIndex, 0);
+      expect(reindexed.issues.single.columnId, 'label');
+      expect(reindexed.batch.rows.single.last, isA<NullValue>());
+    });
+
+    test('fails closed when a predicate reads an error cell', () {
+      final raw = batch(
+        columns: integerColumn,
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('not-an-integer')],
+        ],
+      );
+      final page = BasicErrorSideChannel.fromBasicIssues(
+        raw,
+        const <BasicRowIssue>[
+          BasicRowIssue(rowIndex: 0, columnId: 'n', code: 'type_mismatch'),
+        ],
+        context: context(),
+      );
+      expect(
+        () => BasicErrorAwareOperators.filterRows(
+          input: page,
+          predicate: const BasicPredicateLeaf(
+            columnId: 'n',
+            operatorId: 'eq',
+            value: IntegerValue(1),
+          ),
+          context: context(),
+        ),
+        throwsA(isA<BasicOperatorFailure>()),
+      );
+    });
+
+    test(
+      'error-aware conversion masks invalid cells and preserves clean cells',
+      () {
+        final input = BasicErrorSideChannel.fromBasicIssues(
+          batch(
+            columns: const <QueryColumn>[
+              QueryColumn(id: 'n', name: 'N', logicalType: 'text'),
+            ],
+            rows: const <List<TypedValue>>[
+              <TypedValue>[TextValue('12')],
+              <TypedValue>[TextValue('private-invalid')],
+            ],
+          ),
+          const <BasicRowIssue>[],
+          context: context(),
+        );
+        final converted = BasicErrorAwareOperators.convertTypes(
+          input: input,
+          conversions: const <BasicColumnConversion>[
+            BasicColumnConversion(columnId: 'n', targetType: 'integer'),
+          ],
+          context: context(),
+        );
+        expect(converted.batch.rows, const <List<TypedValue>>[
+          <TypedValue>[IntegerValue(12)],
+          <TypedValue>[NullValue()],
+        ]);
+        expect(converted.issues, hasLength(1));
+        expect(converted.issues.single.code, 'conversion.invalid');
+        expect(converted.issues.single.rowIndex, 1);
+        expect(converted.issues.single.columnId, 'n');
+      },
+    );
+
+    test(
+      'normalizes schema-invalid cells before projection can publish them',
+      () {
+        final input = batch(
+          columns: integerColumn,
+          rows: const <List<TypedValue>>[
+            <TypedValue>[TextValue('raw-invalid')],
+          ],
+        );
+        final projected = BasicErrorAwareOperators.selectColumns(
+          input: (batch: input, issues: const <BasicErrorIssue>[]),
+          columnIds: const <String>['n'],
+          context: context(),
+        );
+        expect(projected.batch.rows.single, const <TypedValue>[NullValue()]);
+        expect(projected.issues, hasLength(1));
+        expect(projected.issues.single.code, 'conversion.invalid');
+      },
+    );
   });
 
   group('W02-C0.3.0 basic operator descriptors', () {
