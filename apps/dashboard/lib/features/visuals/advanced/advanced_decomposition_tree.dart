@@ -9,12 +9,12 @@ final class AdvancedDecompositionTree extends StatefulWidget {
   const AdvancedDecompositionTree({
     super.key,
     required this.data,
-    required this.visualId,
+    required this.spec,
     this.onFilterIntent,
   });
 
   final VisualData data;
-  final String visualId;
+  final VisualSpec spec;
   final ValueChanged<FilterIntent>? onFilterIntent;
 
   @override
@@ -129,7 +129,7 @@ final class _AdvancedDecompositionTreeState
   }
 
   FilterIntent? _filterIntent(Map<String, Object?> point) =>
-      DecompositionTreeIntent.fromNode(visualId: widget.visualId, node: point);
+      DecompositionTreeIntent.fromNode(spec: widget.spec, node: point);
 }
 
 final class _TreeStatus extends StatelessWidget {
