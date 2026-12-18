@@ -3,24 +3,291 @@ import 'dart:async';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'catalog_access_guard.dart';
+import 'catalog_discovery_service.dart';
+import 'catalog_preview_guard.dart';
+import 'catalog_preview_result_handoff.dart';
 
-/// Executes only the existing typed preview port and rechecks each handoff.
-/// D03's authorized query binding and W3's operation names remain integration
-/// prerequisites; this class does not construct SQL or query grammar.
+/// Structural injection supplied by D03's trusted query-plan registry.
+typedef AuthorizeCatalogPreview =
+    Future<EngineResult<AuthorizedPlan>> Function({
+      required SessionRef session,
+      required SourceGenerationStamp generation,
+      required DatabaseId databaseId,
+      required TableId tableId,
+      required Projection projection,
+      required PageRequest page,
+      required OperationContext context,
+    });
+
+/// Bounded, single-table preview through D03's registered query-result path.
+/// The raw DiscoveryPort.preview API remains fixture-only and is never used
+/// here to produce a production preview result.
 final class CatalogPreviewService {
   const CatalogPreviewService({
-    required ConnectorPort connector,
-    required DiscoveryPort discovery,
+    required ResolveCurrentCatalogSchema? resolveCurrentSchema,
     required CatalogAccessGuard access,
-  }) : _connector = connector,
-       _discovery = discovery,
-       _access = access;
+    required AuthorizeCatalogPreview? authorizeCatalogPreview,
+    required AuthorizedQueryResultsPort? queryResults,
+  }) : _resolveCurrentSchema = resolveCurrentSchema,
+       _access = access,
+       _authorizeCatalogPreview = authorizeCatalogPreview,
+       _queryResults = queryResults;
 
-  final ConnectorPort _connector;
-  final DiscoveryPort _discovery;
+  final ResolveCurrentCatalogSchema? _resolveCurrentSchema;
   final CatalogAccessGuard _access;
-  static const _maximumPreviewBytes = 1_048_576;
+  final AuthorizeCatalogPreview? _authorizeCatalogPreview;
+  final AuthorizedQueryResultsPort? _queryResults;
 
+  CatalogPreviewGuard get _guard => CatalogPreviewGuard(
+    access: _access,
+    resolveCurrentSchema: _resolveCurrentSchema,
+  );
+
+  CatalogPreviewResultHandoff? get _handoff {
+    final results = _queryResults;
+    return results == null
+        ? null
+        : CatalogPreviewResultHandoff(guard: _guard, queryResults: results);
+  }
+
+  /// Authorizes and executes at most one bounded preview page, yielding its
+  /// registered opaque result reference. The consumer must resolve it again
+  /// at the render boundary and release it when finished.
+  Stream<EngineResult<QueryResultRef>> previewAuthorized({
+    required String profileId,
+    required SourceGenerationStamp generation,
+    required SessionRef session,
+    required DatabaseId databaseId,
+    required TableId tableId,
+    required Projection projection,
+    required PageRequest page,
+    required OperationContext context,
+  }) async* {
+    final guard = _guard;
+    final invalid = guard.validateRequest(
+      profileId: profileId,
+      generation: generation,
+      databaseId: databaseId,
+      tableId: tableId,
+      projection: projection,
+      page: page,
+      context: context,
+    );
+    if (invalid != null) {
+      yield invalid;
+      return;
+    }
+    final resolveSchema = _resolveCurrentSchema;
+    final authorize = _authorizeCatalogPreview;
+    final results = _queryResults;
+    if (resolveSchema == null || authorize == null || results == null) {
+      yield _access.rejected<QueryResultRef>('preview.authority.unavailable');
+      return;
+    }
+    if (!await _access.currentGenerationMatches(
+      profileId, generation, session, context,
+    )) {
+      yield _access.rejected<QueryResultRef>('preview.source.stale');
+      return;
+    }
+    final grants = await guard.readPreviewGrants(
+      session: session,
+      generation: generation,
+      databaseId: databaseId,
+      tableId: tableId,
+      context: context,
+    );
+    if (grants == null) {
+      yield _access.rejected<QueryResultRef>('preview.authorization.unknown');
+      return;
+    }
+    final schema = await guard.resolveSelectedTable(
+      generation: generation,
+      session: session,
+      databaseId: databaseId,
+      tableId: tableId,
+      projection: projection,
+      context: context,
+    );
+    if (schema == null) {
+      yield _access.rejected<QueryResultRef>('preview.schema.stale');
+      return;
+    }
+    if (!await guard.currentBindings(
+      session: session,
+      generation: generation,
+      profileId: profileId,
+      databaseId: databaseId,
+      tableId: tableId,
+      sourceGrant: grants.$1,
+      catalogGrant: grants.$2,
+      previewGrant: grants.$3,
+      context: context,
+    )) {
+      yield _access.rejected<QueryResultRef>('preview.source.stale');
+      return;
+    }
+
+    final authorized = await _safeAuthorize(
+      authorize,
+      session: session,
+      generation: generation,
+      databaseId: databaseId,
+      tableId: tableId,
+      projection: projection,
+      page: page,
+      context: context,
+    );
+    if (authorized is! EngineSuccess<AuthorizedPlan>) {
+      yield _access.rejected<QueryResultRef>('preview.authorization.unknown');
+      return;
+    }
+
+    final iterator = StreamIterator<EngineResult<QueryResultRef>>(
+      results.executeWithProvenance(authorized.value, context),
+    );
+    void cancel() => unawaited(iterator.cancel());
+    context.cancellation.addListener(cancel);
+    QueryResultRef? produced;
+    try {
+      context.checkActive();
+      if (!await iterator.moveNext()) {
+        yield _access.rejected<QueryResultRef>('preview.provider.failed');
+        return;
+      }
+      context.checkActive();
+      final item = iterator.current;
+      if (item is EngineFailed<QueryResultRef>) {
+        yield _access.rejected<QueryResultRef>('preview.provider.failed');
+        return;
+      }
+      final ref = (item as EngineSuccess<QueryResultRef>).value;
+      produced = ref;
+      final lease = await _handoff!.resolveAndValidate(
+        ref: ref,
+        session: session,
+        generation: generation,
+        profileId: profileId,
+        databaseId: databaseId,
+        tableId: tableId,
+        projection: projection,
+        page: page,
+        schemaRevision: schema.revision,
+        sourceGrant: grants.$1,
+        catalogGrant: grants.$2,
+        previewGrant: grants.$3,
+        context: context,
+      );
+      if (lease == null) {
+        await results.releaseResult(ref, context);
+        produced = null;
+        yield _access.rejected<QueryResultRef>('preview.result.invalid');
+        return;
+      }
+      yield EngineResult<QueryResultRef>.success(ref);
+      produced = null; // Ownership transfers to the render boundary.
+    } on OperationCancelled {
+      yield _access.rejected<QueryResultRef>('operation.cancelled');
+    } on OperationDeadlineExceeded {
+      yield _access.rejected<QueryResultRef>('operation.deadline');
+    } catch (_) {
+      yield _access.rejected<QueryResultRef>('preview.provider.failed');
+    } finally {
+      context.cancellation.removeListener(cancel);
+      await iterator.cancel();
+      if (produced != null) {
+        await results.releaseResult(produced!, context);
+      }
+    }
+  }
+
+  /// Trusted render-boundary lookup, with current grants/schema rechecked.
+  Future<EngineResult<QueryResultLease>> resolvePreviewResult({
+    required QueryResultRef ref,
+    required String profileId,
+    required SourceGenerationStamp generation,
+    required SessionRef session,
+    required DatabaseId databaseId,
+    required TableId tableId,
+    required Projection projection,
+    required PageRequest page,
+    required OperationContext context,
+  }) async {
+    final invalid = _guard.validateRequest(
+      profileId: profileId,
+      generation: generation,
+      databaseId: databaseId,
+      tableId: tableId,
+      projection: projection,
+      page: page,
+      context: context,
+    );
+    if (invalid != null) return invalid;
+    final handoff = _handoff;
+    if (handoff == null) {
+      return _access.rejected<QueryResultLease>('preview.authority.unavailable');
+    }
+    final grants = await _guard.readPreviewGrants(
+      session: session,
+      generation: generation,
+      databaseId: databaseId,
+      tableId: tableId,
+      context: context,
+    );
+    if (grants == null) {
+      await handoff.release(ref, context);
+      return _access.rejected<QueryResultLease>('preview.authorization.unknown');
+    }
+    final schema = await _guard.resolveSelectedTable(
+      generation: generation,
+      session: session,
+      databaseId: databaseId,
+      tableId: tableId,
+      projection: projection,
+      context: context,
+    );
+    if (schema == null) {
+      await handoff.release(ref, context);
+      return _access.rejected<QueryResultLease>('preview.schema.stale');
+    }
+    final lease = await handoff.resolveAndValidate(
+      ref: ref,
+      session: session,
+      generation: generation,
+      profileId: profileId,
+      databaseId: databaseId,
+      tableId: tableId,
+      projection: projection,
+      page: page,
+      schemaRevision: schema.revision,
+      sourceGrant: grants.$1,
+      catalogGrant: grants.$2,
+      previewGrant: grants.$3,
+      context: context,
+    );
+    if (lease == null) {
+      await handoff.release(ref, context);
+      return _access.rejected<QueryResultLease>('preview.result.invalid');
+    }
+    return EngineResult<QueryResultLease>.success(lease);
+  }
+
+  Stream<QueryResultRevocation> watchPreviewRevocations(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async* {
+    final handoff = _handoff;
+    if (handoff == null) return;
+    yield* handoff.watchRevocations(ref, context);
+  }
+
+  Future<EngineResult<void>> releasePreviewResult(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async => _handoff?.release(ref, context) ??
+      _access.rejected<void>('preview.authority.unavailable');
+
+  /// Legacy raw batches are fixture-only and fail closed in production.
   Stream<EngineResult<QueryBatch>> preview({
     required String profileId,
     required SourceGenerationStamp generation,
@@ -31,157 +298,45 @@ final class CatalogPreviewService {
     required PageRequest page,
     required OperationContext context,
   }) async* {
-    final invalid = _access.validateRequest<QueryBatch>(
-      profileId, generation, page.limit, page.cursor, context,
+    final invalid = _guard.validateRequest(
+      profileId: profileId,
+      generation: generation,
+      databaseId: databaseId,
+      tableId: tableId,
+      projection: projection,
+      page: page,
+      context: context,
     );
     if (invalid != null) {
       yield invalid;
       return;
     }
-    if (!await _access.currentGenerationMatches(
-      profileId, generation, session, context,
-    )) {
-      yield _access.rejected<QueryBatch>('preview.source.stale');
-      return;
-    }
-    if (databaseId.isEmpty ||
-        tableId.isEmpty ||
-        projection.columns.isEmpty ||
-        projection.columns.length > 256 ||
-        projection.columns.toSet().length != projection.columns.length ||
-        projection.schemaFingerprint.isEmpty ||
-        page.limit > CatalogAccessGuard.maxPreviewRows) {
-      yield _access.rejected<QueryBatch>('preview.request.invalid');
-      return;
-    }
-    final databaseResource = SecurityResource(kind: 'database', id: databaseId);
-    final catalogBefore = await _access.authorizedRevision(
-      session, databaseResource, 'catalog.read', context,
-    );
-    if (catalogBefore == null) {
-      yield _access.rejected<QueryBatch>('preview.catalog.authorization.unknown');
-      return;
-    }
-    if (!await _access.currentGenerationMatches(
-      profileId, generation, session, context,
-    )) {
-      yield _access.rejected<QueryBatch>('preview.source.stale');
-      return;
-    }
-    final initialSchema = await _connector.schema(
-      session,
-      databaseId,
-      const PageRequest(limit: CatalogAccessGuard.maxCatalogPageSize),
-      context,
-    );
-    if (initialSchema is! EngineSuccess<SchemaSnapshot> ||
-        !_access.projectionMatchesSchema(
-          initialSchema.value,
-          generation.sourceId!,
-          databaseId,
-          tableId,
-          projection,
-        )) {
-      yield _access.rejected<QueryBatch>('preview.schema.stale');
-      return;
-    }
-    final currentAfterSchema = await _access.currentGenerationMatches(
-      profileId, generation, session, context,
-    );
-    final catalogAfter = await _access.authorizedRevision(
-      session, databaseResource, 'catalog.read', context,
-    );
-    if (!currentAfterSchema || catalogAfter != catalogBefore) {
-      yield _access.rejected<QueryBatch>('preview.schema.stale');
-      return;
-    }
-    final resource = SecurityResource(kind: 'table', id: tableId);
-    final previewBefore = await _access.authorizedRevision(
-      session, resource, 'preview.read', context,
-    );
-    if (previewBefore == null) {
-      yield _access.rejected<QueryBatch>('preview.authorization.unknown');
-      return;
-    }
-    if (!await _access.currentGenerationMatches(
-      profileId, generation, session, context,
-    )) {
-      yield _access.rejected<QueryBatch>('preview.source.stale');
-      return;
-    }
-    final iterator = StreamIterator<EngineResult<QueryBatch>>(
-      _discovery.preview(tableId, projection, page, context),
-    );
-    var deliveredRows = 0;
-    var deliveredBytes = 0;
-    void cancel() => unawaited(iterator.cancel());
-    context.cancellation.addListener(cancel);
+    yield _access.rejected<QueryBatch>('preview.authority.unavailable');
+  }
+
+  Future<EngineResult<AuthorizedPlan>> _safeAuthorize(
+    AuthorizeCatalogPreview authorize, {
+    required SessionRef session,
+    required SourceGenerationStamp generation,
+    required DatabaseId databaseId,
+    required TableId tableId,
+    required Projection projection,
+    required PageRequest page,
+    required OperationContext context,
+  }) async {
     try {
-      while (await iterator.moveNext()) {
-        context.checkActive();
-        if (!await _access.currentGenerationMatches(
-          profileId, generation, session, context,
-        )) {
-          yield _access.rejected<QueryBatch>('preview.source.stale');
-          return;
-        }
-        final schemaResult = await _connector.schema(
-          session,
-          databaseId,
-          const PageRequest(limit: CatalogAccessGuard.maxCatalogPageSize),
-          context,
-        );
-        final schemaCurrent = schemaResult is EngineSuccess<SchemaSnapshot> &&
-            _access.projectionMatchesSchema(
-              schemaResult.value,
-              generation.sourceId!,
-              databaseId,
-              tableId,
-              projection,
-            );
-        final catalogRevision = await _access.authorizedRevision(
-          session, databaseResource, 'catalog.read', context,
-        );
-        final previewRevision = await _access.authorizedRevision(
-          session, resource, 'preview.read', context,
-        );
-        final currentAfterIo = await _access.currentGenerationMatches(
-          profileId, generation, session, context,
-        );
-        if (!currentAfterIo ||
-            !schemaCurrent ||
-            catalogRevision != catalogBefore ||
-            previewRevision != previewBefore) {
-          yield _access.rejected<QueryBatch>('preview.source.stale');
-          return;
-        }
-        final result = iterator.current;
-        if (result is EngineFailed<QueryBatch>) {
-          yield _access.rejected<QueryBatch>('preview.provider.failed');
-          return;
-        }
-        final batch = (result as EngineSuccess<QueryBatch>).value;
-        final batchBytes = _access.estimatedBytes(batch);
-        final maximumBytes = context.budget?.maxBytes ?? _maximumPreviewBytes;
-        if (!_access.validBatch(batch, projection, page.limit) ||
-            batch.rows.length > page.limit - deliveredRows ||
-            batchBytes > maximumBytes - deliveredBytes) {
-          yield _access.rejected<QueryBatch>('preview.response.invalid');
-          return;
-        }
-        deliveredRows += batch.rows.length;
-        deliveredBytes += batchBytes;
-        yield EngineResult<QueryBatch>.success(batch);
-      }
-    } on OperationCancelled {
-      yield _access.rejected<QueryBatch>('operation.cancelled');
-    } on OperationDeadlineExceeded {
-      yield _access.rejected<QueryBatch>('operation.deadline');
+      context.checkActive();
+      return await authorize(
+        session: session,
+        generation: generation,
+        databaseId: databaseId,
+        tableId: tableId,
+        projection: projection,
+        page: page,
+        context: context,
+      );
     } catch (_) {
-      yield _access.rejected<QueryBatch>('preview.provider.failed');
-    } finally {
-      context.cancellation.removeListener(cancel);
-      await iterator.cancel();
+      return _access.rejected<AuthorizedPlan>('preview.authorization.unknown');
     }
   }
 }

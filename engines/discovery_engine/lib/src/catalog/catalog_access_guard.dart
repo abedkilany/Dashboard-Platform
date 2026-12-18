@@ -11,16 +11,17 @@ typedef SessionGenerationReader = Future<SourceGenerationStamp?> Function(
 final class CatalogAccessGuard {
   const CatalogAccessGuard({
     required ConnectionProfilePort profiles,
-    required PermissionPort permissions,
+    required PermissionAuthorizationPort authorization,
     required SessionGenerationReader readSessionGeneration,
   }) : _profiles = profiles,
-       _permissions = permissions,
+       _authorization = authorization,
        _readSessionGeneration = readSessionGeneration;
 
   static const maxCatalogPageSize = 500;
-  static const maxPreviewRows = 100;
+  static const defaultPreviewRows = 100;
+  static const maxPreviewRows = 1000;
   final ConnectionProfilePort _profiles;
-  final PermissionPort _permissions;
+  final PermissionAuthorizationPort _authorization;
   final SessionGenerationReader _readSessionGeneration;
 
   EngineResult<T>? validateRequest<T>(
@@ -28,8 +29,9 @@ final class CatalogAccessGuard {
     SourceGenerationStamp generation,
     int limit,
     String? cursor,
-    OperationContext context,
-  ) {
+    OperationContext context, {
+    int maximumPageSize = maxPreviewRows,
+  }) {
     try {
       context.checkActive();
     } on OperationCancelled {
@@ -47,7 +49,7 @@ final class CatalogAccessGuard {
         !isValidProfileIncarnationId(generation.incarnationId) ||
         generation.profileRevision < 1 ||
         limit < 1 ||
-        limit > maxCatalogPageSize ||
+        limit > maximumPageSize ||
         (context.budget != null && limit > context.budget!.maxRows) ||
         (cursor != null &&
             (cursor.length > 2048 || cursor.contains('\u0000')))) {
@@ -85,15 +87,16 @@ final class CatalogAccessGuard {
     }
   }
 
-  Future<int?> authorizedRevision(
+  Future<String?> authorizedRevision(
     SessionRef session,
+    SourceGenerationStamp generation,
     SecurityResource resource,
     String operation,
     OperationContext context,
   ) async {
     try {
       context.checkActive();
-      final result = await _permissions.evaluate(
+      final issued = await _authorization.authorizeRead(
         session,
         RequiredScope(
           schemaVersion: 1,
@@ -103,19 +106,34 @@ final class CatalogAccessGuard {
         context,
       );
       context.checkActive();
-      if (result is! EngineSuccess<PermissionReport>) return null;
-      final report = result.value;
-      final allowed = report.revision > 0 &&
-          report.scope.resource.kind == resource.kind &&
-          report.scope.resource.id == resource.id &&
-          report.scope.operations.length == 1 &&
-          report.scope.operations.single == operation &&
-          report.evidence.isNotEmpty &&
-          _isGranted(report.required, operation) &&
-          _isGranted(report.observed, operation) &&
-          !_contains(report.unknown, operation) &&
-          !_contains(report.excess, operation);
-      return allowed ? report.revision : null;
+      if (issued is! EngineSuccess<PermissionGrantRef>) return null;
+      final resolved = await _authorization.resolveCurrentGrant(
+        issued.value,
+        context,
+      );
+      context.checkActive();
+      if (resolved is! EngineSuccess<PermissionGrantSnapshot>) return null;
+      final grant = resolved.value;
+      if (grant.ref.value != issued.value.value) return null;
+      final sameGeneration = grant.generation.projectId == generation.projectId &&
+          grant.generation.profileId == generation.profileId &&
+          grant.generation.incarnationId == generation.incarnationId &&
+          grant.generation.profileRevision == generation.profileRevision &&
+          grant.generation.sourceId == generation.sourceId;
+      final sameScope = grant.scope.resource.kind == resource.kind &&
+          grant.scope.resource.id == resource.id &&
+          grant.scope.operations.length == 1 &&
+          grant.scope.operations.single == operation;
+      final sameCaller = grant.session.value == session.value &&
+          grant.generation.projectId == context.projectId &&
+          (context.principalId == null ||
+              grant.principalId == context.principalId) &&
+          (context.roleId == null || grant.roleId == context.roleId);
+      final current = grant.expiresAt.isAfter(DateTime.now().toUtc()) &&
+          grant.policyRevision > 0 &&
+          grant.grantRevision > 0;
+      if (!sameGeneration || !sameScope || !sameCaller || !current) return null;
+      return '${grant.policyRevision}:${grant.grantRevision}';
     } catch (_) {
       return null;
     }
@@ -129,13 +147,21 @@ final class CatalogAccessGuard {
   ) {
     if (schema.sourceId != sourceId ||
         schema.databaseId != databaseId ||
+        schema.schemaVersion != 2 ||
         schema.revision < 1 ||
         schema.fingerprint.isEmpty ||
-        schema.tables.length > limit) {
+        schema.tables.length > limit ||
+        schema.columns.length > 100_000 ||
+        schema.keys.length > 100_000 ||
+        (schema.nextCursor != null &&
+            (schema.nextCursor!.isEmpty ||
+                schema.nextCursor!.length > 2048 ||
+                schema.nextCursor!.contains('\u0000'))) {
       return false;
     }
     final tables = <String>{};
     final columns = <String>{};
+    final flattenedColumnIds = <String>[];
     for (final table in schema.tables) {
       if (table.id.isEmpty || !tables.add(table.id)) return false;
       for (final column in table.columns) {
@@ -145,6 +171,7 @@ final class CatalogAccessGuard {
             !columns.add(column.id)) {
           return false;
         }
+        flattenedColumnIds.add(column.id);
         if ((column.precision != null && column.precision! < 0) ||
             (column.scale != null && column.scale! < 0) ||
             (column.precision != null &&
@@ -154,7 +181,11 @@ final class CatalogAccessGuard {
         }
       }
     }
-    return true;
+    return flattenedColumnIds.length == schema.columns.length &&
+        flattenedColumnIds.indexed.every(
+          (entry) => entry.$1 < schema.columns.length &&
+              entry.$2 == schema.columns[entry.$1].id,
+        );
   }
 
   bool validBatch(QueryBatch batch, Projection projection, int limit) {
@@ -182,12 +213,16 @@ final class CatalogAccessGuard {
   ) {
     if (schema.sourceId != sourceId ||
         schema.databaseId != databaseId ||
+        schema.schemaVersion != 2 ||
         schema.fingerprint != projection.schemaFingerprint ||
         schema.revision < 1) {
       return false;
     }
     final tables = schema.tables.where((table) => table.id == tableId).toList();
-    if (tables.length != 1) return false;
+    if (tables.length != 1 ||
+        tables.single.objectKind == SchemaObjectKind.unknown) {
+      return false;
+    }
     final available = tables.single.columns.map((column) => column.id).toSet();
     return projection.columns.isNotEmpty &&
         projection.columns.toSet().length == projection.columns.length &&
@@ -206,12 +241,4 @@ final class CatalogAccessGuard {
     return true;
   }
 
-  bool _isGranted(List<PermissionItem> items, String operation) {
-    final matches = items.where((item) => item.operation == operation).toList();
-    return matches.length == 1 &&
-        matches.single.state == PermissionState.granted;
-  }
-
-  bool _contains(List<PermissionItem> items, String operation) =>
-      items.any((item) => item.operation == operation);
 }

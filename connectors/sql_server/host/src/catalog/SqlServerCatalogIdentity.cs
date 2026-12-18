@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Text;
 
 namespace DashboardPlatform.Connectors.SqlServer.Host;
@@ -39,26 +38,7 @@ internal static class SqlServerCatalogIdentity
         return "[" + value.Replace("]", "]]", StringComparison.Ordinal) + "]";
     }
 
-    internal static int ParseCursor(string? cursor)
-    {
-        if (cursor is null) return 0;
-        if (cursor.Length > 16 || !IsBase64Url(cursor))
-            throw new InvalidDataException("Invalid catalog cursor.");
-        var bytes = Convert.FromBase64String(cursor.Replace('-', '+').Replace('_', '/')
-            .PadRight((cursor.Length + 3) / 4 * 4, '='));
-        if (!int.TryParse(Encoding.ASCII.GetString(bytes), out var offset)
-            || offset < 0 || offset > 1_000_000)
-            throw new InvalidDataException("Invalid catalog cursor.");
-        return offset;
-    }
-
-    internal static string Cursor(int offset) =>
-        Part(offset.ToString());
-
     private static string Part(string value) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(value)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private static bool IsBase64Url(string value) =>
-        value.Length > 0 && value.All(c => c is >= 'A' and <= 'Z'
-            or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_');
 }

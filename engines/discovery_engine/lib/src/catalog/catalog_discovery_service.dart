@@ -1,6 +1,18 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'catalog_access_guard.dart';
+import 'catalog_cursor_registry.dart';
+import 'catalog_current_schema_resolver.dart';
+
+/// Structurally compatible D02 catalog binding for the D03 query-schema seam.
+typedef ResolveCurrentCatalogSchema = Future<EngineResult<SchemaSnapshot>>
+    Function(
+      SessionRef session,
+      SourceGenerationStamp generation,
+      DatabaseId databaseId,
+      List<TableId> tableIds,
+      OperationContext context,
+    );
 
 /// Bounds database and schema pages before handing them to a consumer.
 /// Permission operation names remain W2 proposals pending architect/W3 freeze.
@@ -13,6 +25,7 @@ final class CatalogDiscoveryService {
 
   final ConnectorPort _connector;
   final CatalogAccessGuard _access;
+  static final CatalogCursorRegistry _cursors = CatalogCursorRegistry();
 
   Future<EngineResult<Page<CatalogDatabase>>> listDatabases({
     required String profileId,
@@ -23,6 +36,7 @@ final class CatalogDiscoveryService {
   }) async {
     final invalid = _access.validateRequest<Page<CatalogDatabase>>(
       profileId, generation, page.limit, page.cursor, context,
+      maximumPageSize: CatalogAccessGuard.maxCatalogPageSize,
     );
     if (invalid != null) return invalid;
     if (!await _access.currentGenerationMatches(
@@ -32,7 +46,7 @@ final class CatalogDiscoveryService {
     }
     final resource = SecurityResource(kind: 'source', id: generation.sourceId!);
     final before = await _access.authorizedRevision(
-      session, resource, 'catalog.read', context,
+      session, generation, resource, 'catalog.read', context,
     );
     if (before == null) {
       return _access.rejected<Page<CatalogDatabase>>(
@@ -44,8 +58,22 @@ final class CatalogDiscoveryService {
     )) {
       return _access.rejected<Page<CatalogDatabase>>('catalog.source.stale');
     }
+    const scope = 'catalog:databases';
+    final cursor = _cursors.resolve(
+      page.cursor,
+      generation: generation,
+      scope: scope,
+      grantRevision: before,
+    );
+    if (page.cursor != null && cursor == null) {
+      return _access.rejected<Page<CatalogDatabase>>('catalog.cursor.stale');
+    }
     try {
-      final result = await _connector.listDatabases(session, page, context);
+      final result = await _connector.listDatabases(
+        session,
+        PageRequest(limit: page.limit, cursor: cursor?.providerCursor),
+        context,
+      );
       if (result is EngineFailed<Page<CatalogDatabase>>) {
         return _access.rejected<Page<CatalogDatabase>>('catalog.provider.failed');
       }
@@ -53,18 +81,33 @@ final class CatalogDiscoveryService {
         profileId, generation, session, context,
       );
       final after = await _access.authorizedRevision(
-        session, resource, 'catalog.read', context,
+        session, generation, resource, 'catalog.read', context,
       );
       if (!current || after != before) {
         return _access.rejected<Page<CatalogDatabase>>('catalog.source.stale');
       }
       final value = (result as EngineSuccess<Page<CatalogDatabase>>).value;
       if (value.items.length > page.limit ||
+          (value.nextCursor != null &&
+              (value.nextCursor!.isEmpty ||
+                  value.nextCursor!.length > 2048 ||
+                  value.nextCursor!.contains('\u0000') ||
+                  value.nextCursor == cursor?.providerCursor)) ||
           value.items.any((item) => item.sourceId != generation.sourceId) ||
           value.items.map((item) => item.id).toSet().length != value.items.length) {
         return _access.rejected<Page<CatalogDatabase>>('catalog.response.invalid');
       }
-      return EngineResult<Page<CatalogDatabase>>.success(value);
+      final nextCursor = value.nextCursor == null
+          ? null
+          : _cursors.issue(
+              providerCursor: value.nextCursor!,
+              generation: generation,
+              scope: scope,
+              grantRevision: before,
+            );
+      return EngineResult<Page<CatalogDatabase>>.success(
+        Page<CatalogDatabase>(items: value.items, nextCursor: nextCursor),
+      );
     } on OperationCancelled {
       return _access.rejected<Page<CatalogDatabase>>('operation.cancelled');
     } on OperationDeadlineExceeded {
@@ -84,6 +127,7 @@ final class CatalogDiscoveryService {
   }) async {
     final invalid = _access.validateRequest<SchemaSnapshot>(
       profileId, generation, page.limit, page.cursor, context,
+      maximumPageSize: CatalogAccessGuard.maxCatalogPageSize,
     );
     if (invalid != null) return invalid;
     if (databaseId.isEmpty) {
@@ -94,11 +138,18 @@ final class CatalogDiscoveryService {
     )) {
       return _access.rejected<SchemaSnapshot>('catalog.source.stale');
     }
-    final resource = SecurityResource(kind: 'database', id: databaseId);
-    final before = await _access.authorizedRevision(
-      session, resource, 'catalog.read', context,
+    final sourceResource = SecurityResource(
+      kind: 'source',
+      id: generation.sourceId!,
     );
-    if (before == null) {
+    final databaseResource = SecurityResource(kind: 'database', id: databaseId);
+    final sourceBefore = await _access.authorizedRevision(
+      session, generation, sourceResource, 'catalog.read', context,
+    );
+    final databaseBefore = await _access.authorizedRevision(
+      session, generation, databaseResource, 'catalog.read', context,
+    );
+    if (sourceBefore == null || databaseBefore == null) {
       return _access.rejected<SchemaSnapshot>('catalog.authorization.unknown');
     }
     if (!await _access.currentGenerationMatches(
@@ -106,27 +157,77 @@ final class CatalogDiscoveryService {
     )) {
       return _access.rejected<SchemaSnapshot>('catalog.source.stale');
     }
+    final scope = 'catalog:schema:${generation.sourceId}:$databaseId';
+    final cursorGrantRevision = '$sourceBefore:$databaseBefore';
+    final cursor = _cursors.resolve(
+      page.cursor,
+      generation: generation,
+      scope: scope,
+      grantRevision: cursorGrantRevision,
+    );
+    if (page.cursor != null && cursor == null) {
+      return _access.rejected<SchemaSnapshot>('catalog.cursor.stale');
+    }
     try {
-      final result = await _connector.schema(session, databaseId, page, context);
+      final result = await _connector.schema(
+        session,
+        databaseId,
+        PageRequest(limit: page.limit, cursor: cursor?.providerCursor),
+        context,
+      );
       if (result is EngineFailed<SchemaSnapshot>) {
         return _access.rejected<SchemaSnapshot>('catalog.provider.failed');
       }
       final current = await _access.currentGenerationMatches(
         profileId, generation, session, context,
       );
-      final after = await _access.authorizedRevision(
-        session, resource, 'catalog.read', context,
+      final sourceAfter = await _access.authorizedRevision(
+        session, generation, sourceResource, 'catalog.read', context,
       );
-      if (!current || after != before) {
+      final databaseAfter = await _access.authorizedRevision(
+        session, generation, databaseResource, 'catalog.read', context,
+      );
+      if (!current ||
+          sourceAfter != sourceBefore ||
+          databaseAfter != databaseBefore) {
         return _access.rejected<SchemaSnapshot>('catalog.source.stale');
       }
       final value = (result as EngineSuccess<SchemaSnapshot>).value;
-      if (!_access.validSchema(
+      if ((cursor != null &&
+              (value.fingerprint != cursor.fingerprint ||
+                  value.revision != cursor.schemaRevision ||
+                  value.nextCursor == cursor.providerCursor)) ||
+          !_access.validSchema(
         value, generation.sourceId!, databaseId, page.limit,
-      )) {
+      ) ||
+          (value.nextCursor != null &&
+              value.nextCursor == cursor?.providerCursor)) {
         return _access.rejected<SchemaSnapshot>('catalog.response.invalid');
       }
-      return EngineResult<SchemaSnapshot>.success(value);
+      final nextCursor = value.nextCursor == null
+          ? null
+          : _cursors.issue(
+              providerCursor: value.nextCursor!,
+              generation: generation,
+              scope: scope,
+              grantRevision: cursorGrantRevision,
+              fingerprint: value.fingerprint,
+              schemaRevision: value.revision,
+            );
+      return EngineResult<SchemaSnapshot>.success(
+        SchemaSnapshot(
+          sourceId: value.sourceId,
+          databaseId: value.databaseId,
+          tables: value.tables,
+          columns: value.columns,
+          keys: value.keys,
+          revision: value.revision,
+          fingerprint: value.fingerprint,
+          schemaVersion: value.schemaVersion,
+          visibility: value.visibility,
+          nextCursor: nextCursor,
+        ),
+      );
     } on OperationCancelled {
       return _access.rejected<SchemaSnapshot>('operation.cancelled');
     } on OperationDeadlineExceeded {
@@ -135,4 +236,18 @@ final class CatalogDiscoveryService {
       return _access.rejected<SchemaSnapshot>('catalog.provider.failed');
     }
   }
+
+  /// Resolves only requested table identities through the bounded page reader.
+  Future<EngineResult<SchemaSnapshot>> resolveCurrentQuerySchema(
+    SessionRef session,
+    SourceGenerationStamp generation,
+    DatabaseId databaseId,
+    List<TableId> tableIds,
+    OperationContext context,
+  ) =>
+      CatalogCurrentSchemaResolver(
+        access: _access,
+        readPage: schema,
+      ).resolve(session, generation, databaseId, tableIds, context);
+
 }
