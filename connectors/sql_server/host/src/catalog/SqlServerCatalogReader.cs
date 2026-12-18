@@ -15,6 +15,8 @@ internal static class SqlServerCatalogReader
 {
     private const int MaximumObjects = 10_000;
     private const int MaximumColumns = 100_000;
+    private const int MaximumMetadataBytes = 4 * 1024 * 1024;
+    private const int MaximumSnapshotBytes = 8 * 1024 * 1024;
 
     internal static async Task<SqlServerCatalog> ReadAsync(
         SqlConnection connection,
@@ -23,6 +25,7 @@ internal static class SqlServerCatalogReader
         CancellationToken cancellationToken)
     {
         var builders = new Dictionary<int, CatalogObjectBuilder>();
+        var metadataBytes = 0;
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
             SELECT TOP (@maximum)
@@ -49,6 +52,7 @@ internal static class SqlServerCatalogReader
                 {
                     if (builders.Count >= MaximumObjects)
                         throw new InvalidDataException("Catalog object cap exceeded.");
+                    AddMetadataBytes(ref metadataBytes, reader.GetString(1), reader.GetString(2));
                     item = new CatalogObjectBuilder(
                         reader.GetString(1),
                         reader.GetString(2),
@@ -57,6 +61,10 @@ internal static class SqlServerCatalogReader
                 }
                 if (!reader.IsDBNull(4))
                 {
+                    AddMetadataBytes(
+                        ref metadataBytes,
+                        reader.GetString(4),
+                        reader.GetString(5));
                     item.Columns.Add(new SqlServerCatalogColumn(
                         reader.GetString(4),
                         reader.GetString(5),
@@ -94,11 +102,25 @@ internal static class SqlServerCatalogReader
             }).ToArray(),
         }).ToArray();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(canonical);
+        if (bytes.Length > MaximumSnapshotBytes)
+            throw new InvalidDataException("Catalog snapshot byte cap exceeded.");
         var hash = SHA256.HashData(bytes);
         var revision = BinaryPrimitives.ReadInt32BigEndian(hash) & int.MaxValue;
         if (revision == 0) revision = 1;
         return new SqlServerCatalog(objects, revision, "sha256:" + Convert.ToHexString(hash)
             .ToLowerInvariant());
+    }
+
+    private static void AddMetadataBytes(ref int total, params string[] values)
+    {
+        foreach (var value in values)
+        {
+            // Four bytes per UTF-16 code unit is a conservative UTF-8 upper bound.
+            var bytes = checked(value.Length * 4);
+            if (bytes > MaximumMetadataBytes - total)
+                throw new InvalidDataException("Catalog metadata byte cap exceeded.");
+            total += bytes;
+        }
     }
 
     internal static string LogicalType(string name) => name.ToLowerInvariant() switch

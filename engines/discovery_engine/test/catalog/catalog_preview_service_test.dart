@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:test/test.dart';
 
@@ -8,9 +6,8 @@ import 'catalog_test_support.dart';
 
 void main() {
   group('CatalogPreviewService', () {
-    test('rejects a page above the bounded row limit', () async {
-      final discovery = TestDiscovery();
-      final service = _service(discovery);
+    test('rejects a page above the bounded preview row limit', () async {
+      final service = _service();
 
       final results = await service
           .preview(
@@ -27,26 +24,15 @@ void main() {
 
       expect(results, hasLength(1));
       expect(results.single, isA<EngineFailed<QueryBatch>>());
-      expect(discovery.previewCalls, 0);
+      expect(
+        (results.single as EngineFailed<QueryBatch>).failure.code,
+        'preview.request.invalid',
+      );
     });
 
-    test('delivers a typed bounded page under the current schema and grants',
+    test('does not expose a raw preview stream without D03 result authority',
         () async {
-      final batch = QueryBatch(
-        columns: const <QueryColumn>[
-          QueryColumn(
-            id: 'column-1',
-            name: 'OrderId',
-            logicalType: 'integer',
-            nullable: false,
-          ),
-        ],
-        rows: const <List<TypedValue>>[<TypedValue>[IntegerValue(42)]],
-        partial: true,
-      );
-      final service = _service(
-        TestDiscovery(Stream.value(EngineResult<QueryBatch>.success(batch))),
-      );
+      final service = _service();
 
       final results = await service
           .preview(
@@ -62,11 +48,15 @@ void main() {
           .toList();
 
       expect(results, hasLength(1));
-      expect(results.single, isA<EngineSuccess<QueryBatch>>());
-      expect((results.single as EngineSuccess<QueryBatch>).value.rows, hasLength(1));
+      expect(results.single, isA<EngineFailed<QueryBatch>>());
+      expect(
+        (results.single as EngineFailed<QueryBatch>).failure.code,
+        'preview.authority.unavailable',
+      );
     });
 
-    test('caps total rows across streamed preview batches', () async {
+    test('blocks otherwise shaped batches until D03 resolves a registered ref',
+        () async {
       final batch = QueryBatch(
         columns: const <QueryColumn>[
           QueryColumn(
@@ -79,10 +69,8 @@ void main() {
         rows: const <List<TypedValue>>[<TypedValue>[IntegerValue(42)]],
         partial: true,
       );
-      final item = EngineResult<QueryBatch>.success(batch);
-      final service = _service(
-        TestDiscovery(Stream.fromIterable(<EngineResult<QueryBatch>>[item, item])),
-      );
+      expect(batch.rows, hasLength(1));
+      final service = _service();
 
       final results = await service
           .preview(
@@ -92,25 +80,18 @@ void main() {
             databaseId: 'database-1',
             tableId: 'table-1',
             projection: _projection,
-            page: const PageRequest(limit: 1),
+            page: const PageRequest(limit: 10),
             context: testContext(),
           )
           .toList();
 
-      expect(results, hasLength(2));
-      expect(results.first, isA<EngineSuccess<QueryBatch>>());
-      expect(results.last, isA<EngineFailed<QueryBatch>>());
+      expect(results.single, isA<EngineFailed<QueryBatch>>());
     });
 
-    test('cancels the provider stream without delivering a batch', () async {
-      var cancelled = false;
-      final controller = StreamController<EngineResult<QueryBatch>>(
-        onCancel: () => cancelled = true,
-      );
+    test('does not hand off any batch after caller cancellation', () async {
       final token = CancellationToken();
-      final service = _service(TestDiscovery(controller.stream));
-      final delivered = <EngineResult<QueryBatch>>[];
-      final subscription = service
+      token.cancel();
+      final results = await _service()
           .preview(
             profileId: 'profile-1',
             generation: testGeneration,
@@ -121,27 +102,23 @@ void main() {
             page: const PageRequest(limit: 10),
             context: testContext(cancellation: token),
           )
-          .listen(delivered.add);
-      await Future<void>.delayed(Duration.zero);
-      token.cancel();
-      await subscription.asFuture<void>();
+          .toList();
 
-      expect(cancelled, isTrue);
-      expect(delivered.whereType<EngineSuccess<QueryBatch>>(), isEmpty);
-      await controller.close();
+      expect(results, hasLength(1));
+      expect(results.single, isA<EngineFailed<QueryBatch>>());
+      expect(
+        (results.single as EngineFailed<QueryBatch>).failure.code,
+        'operation.cancelled',
+      );
     });
   });
 }
 
-CatalogPreviewService _service(TestDiscovery discovery) =>
-    buildPreviewService(
-      connector: TestConnector(),
-      permissions: TestPermissions(granted: true),
-      discovery: discovery,
-    );
+CatalogPreviewService _service() =>
+    buildPreviewService(permissions: TestPermissions(granted: true));
 
 final _projection = Projection(
-  schemaVersion: 1,
+  schemaVersion: 2,
   columns: const <ColumnId>['column-1'],
   schemaFingerprint: 'sha256:one',
 );

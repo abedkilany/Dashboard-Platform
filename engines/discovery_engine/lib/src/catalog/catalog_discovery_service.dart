@@ -32,7 +32,7 @@ final class CatalogDiscoveryService {
     }
     final resource = SecurityResource(kind: 'source', id: generation.sourceId!);
     final before = await _access.authorizedRevision(
-      session, resource, 'catalog.read', context,
+      session, generation, resource, 'catalog.read', context,
     );
     if (before == null) {
       return _access.rejected<Page<CatalogDatabase>>(
@@ -53,13 +53,18 @@ final class CatalogDiscoveryService {
         profileId, generation, session, context,
       );
       final after = await _access.authorizedRevision(
-        session, resource, 'catalog.read', context,
+        session, generation, resource, 'catalog.read', context,
       );
       if (!current || after != before) {
         return _access.rejected<Page<CatalogDatabase>>('catalog.source.stale');
       }
       final value = (result as EngineSuccess<Page<CatalogDatabase>>).value;
       if (value.items.length > page.limit ||
+          (value.nextCursor != null &&
+              (value.nextCursor!.isEmpty ||
+                  value.nextCursor!.length > 2048 ||
+                  value.nextCursor!.contains('\u0000') ||
+                  value.nextCursor == page.cursor)) ||
           value.items.any((item) => item.sourceId != generation.sourceId) ||
           value.items.map((item) => item.id).toSet().length != value.items.length) {
         return _access.rejected<Page<CatalogDatabase>>('catalog.response.invalid');
@@ -96,7 +101,7 @@ final class CatalogDiscoveryService {
     }
     final resource = SecurityResource(kind: 'database', id: databaseId);
     final before = await _access.authorizedRevision(
-      session, resource, 'catalog.read', context,
+      session, generation, resource, 'catalog.read', context,
     );
     if (before == null) {
       return _access.rejected<SchemaSnapshot>('catalog.authorization.unknown');
@@ -115,7 +120,7 @@ final class CatalogDiscoveryService {
         profileId, generation, session, context,
       );
       final after = await _access.authorizedRevision(
-        session, resource, 'catalog.read', context,
+        session, generation, resource, 'catalog.read', context,
       );
       if (!current || after != before) {
         return _access.rejected<SchemaSnapshot>('catalog.source.stale');
@@ -123,7 +128,8 @@ final class CatalogDiscoveryService {
       final value = (result as EngineSuccess<SchemaSnapshot>).value;
       if (!_access.validSchema(
         value, generation.sourceId!, databaseId, page.limit,
-      )) {
+      ) ||
+          (value.nextCursor != null && value.nextCursor == page.cursor)) {
         return _access.rejected<SchemaSnapshot>('catalog.response.invalid');
       }
       return EngineResult<SchemaSnapshot>.success(value);

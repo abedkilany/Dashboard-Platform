@@ -32,25 +32,23 @@ CatalogDiscoveryService buildDiscoveryService({
     );
 
 CatalogPreviewService buildPreviewService({
-  required TestConnector connector,
   required TestPermissions permissions,
-  required TestDiscovery discovery,
   TestProfiles profiles = const TestProfiles(),
 }) =>
     CatalogPreviewService(
-      connector: connector,
-      discovery: discovery,
       access: _access(profiles, permissions),
     );
 
 CatalogAccessGuard _access(TestProfiles profiles, TestPermissions permissions) =>
     CatalogAccessGuard(
       profiles: profiles,
-      permissions: permissions,
+      authorization: permissions,
       readSessionGeneration: (session, context) async => testGeneration,
     );
 
 class TestConnector implements ConnectorPort {
+  TestConnector({this.schemaOverride});
+  final SchemaSnapshot? schemaOverride;
   int listCalls = 0;
   int schemaCalls = 0;
 
@@ -83,6 +81,10 @@ class TestConnector implements ConnectorPort {
     OperationContext context,
   ) async {
     schemaCalls++;
+    final override = schemaOverride;
+    if (override != null) {
+      return EngineResult<SchemaSnapshot>.success(override);
+    }
     return EngineResult<SchemaSnapshot>.success(
       SchemaSnapshot(
         sourceId: 'source-1',
@@ -112,6 +114,8 @@ class TestConnector implements ConnectorPort {
         keys: const <SchemaKey>[],
         revision: 1,
         fingerprint: 'sha256:one',
+        schemaVersion: 2,
+        visibility: SchemaVisibility.authorizedSubset,
       ),
     );
   }
@@ -144,39 +148,62 @@ class TestProfiles implements ConnectionProfilePort {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class TestPermissions implements PermissionPort {
+class TestPermissions implements PermissionAuthorizationPort {
   TestPermissions({this.granted = false, this.changingRevision = false});
   final bool granted;
   final bool changingRevision;
   int _calls = 0;
+  final Map<String, (SessionRef, RequiredScope, int)> _issued = {};
 
   @override
-  Future<EngineResult<PermissionReport>> evaluate(
+  Future<EngineResult<PermissionGrantRef>> authorizeRead(
     SessionRef session,
-    RequiredScope required,
+    RequiredScope scope,
     OperationContext context,
   ) async {
-    final operation = required.operations.single;
-    final state = granted ? PermissionState.granted : PermissionState.unknown;
-    final item = PermissionItem(operation: operation, state: state);
-    return EngineResult<PermissionReport>.success(
-      PermissionReport(
-        scope: required,
-        required: <PermissionItem>[item],
-        observed: <PermissionItem>[item],
-        unknown: granted ? const <PermissionItem>[] : <PermissionItem>[item],
-        excess: const <PermissionItem>[],
-        evidence: granted
-            ? <PermissionEvidence>[
-                PermissionEvidence(
-                  kind: 'catalog-fixture',
-                  reference: 'fixture-1',
-                  observedAt: DateTime.now().toUtc(),
-                ),
-              ]
-            : const <PermissionEvidence>[],
-        checkedAt: DateTime.now().toUtc(),
-        revision: changingRevision ? ++_calls : 1,
+    if (!granted) {
+      return EngineResult<PermissionGrantRef>.failure(
+        const EngineFailure(
+          code: 'catalog.authorization.unknown',
+          message: 'The fixture has no active grant.',
+        ),
+      );
+    }
+    final version = changingRevision ? ++_calls : 1;
+    final ref = PermissionGrantRef(
+      'fixture-grant-reference-${version.toString().padLeft(4, '0')}',
+    );
+    _issued[ref.value] = (session, scope, version);
+    return EngineResult<PermissionGrantRef>.success(ref);
+  }
+
+  @override
+  Future<EngineResult<PermissionGrantSnapshot>> resolveCurrentGrant(
+    PermissionGrantRef grant,
+    OperationContext context,
+  ) async {
+    final issued = _issued[grant.value];
+    if (issued == null) {
+      return EngineResult<PermissionGrantSnapshot>.failure(
+        const EngineFailure(
+          code: 'catalog.authorization.unknown',
+          message: 'The fixture grant is unregistered.',
+        ),
+      );
+    }
+    final now = DateTime.now().toUtc();
+    return EngineResult<PermissionGrantSnapshot>.success(
+      PermissionGrantSnapshot(
+        ref: grant,
+        session: issued.$1,
+        generation: testGeneration,
+        principalId: 'principal-1',
+        roleId: null,
+        scope: issued.$2,
+        policyRevision: 1,
+        grantRevision: issued.$3,
+        checkedAt: now,
+        expiresAt: now.add(const Duration(seconds: 10)),
       ),
     );
   }
