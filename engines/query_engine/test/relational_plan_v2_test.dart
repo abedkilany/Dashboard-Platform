@@ -29,6 +29,7 @@ void main() {
   QueryPlan plan(Map<String, Object?> ast, {
     List<QueryPredicate> filters = const [],
     List<QueryAggregate> aggregates = const [],
+    List<QuerySort> order = const [],
     List<String> projection = const ['amount'],
     int limit = 100,
   }) => QueryPlan(
@@ -38,7 +39,7 @@ void main() {
     projection: projection,
     filters: filters,
     aggregates: aggregates,
-    order: const [],
+    order: order,
     limit: limit,
     securityScope: const SecurityScope(principalId: 'principal'),
     revision: 12,
@@ -107,6 +108,54 @@ void main() {
     expect(sql, contains('LIMIT 2'));
     expect(sql, contains('LIMIT 3'));
     expect(sql, contains('"catalog"."sales"'));
+  });
+
+  test('keeps explicit null ordering only on the final relational sort', () {
+    final scan = <String, Object?>{'op': 'scan', 'tableId': 'sales'};
+    final finalSort = plan(
+      <String, Object?>{
+        'op': 'sort',
+        'input': scan,
+        'keys': const [
+          {'columnId': 'amount', 'ascending': true, 'nullsFirst': false},
+        ],
+      },
+      order: const [QuerySort(columnId: 'amount', ascending: true)],
+    );
+    final checked = const RelationalPlanValidator().validateV2(finalSort, schema);
+    final sql = const ParameterizedSqlCompiler(SqlDialect.sqlite)
+        .compileV2(checked, schema).sql;
+    expect(sql, contains('CASE WHEN'));
+    expect(sql, contains('ELSE 1 END ASC'));
+    expect(sql, endsWith('LIMIT 100'));
+  });
+
+  test('rejects child sorts that would be hoisted across relational operators', () {
+    final childSort = <String, Object?>{
+      'op': 'sort',
+      'input': {'op': 'scan', 'tableId': 'sales'},
+      'keys': const [
+        {'columnId': 'amount', 'ascending': true, 'nullsFirst': true},
+      ],
+    };
+    final underFilter = <String, Object?>{
+      'op': 'filter',
+      'input': childSort,
+      'predicate': {'op': 'isNull', 'columnId': 'amount'},
+    };
+    final underLimit = <String, Object?>{
+      'op': 'limit',
+      'input': childSort,
+      'count': 5,
+    };
+    expect(
+      () => const RelationalPlanValidator().validateV2(plan(underFilter), schema),
+      throwsFormatException,
+    );
+    expect(
+      () => const RelationalPlanValidator().validateV2(plan(underLimit), schema),
+      throwsFormatException,
+    );
   });
 
   test('rejects v1 payload at the v2 compiler boundary', () {

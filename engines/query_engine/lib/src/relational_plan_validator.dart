@@ -144,7 +144,14 @@ final class RelationalPlanValidator {
       }
     }
     collectSorts(root.ast);
+    final finalSortOnly = root.ast['op'] == 'sort';
+    // Sort placement changes relational meaning. The SQL compiler emits the
+    // mirrored order at the outermost query; allowing a child sort would
+    // silently hoist it across filters, projections, joins, aggregates or a
+    // limit. Only the final root sort is representable by this contract.
     if (astSorts.length > 1 ||
+        (astSorts.isNotEmpty && !finalSortOnly) ||
+        (finalSortOnly && astSorts.length != 1) ||
         (astSorts.isEmpty && plan.order.isNotEmpty) ||
         (astSorts.length == 1 && astSorts.single.length != plan.order.length)) _fail();
     final orderIds = <String>{};
