@@ -127,7 +127,8 @@ final class CatalogAccessGuard {
           grant.generation.incarnationId == generation.incarnationId &&
           grant.generation.profileRevision == generation.profileRevision &&
           grant.generation.sourceId == generation.sourceId;
-      final sameScope = grant.scope.resource.kind == resource.kind &&
+      final sameScope = grant.scope.schemaVersion == 1 &&
+          grant.scope.resource.kind == resource.kind &&
           grant.scope.resource.id == resource.id &&
           grant.scope.operations.length == 1 &&
           grant.scope.operations.single == operation;
