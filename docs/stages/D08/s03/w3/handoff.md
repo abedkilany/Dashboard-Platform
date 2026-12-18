@@ -28,6 +28,8 @@ Worker: W3, Luna 6 High. Frozen baseline C: `566844e6f246d2d80ce32fa9de7c2bc3e57
 - `releaseVisual` revokes this registry's visual and selection handles; it does not release an input result reference that may still be independently owned. Ownership-aware result lease release needs the eventual D03 integration contract.
 - Natural Earth geometry provenance/asset verification and dashboard `flutter_test` accessibility coverage remain pending. No assets or dependency files changed.
 
+Accessibility case preparation: on expiry/revocation, assert the live-region lock status replaces the prior canvas; during revalidation, assert the prior payload is absent; partial/incomplete outputs announce their warning; decomposition and chart selection controls expose the registered typed-selection label without exposing raw provider values. These widget assertions await the authorized Flutter widget test dependency/lockfile work.
+
 ## Verification
 
 Authored `registered_visual_registry_test.dart` covers forged/stale visual input, masked table issue preservation, and revocation invalidation. **NOT RUN**, as directed. No tests, builds, app, database/provider activity, dependency restore, Actions, or static verification were performed. No dependency or lockfile changes.
