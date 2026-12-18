@@ -119,7 +119,20 @@ jobs:
             [[ ! -d "$path" ]] || roots+=("$path")
           done
           test "${#roots[@]}" -gt 0
-          dart format --output=none --set-exit-if-changed "${roots[@]}"
+          format_status=0
+          dart format --output=none --set-exit-if-changed "${roots[@]}" || format_status=$?
+          if (( format_status != 0 )); then
+            # Diagnostic formatting only in this disposable, credential-free
+            # checkout. Restore tracked source even if the diagnostic fails.
+            git diff --exit-code
+            trap 'git restore --worktree -- "${roots[@]}"' EXIT
+            dart format --output=write "${roots[@]}"
+            git --no-pager diff --no-ext-diff --no-textconv -- "${roots[@]}"
+            git restore --worktree -- "${roots[@]}"
+            trap - EXIT
+            git diff --exit-code
+            exit "$format_status"
+          fi
       - name: Git whitespace and source integrity
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: |
