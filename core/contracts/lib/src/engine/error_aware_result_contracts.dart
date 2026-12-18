@@ -206,7 +206,9 @@ final class ResultPageLease {
        authorizedColumnIds = Set<ColumnId>.unmodifiable(
          authorizedColumnIds.take(257),
        ),
-       parentResults = List<QueryResultRef>.unmodifiable(parentResults.take(257)) {
+       parentResults = List<QueryResultRef>.unmodifiable(
+         parentResults.take(257),
+       ) {
     if (requestId.isEmpty ||
         projectId.isEmpty ||
         principalId.isEmpty ||
@@ -215,8 +217,11 @@ final class ResultPageLease {
         this.schemas.isEmpty ||
         this.schemas.length > 64 ||
         this.schemas.any((item) => item.generation.projectId != projectId) ||
-        this.schemas.map((item) => (item.generation.sourceId, item.databaseId))
-                .toSet().length != this.schemas.length ||
+        this.schemas
+                .map((item) => (item.generation.sourceId, item.databaseId))
+                .toSet()
+                .length !=
+            this.schemas.length ||
         this.authorizedColumnIds.isEmpty ||
         this.authorizedColumnIds.length > 256 ||
         this.parentResults.length > 256 ||
