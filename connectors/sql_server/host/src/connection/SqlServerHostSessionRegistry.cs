@@ -79,17 +79,36 @@ internal static class SqlServerHostSessionRegistry
 
     internal static async ValueTask<bool> RemoveAsync(
         string sessionId,
-        JsonElement suppliedGeneration)
+        JsonElement suppliedGeneration,
+        CancellationToken cancellationToken = default)
     {
         if (!Sessions.TryGetValue(sessionId, out var session)
-            || !session.Generation.Matches(suppliedGeneration)
-            || !Sessions.TryRemove(sessionId, out _))
+            || !session.Generation.Matches(suppliedGeneration))
             return false;
-        await session.Connection.DisposeAsync().ConfigureAwait(false);
-        return true;
+        await session.OperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // Recheck after waiting: an earlier request may have closed this
+            // session while this close request was queued.
+            if (!Sessions.TryGetValue(sessionId, out var current)
+                || !ReferenceEquals(session, current)
+                || !session.Generation.Matches(suppliedGeneration)
+                || !Sessions.TryRemove(sessionId, out _))
+                return false;
+            await session.Connection.DisposeAsync().ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            session.OperationGate.Release();
+        }
     }
 }
 
 internal sealed record SqlServerHostSession(
     SqlConnection Connection,
-    SqlServerHostGeneration Generation);
+    SqlServerHostGeneration Generation)
+{
+    /// <summary>Serializes all provider I/O and disposal for one SQL session.</summary>
+    internal SemaphoreSlim OperationGate { get; } = new(1, 1);
+}

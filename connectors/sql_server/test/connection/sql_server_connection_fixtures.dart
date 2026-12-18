@@ -24,7 +24,7 @@ OperationContext _context({CancellationToken? cancellation, Duration timeout = c
 
 
 final class _FixtureSetup {
-  _FixtureSetup(ConnectionProfile profile, this.host) {
+  _FixtureSetup(ConnectionProfile profile, this.host, {TlsCertificateConsentPort? tlsCertificateConsent}) {
     profiles = _FixtureProfiles(profile);
     generationGuard = SqlServerProfileGenerationGuard(profiles);
     sessions = SqlServerSessionRegistry(generationGuard: generationGuard);
@@ -32,6 +32,7 @@ final class _FixtureSetup {
       generationGuard: generationGuard,
       sessions: sessions,
       hostFactory: host,
+      tlsCertificateConsent: tlsCertificateConsent,
     );
   }
   final _FixtureHostFactory host;
@@ -39,6 +40,42 @@ final class _FixtureSetup {
   late final SqlServerProfileGenerationGuard generationGuard;
   late final SqlServerSessionRegistry sessions;
   late final SqlServerConnectionClient client;
+}
+
+final class _FixtureTlsCertificateConsent implements TlsCertificateConsentPort {
+  _FixtureTlsCertificateConsent(this.profile);
+  final ConnectionProfile profile;
+
+  @override
+  Future<EngineResult<TlsCertificatePin>> consumeApprovedPin(
+    ConnectionProfile requested,
+    OperationContext context,
+  ) async {
+    if (requested.id != profile.id || requested.revision != profile.revision) {
+      return const EngineResult<TlsCertificatePin>.failure(EngineFailure(
+        code: 'tls_consent_scope_mismatch',
+        message: 'Certificate consent is unavailable.',
+      ));
+    }
+    final approvedAt = DateTime.now().toUtc();
+    return EngineResult<TlsCertificatePin>.success(TlsCertificatePin(
+      consentId: 'fixture-consent',
+      generation: SourceGenerationStamp(
+        projectId: profile.projectId,
+        profileId: profile.id,
+        incarnationId: profile.incarnationId,
+        profileRevision: profile.revision,
+        sourceId: 'sql_server:${profile.projectId}:${profile.id}:${profile.incarnationId}',
+      ),
+      principalId: 'fixture-user',
+      host: profile.endpoint.host,
+      port: profile.endpoint.port,
+      sha256: List<String>.filled(64, '0').join(),
+      certificateDer: const [0x30, 0x00],
+      approvedAt: approvedAt,
+      expiresAt: approvedAt.add(const Duration(minutes: 1)),
+    ));
+  }
 }
 
 final class _FixtureProfiles implements ConnectionProfilePort {

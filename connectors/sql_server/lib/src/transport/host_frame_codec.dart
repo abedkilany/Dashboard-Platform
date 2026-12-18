@@ -9,13 +9,19 @@ final class HostFrameCodec {
 
   static Uint8List encode(Map<String, Object?> envelope) {
     final payload = utf8.encode(jsonEncode(envelope));
-    if (payload.isEmpty || payload.length > maxHostFrameBytes) {
-      throw const FormatException('Provider host frame exceeds its limit.');
+    try {
+      if (payload.isEmpty || payload.length > maxHostFrameBytes) {
+        throw const FormatException('Provider host frame exceeds its limit.');
+      }
+      final frame = Uint8List(payload.length + 4);
+      ByteData.sublistView(frame).setUint32(0, payload.length, Endian.little);
+      frame.setRange(4, frame.length, payload);
+      return frame;
+    } finally {
+      // JSON frames may carry one ephemeral credential. The returned frame is
+      // wiped by FramedHostTransport after the private pipe flushes.
+      payload.fillRange(0, payload.length, 0);
     }
-    final frame = Uint8List(payload.length + 4);
-    ByteData.sublistView(frame).setUint32(0, payload.length, Endian.little);
-    frame.setRange(4, frame.length, payload);
-    return frame;
   }
 
   static Map<String, Object?> decodePayload(List<int> payload) {

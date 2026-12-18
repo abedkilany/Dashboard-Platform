@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using DashboardPlatform.Connectors.SqlServer.Host;
 
@@ -58,6 +59,47 @@ internal static class SqlServerConnectionAcceptanceCases
         Require(error.GetProperty("code").GetString() is "provider_unavailable" or "tls_validation_failed");
         Require(!error.TryGetProperty("message", out _));
         Require(!response.GetRawText().Contains(fixture.Password, StringComparison.Ordinal));
+    }
+
+    internal static async Task F112_MalformedScopedPin_FailsBeforeNetworkIo(
+        SqlServerConnectionHostHandler handler,
+        IControlledSqlServerFixture fixture,
+        CancellationToken cancellationToken)
+    {
+        var trustedRequest = fixture.RemoteTrustedTlsRequest();
+        var generation = trustedRequest.GetProperty("generation").Clone();
+        var request = JsonDocument.Parse(JsonSerializer.Serialize(new
+        {
+            protocolVersion = 1,
+            requestId = "tls-pin-invalid-fixture",
+            operation = "connect",
+            generation,
+            payload = new
+            {
+                host = "localhost",
+                port = 1433,
+                database = (string?)null,
+                authMode = "sqlPassword",
+                username = fixture.ExpectedPrincipal,
+                credentialBytesBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(fixture.Password)),
+                encrypt = true,
+                trustServerCertificate = false,
+                certificatePin = new
+                {
+                    consentId = "fixture-consent",
+                    sha256 = new string('0', 64),
+                    certificateDerBase64 = Convert.ToBase64String(new byte[] { 0x30, 0x00 }),
+                    expiresAt = DateTimeOffset.UtcNow.AddMinutes(1).ToString("O"),
+                },
+            },
+        }));
+        using (request)
+        {
+            var response = await Connect(handler, request.RootElement, cancellationToken);
+            Require(!response.GetProperty("ok").GetBoolean());
+            Require(response.GetProperty("error").GetProperty("code").GetString() == "tls_consent_invalid");
+            Require(!response.GetRawText().Contains(fixture.Password, StringComparison.Ordinal));
+        }
     }
 
     private static async Task<JsonElement> Connect(

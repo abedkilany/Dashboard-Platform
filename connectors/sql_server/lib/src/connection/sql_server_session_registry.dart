@@ -39,11 +39,15 @@ final class SqlServerSessionRegistry {
     final binding = _sessions[session.value];
     if (binding == null) throw const HostTransportException('source_generation_changed');
     await _requireCurrent(binding, context);
+    final suppliedSessionId = payload['sessionId'];
+    if (suppliedSessionId != null && suppliedSessionId != binding.hostSessionId) {
+      throw const HostTransportException('source_generation_changed');
+    }
     late final Map<String, Object?> result;
     try {
       result = await binding.transport.request(
         operation,
-        <String, Object?>{'sessionId': binding.hostSessionId, ...payload},
+        <String, Object?>{...payload, 'sessionId': binding.hostSessionId},
         context,
         generation: binding.stamp.toSqlServerJson(),
         requestId: requestId,
