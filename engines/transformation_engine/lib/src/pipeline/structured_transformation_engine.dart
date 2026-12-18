@@ -1,25 +1,29 @@
-import 'dart:convert';
-
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import '../operator_protocol.dart';
-
-typedef TransformStepHandler = EngineResult<TransformErrorPageRecord> Function(
-  TransformStep step,
-  List<TransformErrorPageRecord> inputs,
-  OperationContext context,
-);
+import 'transform_pipeline_retention.dart';
+import 'transform_schema_bindings.dart';
+import 'transform_step_handler.dart';
+import 'default_transform_step_handlers.dart';
 
 /// Bounded local TransformPlan V2 executor. Implementations for every source
 /// operator are injected from their exclusive W1/W2 ownership lanes; a
 /// missing handler is an explicit blocker, never an identity/fake success.
 final class StructuredTransformationEngine
     implements StructuredTransformationPort {
+  factory StructuredTransformationEngine.withDefaultHandlers() {
+    return StructuredTransformationEngine(
+      handlers: DefaultTransformStepHandlers.create(),
+    );
+  }
+
   StructuredTransformationEngine({
     required Map<String, TransformStepHandler> handlers,
+    this.foldPlan,
   }) : handlers = Map.unmodifiable(handlers);
 
   final Map<String, TransformStepHandler> handlers;
+  final TransformPlanFoldDelegate? foldPlan;
 
   @override
   Future<EngineResult<TransformValidation>> validateStructured(
@@ -31,22 +35,13 @@ final class StructuredTransformationEngine
       context.checkActive();
       final validation = _validatePlan(plan, context);
       if (validation != null) return _failed<TransformValidation>(validation);
-      if (!_sameKeys(plan.declaredInputs, declaredInputSchemas.keys)) {
-        return _failed<TransformValidation>('transform.inputSchemaMismatch');
-      }
-      for (final entry in declaredInputSchemas.entries) {
-        context.checkActive();
-        if (entry.value.columns.length > 10000 ||
-            entry.value.tables.length > 10000 ||
-            entry.value.nextCursor != null) {
-          return _failed<TransformValidation>('transform.schemaIncomplete');
-        }
-        final seen = <String>{};
-        for (final column in entry.value.columns) {
-          if (column.id.isEmpty || !seen.add(column.id)) {
-            return _failed<TransformValidation>('transform.schemaInvalid');
-          }
-        }
+      final schemaFailure = TransformSchemaBindings.validate(
+        plan,
+        declaredInputSchemas,
+        context,
+      );
+      if (schemaFailure != null) {
+        return _failed<TransformValidation>(schemaFailure);
       }
       return EngineResult<TransformValidation>.success(
         TransformValidation(
@@ -124,9 +119,26 @@ final class StructuredTransformationEngine
         }
       }
 
+      final remainingUses = TransformPipelineRetention.referenceUseCounts(plan);
+      final sourcePages = <String, TransformErrorPage>{
+        for (final entry in declaredInputs.entries)
+          if ((remainingUses['source:${entry.key}'] ?? 0) > 0)
+            entry.key: entry.value,
+      };
       final outputs = <String, TransformErrorPage>{};
+      var retainedBytes = 0;
+      for (final page in sourcePages.values) {
+        retainedBytes += TransformPipelineRetention.estimatePageBytes(page);
+        if (retainedBytes > context.budget!.maxBytes) {
+          yield _failed<TransformErrorPage>(
+            'transform.retainedBudgetExceeded',
+          );
+          return;
+        }
+      }
       TransformErrorPage? last;
-      for (final step in plan.steps) {
+      for (var stepIndex = 0; stepIndex < plan.steps.length; stepIndex++) {
+        final step = plan.steps[stepIndex];
         context.checkActive();
         final descriptor = TransformOperatorCatalog.forId(step.operator);
         if (descriptor == null) {
@@ -146,7 +158,7 @@ final class StructuredTransformationEngine
         final inputs = <TransformErrorPage>[];
         for (final ref in step.inputRefs) {
           final batch = switch (ref.kind) {
-            TransformInputKind.source => declaredInputs[ref.id],
+            TransformInputKind.source => sourcePages[ref.id],
             TransformInputKind.step => outputs[ref.id],
           };
           if (batch == null) {
@@ -174,8 +186,46 @@ final class StructuredTransformationEngine
               return;
             }
             final bounded = _retainIncomplete(inputs, page);
-            outputs[step.id] = bounded;
+            final pageBytes = TransformPipelineRetention.estimatePageBytes(
+              bounded,
+            );
+            if (retainedBytes + pageBytes > context.budget!.maxBytes) {
+              yield _failed<TransformErrorPage>(
+                'transform.retainedBudgetExceeded',
+              );
+              return;
+            }
+            retainedBytes += pageBytes;
+            if ((remainingUses['step:${step.id}'] ?? 0) > 0) {
+              outputs[step.id] = bounded;
+            }
             last = bounded;
+        }
+        for (final ref in step.inputRefs) {
+          final key = '${ref.kind.name}:${ref.id}';
+          final uses = remainingUses[key];
+          if (uses == null || uses <= 0) {
+            yield _failed<TransformErrorPage>('transform.inputUseInvalid');
+            return;
+          }
+          remainingUses[key] = uses - 1;
+          if (uses == 1) {
+            final released = switch (ref.kind) {
+              TransformInputKind.source => sourcePages.remove(ref.id),
+              TransformInputKind.step => outputs.remove(ref.id),
+            };
+            if (released != null) {
+              retainedBytes -= TransformPipelineRetention.estimatePageBytes(
+                released,
+              );
+            }
+          }
+        }
+        if (stepIndex < plan.steps.length - 1) {
+          // The current result is retained only when a later step references it.
+          // Otherwise drop the local final-result reference before the next
+          // operator allocates its output.
+          if ((remainingUses['step:${step.id}'] ?? 0) == 0) last = null;
         }
       }
       if (last == null) {
@@ -201,9 +251,24 @@ final class StructuredTransformationEngine
       return 'transform.planInvalid';
     }
     final usedIds = <String>{};
+    final knownSources = plan.declaredInputs.toSet();
     for (final step in plan.steps) {
       context.checkActive();
-      if (!usedIds.add(step.id)) return 'transform.duplicateStep';
+      if (usedIds.contains(step.id)) return 'transform.duplicateStep';
+      if (step.inputRefs.isEmpty) return 'transform.inputRequired';
+      for (final ref in step.inputRefs) {
+        switch (ref.kind) {
+          case TransformInputKind.source:
+            if (!knownSources.contains(ref.id)) {
+              return 'transform.inputSourceUnknown';
+            }
+          case TransformInputKind.step:
+            if (!usedIds.contains(ref.id)) {
+              return 'transform.inputForwardReference';
+            }
+        }
+      }
+      usedIds.add(step.id);
       final descriptor = TransformOperatorCatalog.forId(step.operator);
       if (descriptor == null) return 'transform.operatorUnknown';
       final failure = descriptor.validate(step);
@@ -230,37 +295,14 @@ final class StructuredTransformationEngine
       return 'transform.budgetRequired';
     }
     if (batch.rows.length > budget.maxRows ||
-        _estimateBytes(batch) > budget.maxBytes) {
+        TransformPipelineRetention.estimateBatchBytes(batch) >
+            budget.maxBytes) {
       return 'transform.budgetExceeded';
     }
     if (batch.rows.any((row) => row.length != batch.columns.length)) {
       return 'transform.rowShapeInvalid';
     }
     return null;
-  }
-
-  static int _estimateBytes(QueryBatch batch) {
-    var bytes = 0;
-    for (final column in batch.columns) {
-      bytes += utf8.encode(column.id).length;
-      bytes += utf8.encode(column.name).length;
-      bytes += utf8.encode(column.logicalType).length;
-    }
-    for (final row in batch.rows) {
-      for (final value in row) {
-        bytes += switch (value) {
-          NullValue() => 1,
-          BooleanValue() => 1,
-          IntegerValue(:final value) => value.toString().length,
-          DecimalValue(:final value) => utf8.encode(value).length,
-          TextValue(:final value) => utf8.encode(value).length,
-          DateTimeValue(:final value) =>
-            utf8.encode(value.toUtc().toIso8601String()).length,
-          BinaryValue(:final value) => value.length,
-        };
-      }
-    }
-    return bytes;
   }
 
   static TransformErrorPage _retainIncomplete(

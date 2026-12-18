@@ -28,8 +28,14 @@ export 'src/operator_protocol.dart'
         TransformProtocolException;
 export 'src/pipeline/project_pipeline_repository.dart'
     show ProjectTransformPipelineRepository;
+export 'src/pipeline/error_aware_transformation_adapter.dart'
+    show ErrorAwareTransformationAdapter;
+export 'src/pipeline/transform_plan_folding_adapter.dart'
+    show TransformPlanFoldingAdapter;
 export 'src/pipeline/structured_transformation_engine.dart'
-    show StructuredTransformationEngine, TransformStepHandler;
+    show StructuredTransformationEngine;
+export 'src/pipeline/transform_step_handler.dart'
+    show TransformPlanFoldDelegate, TransformStepHandler;
 
 /// Stable identifier for this engine's public lifecycle contract.
 const EngineId engineId = EngineId.transformation;
