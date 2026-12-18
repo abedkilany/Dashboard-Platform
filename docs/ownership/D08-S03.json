@@ -10,6 +10,8 @@
   "contractVersion": "W02-R2-64bb794",
   "reservationAuthority": "W02/S03 continuation mission: https://github.com/abedkilany/Dashboard-Platform/issues/1#issuecomment-7844362598; D08/S02 scope and worker F-ID/AC mapping: docs/stages/W02/architect/S02/D08.md; X01-X05: docs/stages/W02/architect/S02/cross-stage-binding-r2.md.",
   "requiredWorkers": ["W1", "W2", "W3"],
+  "expiresAtUtc": "2026-12-18T18:14:34Z",
+  "pinnedParentSha": "566844e6f246d2d80ce32fa9de7c2bc3e5730679",
   "timeLimitMinutes": 180,
   "implementationCutoffMinutes": 165,
   "testsBuildAppDatabase": "NOT AUTHORIZED",
