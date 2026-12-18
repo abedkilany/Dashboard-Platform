@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+import 'basic_error_side_channel.dart';
 import 'basic_types.dart';
 import 'basic_validation.dart';
 
@@ -207,13 +208,13 @@ abstract final class BasicDistinctQuality {
     required OperationContext context,
     List<ColumnId>? columnIds,
     Iterable<BasicRowIssue> inputErrorIssues = const <BasicRowIssue>[],
-    int maxIssueRecords = 512,
-    int maxErrorRows = 512,
+    int maxIssueRecords = BasicErrorSideChannel.maxIssuesPerPage,
+    int maxErrorRows = BasicErrorSideChannel.maxIssuesPerPage,
   }) {
     if (maxIssueRecords < 0 ||
-        maxIssueRecords > 512 ||
+        maxIssueRecords > BasicErrorSideChannel.maxIssuesPerPage ||
         maxErrorRows < 0 ||
-        maxErrorRows > 512) {
+        maxErrorRows > BasicErrorSideChannel.maxIssuesPerPage) {
       throw const BasicOperatorFailure('invalid_argument');
     }
     BasicValidation.checkInput(input, context);
@@ -225,48 +226,39 @@ abstract final class BasicDistinctQuality {
     }
     BasicValidation.checkArgumentIds(selectedIds);
     final indexes = BasicValidation.columnIndexes(input.columns);
-    final positions = _positions(selectedIds, indexes);
+    _positions(selectedIds, indexes);
     final externalIssues = _validateInputIssues(
       inputErrorIssues,
       input,
-      selectedIds.toSet(),
+      input.columns.map((column) => column.id).toSet(),
     );
-    final issues = <BasicRowIssue>[];
     final issuesByRow = <int, List<BasicRowIssue>>{};
-    final errorReasons = <String, int>{};
     final externallyMarkedCells = <String>{
       for (final issue in externalIssues) '${issue.rowIndex}:${issue.columnId}',
     };
-    var issuesTruncated = false;
     final issueKeys = <String>{};
 
     void record(BasicRowIssue issue) {
       if (!issueKeys.add('${issue.rowIndex}:${issue.columnId}:${issue.code}')) {
         return;
       }
-      _incrementReason(errorReasons, issue.code);
-      final retainIssue = issues.length < maxIssueRecords;
-      issuesTruncated = _recordIssue(
-        issues,
-        maxIssueRecords,
-        issuesTruncated,
-        issue,
-      );
+      if (issueKeys.length > maxIssueRecords) {
+        throw const BasicOperatorFailure('error_side_channel_limit_exceeded');
+      }
       final rowIssues = issuesByRow.putIfAbsent(
         issue.rowIndex,
         () => <BasicRowIssue>[],
       );
-      if (retainIssue) rowIssues.add(issue);
+      rowIssues.add(issue);
     }
 
     for (var rowIndex = 0; rowIndex < input.rows.length; rowIndex++) {
       if (rowIndex % 64 == 0) BasicValidation.checkActive(context);
       for (
-        var selectedIndex = 0;
-        selectedIndex < positions.length;
-        selectedIndex++
+        var columnIndex = 0;
+        columnIndex < input.columns.length;
+        columnIndex++
       ) {
-        final columnIndex = positions[selectedIndex];
         final column = input.columns[columnIndex];
         final value = input.rows[rowIndex][columnIndex];
         if (externallyMarkedCells.contains('$rowIndex:${column.id}')) continue;
@@ -297,20 +289,39 @@ abstract final class BasicDistinctQuality {
       record(issue);
     }
 
-    final rowIndexes = issuesByRow.keys.toList()..sort();
+    final selectedColumns = selectedIds.toSet();
+    final rowIndexes =
+        issuesByRow.entries
+            .where(
+              (entry) => entry.value.any(
+                (issue) => selectedColumns.contains(issue.columnId),
+              ),
+            )
+            .map((entry) => entry.key)
+            .toList()
+          ..sort();
+    if (rowIndexes.length > maxErrorRows) {
+      throw const BasicOperatorFailure('error_row_limit_exceeded');
+    }
+    final issues = <BasicRowIssue>[
+      for (final rowIndex in rowIndexes) ...issuesByRow[rowIndex]!,
+    ];
+    if (issues.length > maxIssueRecords) {
+      throw const BasicOperatorFailure('error_side_channel_limit_exceeded');
+    }
+    final errorReasons = <String, int>{};
+    for (final issue in issues) {
+      _incrementReason(errorReasons, issue.code);
+    }
     final errorRows = <BasicErrorRow>[];
-    var errorRowsTruncated = false;
     for (final rowIndex in rowIndexes) {
-      if (errorRows.length >= maxErrorRows) {
-        errorRowsTruncated = true;
-        break;
+      final rowValues = List<TypedValue>.of(input.rows[rowIndex]);
+      final rowIssues = issuesByRow[rowIndex]!;
+      for (final issue in rowIssues) {
+        rowValues[indexes[issue.columnId]!] = const NullValue();
       }
       errorRows.add(
-        BasicErrorRow(
-          rowIndex: rowIndex,
-          values: input.rows[rowIndex],
-          issues: issuesByRow[rowIndex]!,
-        ),
+        BasicErrorRow(rowIndex: rowIndex, values: rowValues, issues: rowIssues),
       );
     }
     BasicValidation.checkActive(context);
@@ -321,8 +332,6 @@ abstract final class BasicDistinctQuality {
       errorRows: errorRows,
       issues: issues,
       errorReasons: errorReasons,
-      errorRowsTruncated: errorRowsTruncated,
-      issuesTruncated: issuesTruncated,
     );
   }
 
@@ -361,11 +370,19 @@ abstract final class BasicDistinctQuality {
   ) {
     final indexes = BasicValidation.columnIndexes(input.columns);
     final output = <BasicRowIssue>[];
-    for (final issue in inputIssues) {
+    final boundedIssues = inputIssues
+        .take(BasicErrorSideChannel.maxIssuesPerPage + 1)
+        .toList(growable: false);
+    if (boundedIssues.length > BasicErrorSideChannel.maxIssuesPerPage) {
+      throw const BasicOperatorFailure('error_side_channel_limit_exceeded');
+    }
+    final coordinates = <String>{};
+    for (final issue in boundedIssues) {
       if (issue.rowIndex < 0 ||
           issue.rowIndex >= input.rows.length ||
           !indexes.containsKey(issue.columnId) ||
-          !RegExp(r'^[a-z0-9_]{1,64}$').hasMatch(issue.code)) {
+          !RegExp(r'^[a-z0-9_]{1,64}$').hasMatch(issue.code) ||
+          !coordinates.add('${issue.rowIndex}:${issue.columnId}')) {
         throw const BasicOperatorFailure('invalid_error_side_channel');
       }
       if (selectedColumns.contains(issue.columnId)) output.add(issue);

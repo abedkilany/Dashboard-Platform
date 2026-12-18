@@ -45,7 +45,7 @@ final class BasicColumnQuality {
   final Map<String, int> errorReasons;
 }
 
-/// A row with one or more typed cell errors, kept separate from scalar values.
+/// A selected error row whose issue cells are masked null placeholders.
 final class BasicErrorRow {
   BasicErrorRow({
     required this.rowIndex,
@@ -68,8 +68,6 @@ final class BasicErrorDiscoveryReport {
     required List<BasicErrorRow> errorRows,
     required List<BasicRowIssue> issues,
     required Map<String, int> errorReasons,
-    required this.errorRowsTruncated,
-    required this.issuesTruncated,
   }) : errorRows = List<BasicErrorRow>.unmodifiable(errorRows),
        issues = List<BasicRowIssue>.unmodifiable(issues),
        errorReasons = Map<String, int>.unmodifiable(errorReasons);
@@ -81,8 +79,6 @@ final class BasicErrorDiscoveryReport {
   final List<BasicErrorRow> errorRows;
   final List<BasicRowIssue> issues;
   final Map<String, int> errorReasons;
-  final bool errorRowsTruncated;
-  final bool issuesTruncated;
 }
 
 final class BasicQualityReport {

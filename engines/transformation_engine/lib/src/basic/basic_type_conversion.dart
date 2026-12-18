@@ -1,11 +1,110 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'basic_datetime.dart';
+import 'basic_error_side_channel.dart';
 import 'basic_types.dart';
 import 'basic_validation.dart';
 
 /// Exact scalar conversion with all-or-nothing row error handling.
 abstract final class BasicTypeConversion {
+  /// Converts as many cells as possible while retaining failures as masked
+  /// values plus the exact W3-compatible side channel. This path must be used
+  /// only by the error-aware structured dispatcher.
+  static BasicErrorPage convertWithIssues({
+    required BasicErrorPage input,
+    required List<BasicColumnConversion> conversions,
+    required OperationContext context,
+  }) {
+    final page = BasicErrorSideChannel.normalize(input, context);
+    BasicValidation.checkInput(page.batch, context);
+    if (conversions.isEmpty ||
+        conversions.length > BasicValidation.maxArgumentItems) {
+      throw const BasicOperatorFailure('invalid_argument');
+    }
+    final indexes = BasicValidation.columnIndexes(page.batch.columns);
+    final targets = <int, BasicColumnConversion>{};
+    for (final conversion in conversions) {
+      BasicValidation.checkArgumentIds(<String>[
+        conversion.columnId,
+        conversion.targetType,
+      ]);
+      final index = indexes[conversion.columnId];
+      if (index == null) {
+        throw BasicOperatorFailure(
+          'unknown_column',
+          columnId: conversion.columnId,
+        );
+      }
+      if (targets.containsKey(index)) {
+        throw BasicOperatorFailure(
+          'duplicate_column',
+          columnId: conversion.columnId,
+        );
+      }
+      _validateTarget(conversion);
+      targets[index] = conversion;
+    }
+
+    final existingIssues = BasicErrorSideChannel.toBasicIssues(page);
+    final issueCoordinates = <String>{
+      for (final issue in existingIssues) '${issue.rowIndex}:${issue.columnId}',
+    };
+    final issues = <BasicRowIssue>[...existingIssues];
+    final rows = <List<TypedValue>>[];
+    for (var rowIndex = 0; rowIndex < page.batch.rows.length; rowIndex++) {
+      if (rowIndex % 64 == 0) BasicValidation.checkActive(context);
+      final row = List<TypedValue>.of(page.batch.rows[rowIndex]);
+      for (final entry in targets.entries) {
+        final conversion = entry.value;
+        final coordinate = '$rowIndex:${conversion.columnId}';
+        if (issueCoordinates.contains(coordinate)) continue;
+        try {
+          row[entry.key] = _convert(row[entry.key], conversion);
+        } on BasicOperatorFailure catch (failure) {
+          row[entry.key] = const NullValue();
+          issueCoordinates.add(coordinate);
+          if (issues.length >= BasicErrorSideChannel.maxIssuesPerPage) {
+            throw const BasicOperatorFailure(
+              'error_side_channel_limit_exceeded',
+            );
+          }
+          issues.add(
+            BasicRowIssue(
+              rowIndex: rowIndex,
+              columnId: conversion.columnId,
+              code: failure.code,
+            ),
+          );
+        }
+      }
+      rows.add(row);
+    }
+    final columns = <QueryColumn>[
+      for (var index = 0; index < page.batch.columns.length; index++)
+        QueryColumn(
+          id: page.batch.columns[index].id,
+          name: page.batch.columns[index].name,
+          logicalType:
+              targets[index]?.targetType ??
+              page.batch.columns[index].logicalType,
+          nullable: page.batch.columns[index].nullable,
+        ),
+    ];
+    final result = QueryBatch(
+      columns: columns,
+      rows: rows,
+      continuation: page.batch.continuation,
+      partial: page.batch.partial,
+      warnings: page.batch.warnings,
+    );
+    BasicValidation.checkInput(result, context);
+    return BasicErrorSideChannel.fromBasicIssues(
+      result,
+      issues,
+      context: context,
+    );
+  }
+
   static QueryBatch convert({
     required QueryBatch input,
     required List<BasicColumnConversion> conversions,
