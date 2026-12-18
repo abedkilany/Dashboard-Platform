@@ -23,4 +23,6 @@ Widget accessibility assertions were not authored: the app has no `flutter_test`
 
 The renderer now imports the W3 public app authorization wrapper, and `TabularVisualProjectors` is intended to be exported by W3's visualization-engine barrel for adapter composition. W3 owns both paths; manager integration must confirm those files are merged before evaluating the combined branch. This worker did not run tests or static analysis.
 
-Worker commit: to be recorded after commit.
+Implementation commit: `1dba8ebc5b29ed29b3dda58fe92479ac87b656d6`.
+
+The final branch head and ownership-guard evidence will be recorded in the manager's Issue #1 checkpoint.
