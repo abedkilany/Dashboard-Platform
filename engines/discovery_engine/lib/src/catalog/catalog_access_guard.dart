@@ -18,7 +18,8 @@ final class CatalogAccessGuard {
        _readSessionGeneration = readSessionGeneration;
 
   static const maxCatalogPageSize = 500;
-  static const maxPreviewRows = 100;
+  static const defaultPreviewRows = 100;
+  static const maxPreviewRows = 1000;
   final ConnectionProfilePort _profiles;
   final PermissionAuthorizationPort _authorization;
   final SessionGenerationReader _readSessionGeneration;
@@ -28,8 +29,9 @@ final class CatalogAccessGuard {
     SourceGenerationStamp generation,
     int limit,
     String? cursor,
-    OperationContext context,
-  ) {
+    OperationContext context, {
+    int maximumPageSize = maxPreviewRows,
+  }) {
     try {
       context.checkActive();
     } on OperationCancelled {
@@ -47,7 +49,7 @@ final class CatalogAccessGuard {
         !isValidProfileIncarnationId(generation.incarnationId) ||
         generation.profileRevision < 1 ||
         limit < 1 ||
-        limit > maxCatalogPageSize ||
+        limit > maximumPageSize ||
         (context.budget != null && limit > context.budget!.maxRows) ||
         (cursor != null &&
             (cursor.length > 2048 || cursor.contains('\u0000')))) {
@@ -211,12 +213,16 @@ final class CatalogAccessGuard {
   ) {
     if (schema.sourceId != sourceId ||
         schema.databaseId != databaseId ||
+        schema.schemaVersion != 2 ||
         schema.fingerprint != projection.schemaFingerprint ||
         schema.revision < 1) {
       return false;
     }
     final tables = schema.tables.where((table) => table.id == tableId).toList();
-    if (tables.length != 1) return false;
+    if (tables.length != 1 ||
+        tables.single.objectKind == SchemaObjectKind.unknown) {
+      return false;
+    }
     final available = tables.single.columns.map((column) => column.id).toSet();
     return projection.columns.isNotEmpty &&
         projection.columns.toSet().length == projection.columns.length &&

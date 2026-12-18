@@ -12,10 +12,16 @@ final testGeneration = SourceGenerationStamp(
   sourceId: 'source-1',
 );
 
-OperationContext testContext({CancellationToken? cancellation}) =>
+OperationContext testContext({
+  CancellationToken? cancellation,
+  String? principalId = 'principal-1',
+  int? modelRevision = 1,
+}) =>
     OperationContext(
       correlationId: 'request-1',
       projectId: 'project-1',
+      principalId: principalId,
+      modelRevision: modelRevision,
       sourceScope: const <String>['source-1'],
       cancellation: cancellation ?? CancellationToken(),
       deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
@@ -33,11 +39,34 @@ CatalogDiscoveryService buildDiscoveryService({
 
 CatalogPreviewService buildPreviewService({
   required TestPermissions permissions,
+  TestConnector? connector,
+  AuthorizeCatalogPreview? authorizeCatalogPreview,
+  AuthorizedQueryResultsPort? queryResults,
   TestProfiles profiles = const TestProfiles(),
 }) =>
-    CatalogPreviewService(
+    _buildPreviewService(
+      connector: connector,
       access: _access(profiles, permissions),
+      authorizeCatalogPreview: authorizeCatalogPreview,
+      queryResults: queryResults,
     );
+
+CatalogPreviewService _buildPreviewService({
+  required TestConnector? connector,
+  required CatalogAccessGuard access,
+  required AuthorizeCatalogPreview? authorizeCatalogPreview,
+  required AuthorizedQueryResultsPort? queryResults,
+}) {
+  final discovery = connector == null
+      ? null
+      : CatalogDiscoveryService(connector: connector, access: access);
+  return CatalogPreviewService(
+    resolveCurrentSchema: discovery?.resolveCurrentQuerySchema,
+    access: access,
+    authorizeCatalogPreview: authorizeCatalogPreview,
+    queryResults: queryResults,
+  );
+}
 
 CatalogAccessGuard _access(TestProfiles profiles, TestPermissions permissions) =>
     CatalogAccessGuard(
@@ -47,8 +76,9 @@ CatalogAccessGuard _access(TestProfiles profiles, TestPermissions permissions) =
     );
 
 class TestConnector implements ConnectorPort {
-  TestConnector({this.schemaOverride});
+  TestConnector({this.schemaOverride, this.schemaPages});
   final SchemaSnapshot? schemaOverride;
+  final List<SchemaSnapshot>? schemaPages;
   int listCalls = 0;
   int schemaCalls = 0;
 
@@ -81,6 +111,24 @@ class TestConnector implements ConnectorPort {
     OperationContext context,
   ) async {
     schemaCalls++;
+    final pages = schemaPages;
+    if (pages != null) {
+      final previousIndex = page.cursor == null
+          ? -1
+          : pages.indexWhere((snapshot) => snapshot.nextCursor == page.cursor);
+      final pageIndex = page.cursor == null ? 0 : previousIndex + 1;
+      if ((page.cursor != null && previousIndex < 0) ||
+          pageIndex < 0 ||
+          pageIndex >= pages.length) {
+        return EngineResult<SchemaSnapshot>.failure(
+          const EngineFailure(
+            code: 'catalog.cursor.invalid',
+            message: 'Fixture cursor is invalid.',
+          ),
+        );
+      }
+      return EngineResult<SchemaSnapshot>.success(pages[pageIndex]);
+    }
     final override = schemaOverride;
     if (override != null) {
       return EngineResult<SchemaSnapshot>.success(override);
@@ -93,6 +141,7 @@ class TestConnector implements ConnectorPort {
           SchemaTable(
             id: 'table-1',
             physicalName: 'Orders',
+            objectKind: SchemaObjectKind.table,
             columns: const <SchemaColumn>[
               SchemaColumn(
                 id: 'column-1',
@@ -149,9 +198,14 @@ class TestProfiles implements ConnectionProfilePort {
 }
 
 class TestPermissions implements PermissionAuthorizationPort {
-  TestPermissions({this.granted = false, this.changingRevision = false});
+  TestPermissions({
+    this.granted = false,
+    this.changingRevision = false,
+    this.changingBetweenPages = false,
+  });
   final bool granted;
   final bool changingRevision;
+  final bool changingBetweenPages;
   int _calls = 0;
   final Map<String, (SessionRef, RequiredScope, int)> _issued = {};
 
@@ -169,7 +223,12 @@ class TestPermissions implements PermissionAuthorizationPort {
         ),
       );
     }
-    final version = changingRevision ? ++_calls : 1;
+    _calls++;
+    final version = changingRevision
+        ? _calls
+        : changingBetweenPages && _calls > 4
+        ? 2
+        : 1;
     final ref = PermissionGrantRef(
       'fixture-grant-reference-${version.toString().padLeft(4, '0')}',
     );
@@ -230,4 +289,60 @@ class TestDiscovery implements DiscoveryPort {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class TestAuthorizedQueryResults implements AuthorizedQueryResultsPort {
+  TestAuthorizedQueryResults(this.lease);
+  final QueryResultLease lease;
+  int releases = 0;
+
+  @override
+  Stream<EngineResult<QueryResultRef>> executeWithProvenance(
+    AuthorizedPlan plan,
+    OperationContext context,
+  ) =>
+      Stream<EngineResult<QueryResultRef>>.value(
+        EngineResult<QueryResultRef>.success(lease.ref),
+      );
+
+  @override
+  Future<EngineResult<QueryResultLease>> resolveCurrentResult(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async =>
+      ref.value == lease.ref.value
+      ? EngineResult<QueryResultLease>.success(lease)
+      : EngineResult<QueryResultLease>.failure(
+          const EngineFailure(
+            code: 'query.result.unknown',
+            message: 'Fixture result ref is not registered.',
+          ),
+        );
+
+  @override
+  Future<EngineResult<void>> revalidateResult(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async =>
+      ref.value == lease.ref.value
+      ? const EngineSuccess<void>(null)
+      : const EngineFailed<void>(
+          EngineFailure(
+            code: 'query.result.unknown',
+            message: 'Fixture result ref is not registered.',
+          ),
+        );
+
+  @override
+  Stream<QueryResultRevocation> watchRevocations(OperationContext context) =>
+      const Stream<QueryResultRevocation>.empty();
+
+  @override
+  Future<EngineResult<void>> releaseResult(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async {
+    releases++;
+    return const EngineSuccess<void>(null);
+  }
 }

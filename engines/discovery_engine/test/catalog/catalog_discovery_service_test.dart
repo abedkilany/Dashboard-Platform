@@ -217,5 +217,201 @@ void main() {
 
       expect(result, isA<EngineFailed<SchemaSnapshot>>());
     });
+
+    test('resolves requested tables across pages with one stable fingerprint',
+        () async {
+      final connector = TestConnector(
+        schemaPages: <SchemaSnapshot>[
+          _schemaPage(
+            tableId: 'table-sales',
+            columnId: 'column-sales',
+            fingerprint: 'sha256:whole-catalog',
+            nextCursor: 'registered-cursor-page-2',
+          ),
+          _schemaPage(
+            tableId: 'table-audit',
+            columnId: 'column-audit',
+            fingerprint: 'sha256:whole-catalog',
+          ),
+        ],
+      );
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true),
+      );
+
+      final result = await service.resolveCurrentQuerySchema(
+        const SessionRef('session-1'),
+        testGeneration,
+        'database-1',
+        const <TableId>['table-sales', 'table-audit'],
+        testContext(),
+      );
+
+      expect(result, isA<EngineSuccess<SchemaSnapshot>>());
+      final snapshot = (result as EngineSuccess<SchemaSnapshot>).value;
+      expect(snapshot.tables.map((table) => table.id),
+          <TableId>['table-sales', 'table-audit']);
+      expect(snapshot.visibility, SchemaVisibility.authorizedSubset);
+      expect(snapshot.nextCursor, isNull);
+      expect(connector.schemaCalls, 2);
+    });
+
+    test('rejects a changed fingerprint across catalog pages', () async {
+      final connector = TestConnector(
+        schemaPages: <SchemaSnapshot>[
+          _schemaPage(
+            tableId: 'table-sales',
+            columnId: 'column-sales',
+            fingerprint: 'sha256:first',
+            nextCursor: 'registered-cursor-page-2',
+          ),
+          _schemaPage(
+            tableId: 'table-audit',
+            columnId: 'column-audit',
+            fingerprint: 'sha256:changed',
+          ),
+        ],
+      );
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true),
+      );
+
+      final result = await service.resolveCurrentQuerySchema(
+        const SessionRef('session-1'),
+        testGeneration,
+        'database-1',
+        const <TableId>['table-sales', 'table-audit'],
+        testContext(),
+      );
+
+      expect(result, isA<EngineFailed<SchemaSnapshot>>());
+      expect(connector.schemaCalls, 2);
+    });
+
+    test('wraps provider cursors and binds them to exact read grant revisions',
+        () async {
+      final connector = TestConnector(
+        schemaPages: <SchemaSnapshot>[
+          _schemaPage(
+            tableId: 'table-sales',
+            columnId: 'column-sales',
+            fingerprint: 'sha256:whole-catalog',
+            nextCursor: 'provider-cursor-page-2',
+          ),
+          _schemaPage(
+            tableId: 'table-audit',
+            columnId: 'column-audit',
+            fingerprint: 'sha256:whole-catalog',
+          ),
+        ],
+      );
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true),
+      );
+
+      final first = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: const PageRequest(limit: 20),
+        context: testContext(),
+      );
+
+      expect(first, isA<EngineSuccess<SchemaSnapshot>>());
+      final cursor = (first as EngineSuccess<SchemaSnapshot>).value.nextCursor!;
+      expect(cursor, isNot('provider-cursor-page-2'));
+      final second = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: PageRequest(limit: 20, cursor: cursor),
+        context: testContext(),
+      );
+
+      expect(second, isA<EngineSuccess<SchemaSnapshot>>());
+      expect(connector.schemaCalls, 2);
+    });
+
+    test('rejects a catalog cursor when grants change between pages',
+        () async {
+      final connector = TestConnector(
+        schemaPages: <SchemaSnapshot>[
+          _schemaPage(
+            tableId: 'table-sales',
+            columnId: 'column-sales',
+            fingerprint: 'sha256:whole-catalog',
+            nextCursor: 'provider-cursor-page-2',
+          ),
+          _schemaPage(
+            tableId: 'table-audit',
+            columnId: 'column-audit',
+            fingerprint: 'sha256:whole-catalog',
+          ),
+        ],
+      );
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true, changingBetweenPages: true),
+      );
+      final first = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: const PageRequest(limit: 20),
+        context: testContext(),
+      );
+      final cursor = (first as EngineSuccess<SchemaSnapshot>).value.nextCursor!;
+
+      final second = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: PageRequest(limit: 20, cursor: cursor),
+        context: testContext(),
+      );
+
+      expect(second, isA<EngineFailed<SchemaSnapshot>>());
+      expect(connector.schemaCalls, 1);
+    });
   });
+}
+
+SchemaSnapshot _schemaPage({
+  required TableId tableId,
+  required ColumnId columnId,
+  required String fingerprint,
+  String? nextCursor,
+}) {
+  final column = SchemaColumn(
+    id: columnId,
+    physicalName: 'Key',
+    logicalType: 'integer',
+    nullable: false,
+  );
+  return SchemaSnapshot(
+    sourceId: 'source-1',
+    databaseId: 'database-1',
+    tables: <SchemaTable>[
+      SchemaTable(
+        id: tableId,
+        physicalName: 'SameName',
+        objectKind: SchemaObjectKind.table,
+        columns: <SchemaColumn>[column],
+      ),
+    ],
+    columns: <SchemaColumn>[column],
+    keys: const <SchemaKey>[],
+    revision: 1,
+    fingerprint: fingerprint,
+    schemaVersion: 2,
+    visibility: SchemaVisibility.authorizedSubset,
+    nextCursor: nextCursor,
+  );
 }
