@@ -44,6 +44,16 @@ ResultPageLease _lease({
   schemas: [_schema()],
   authorizedColumnIds: batch.columns.map((column) => column.id).toSet(),
   parentResults: [QueryResultRef('parent_fixture_001')],
+  queryPlanIdentity: QueryPlanIdentity(
+    planId: 'query_plan_fixture_001',
+    revision: 1,
+    schemaFingerprint: 'fingerprint-fixture',
+  ),
+  transformPlanIdentity: TransformPlanIdentity(
+    pipelineId: 'pipeline_fixture_001',
+    revision: 1,
+    schemaVersion: 2,
+  ),
   page: ErrorAwareResultPage(maskedBatch: batch, issues: issues),
   expiresAt: DateTime.utc(2026, 12, 18, 18),
 );

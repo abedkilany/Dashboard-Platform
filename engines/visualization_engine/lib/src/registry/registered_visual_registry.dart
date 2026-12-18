@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
@@ -17,6 +18,11 @@ typedef CurrentVisualSpecResolver = Future<VisualSpec?> Function(
   VisualId visualId,
   OperationContext context,
 );
+typedef RegisteredPageVisualProjector = EngineResult<VisualData> Function(
+  VisualSpec spec,
+  List<ResultPageLease> pages, {
+  required bool allPagesResolved,
+});
 
 /// Process-local R2 registry. Result references are re-resolved through D03
 /// for every publication and render lease. A registry reference alone never
@@ -30,8 +36,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     this.maxRows = 1000,
     this.maxRevalidation = const Duration(milliseconds: 900),
   }) : projectors = Map<String, RegisteredVisualProjector>.unmodifiable({
-         for (final type in _advancedTypes)
-           type: AdvancedVisualProjector.prepareAuthorizedBatch,
+         ...defaultProjectors,
          ...projectors,
        }) {
     if (maxRows < 1 || maxRows > 1000 || maxRevalidation.inMicroseconds <= 0 ||
@@ -61,8 +66,25 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     'gauge',
   };
 
+  /// Standard and advanced projector registrations used by the trusted R2
+  /// registry. Table and matrix use their separate page-aware registrations.
+  static final Map<String, RegisteredVisualProjector> defaultProjectors =
+      Map<String, RegisteredVisualProjector>.unmodifiable({
+        for (final type in _advancedTypes)
+          type: AdvancedVisualProjector.prepareAuthorizedBatch,
+        for (final type in _chartTypes) type: ChartVisualProjector.project,
+      });
+
+  static final Map<String, RegisteredPageVisualProjector>
+      defaultPageProjectors =
+      Map<String, RegisteredPageVisualProjector>.unmodifiable({
+        'table': ErrorAwareTabularProjectors.table,
+        'matrix': ErrorAwareTabularProjectors.matrix,
+      });
+
   final ErrorAwareQueryResultsPort resultsPort;
   final CurrentVisualSpecResolver currentSpecResolver;
+  final Random _random = Random.secure();
   final Map<String, RegisteredVisualProjector> projectors;
   final int maxRows;
   final Duration maxRevalidation;
@@ -70,7 +92,6 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
   final Map<String, _SelectionEntry> _selections = <String, _SelectionEntry>{};
   final Map<String, StreamSubscription<QueryResultRevocation>> _watchers =
       <String, StreamSubscription<QueryResultRevocation>>{};
-  int _nextRef = 0;
 
   @override
   Future<EngineResult<RegisteredVisualRef>> prepareRegistered(
@@ -78,6 +99,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     Stream<QueryResultRef> results,
     OperationContext context,
   ) async {
+    final retained = <QueryResultOwnershipRef>[];
+    var ownershipTransferred = false;
     try {
       _checkContext(context);
       spec = _freezeSpec(spec);
@@ -111,51 +134,69 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         }
         refs.add(ref);
       }
-      // R2 explicitly rejects unimplemented multi-page/multi-result shapes.
-      if (refs.length != 1) {
+      if (refs.isEmpty) {
         return _failure<RegisteredVisualRef>(
-          refs.isEmpty ? 'missingResult' : 'multipleResultsUnsupported',
-          refs.isEmpty
-              ? 'A registered result is required.'
-              : 'This visual registry requires one bounded result page.',
+          'missingResult',
+          'A registered result is required.',
         );
       }
 
-      final resolved = await resultsPort
-          .resolveCurrentResultPage(refs.single, context)
-          .timeout(maxRevalidation);
-      if (resolved is! EngineSuccess<ResultPageLease>) {
+      final pages = <ResultPageLease>[];
+      for (var index = 0; index < refs.length; index++) {
+        final resolved = await resultsPort
+            .resolveCurrentResultPage(refs[index], context)
+            .timeout(maxRevalidation);
+        if (resolved is! EngineSuccess<ResultPageLease>) {
+          return _failure<RegisteredVisualRef>(
+            'resultNotAuthorized',
+            'A result page could not be authorized.',
+          );
+        }
+        final page = resolved.value;
+        final batch = page.page.maskedBatchForErrorAwareProcessing;
+        if (page.ref.value != refs[index].value ||
+            !_leaseMatchesContext(page, context) ||
+            page.intent != ResultReadIntent.query ||
+            page.queryPlanIdentity == null ||
+            (page.parentResults.isNotEmpty &&
+                page.transformPlanIdentity == null) ||
+            page.schemas.any(
+              (schema) =>
+                  !context.sourceScope.contains(schema.generation.sourceId),
+            ) ||
+            (page.page.hasErrors &&
+                spec.type != 'table' &&
+                spec.type != 'matrix') ||
+            batch.rows.length > maxRows ||
+            !page.expiresAt.isAfter(DateTime.now().toUtc()) ||
+            spec.bindings.any(
+              (binding) => !page.authorizedColumnIds.contains(binding.columnId),
+            ) ||
+            batch.rows.any((row) => row.length != batch.columns.length)) {
+          return _failure<RegisteredVisualRef>(
+            page.page.hasErrors && spec.type != 'table' && spec.type != 'matrix'
+                ? 'errorBearingPageUnsupported'
+                : 'staleOrUnscopedResult',
+            page.page.hasErrors && spec.type != 'table' && spec.type != 'matrix'
+                ? 'Error-bearing pages are not supported by this visual.'
+                : 'A result page is stale or outside the visual authorization scope.',
+          );
+        }
+        pages.add(page);
+      }
+      if (!_validPageSequence(pages)) {
         return _failure<RegisteredVisualRef>(
-          'resultNotAuthorized',
-          'The result page could not be authorized.',
+          'resultPageChainInvalid',
+          'Result pages do not form one authorized continuation chain.',
         );
       }
-      final page = resolved.value;
-      final batch = page.page.maskedBatchForErrorAwareProcessing;
-      if (page.ref.value != refs.single.value ||
-          !_leaseMatchesContext(page, context) ||
-          page.intent != ResultReadIntent.query ||
-          (page.page.hasErrors &&
-              spec.type != 'table' &&
-              spec.type != 'matrix') ||
-          batch.rows.length > maxRows ||
-          !page.expiresAt.isAfter(DateTime.now().toUtc()) ||
-          spec.bindings.any(
-            (binding) => !page.authorizedColumnIds.contains(binding.columnId),
-          )) {
+      final page = pages.first;
+      final allPagesResolved = _completePageSequence(pages);
+      final cleanBatch = _combineCleanPages(pages);
+      if (spec.type != 'table' && spec.type != 'matrix' && cleanBatch == null) {
         return _failure<RegisteredVisualRef>(
-          page.page.hasErrors && spec.type != 'table' && spec.type != 'matrix'
-              ? 'errorBearingPageUnsupported'
-              : 'staleOrUnscopedResult',
-          page.page.hasErrors && spec.type != 'table' && spec.type != 'matrix'
-              ? 'Error-bearing pages are not supported by this visual.'
-              : 'The result is stale or outside the visual authorization scope.',
-        );
-      }
-      if (batch.rows.any((row) => row.length != batch.columns.length)) {
-        return _failure<RegisteredVisualRef>(
-          'malformedResult',
-          'The result page has invalid row dimensions.',
+          'resultPageSetUnsupported',
+          'This visual requires a bounded, clean, schema-consistent result page set.',
         );
       }
       final ChartVisualProjection? chartProjection;
@@ -164,11 +205,9 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         try {
           chartProjection = ChartVisualProjector.prepare(
             spec,
-            page.page.requireCleanBatch(),
+            cleanBatch!,
           );
-          projected = EngineResult<VisualData>.success(
-            chartProjection.toVisualData(),
-          );
+          projected = projector!(spec, cleanBatch);
         } on ChartVisualSpecException catch (error) {
           return _failure<RegisteredVisualRef>(error.code, error.message);
         } on ChartDataException catch (error) {
@@ -181,29 +220,21 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         }
       } else {
         chartProjection = null;
-        projected = switch (spec.type) {
-        // These page-aware projections preserve issue metadata. The D08
-        // registry currently resolves one page and explicitly marks a cursor
-        // chain incomplete; it never treats one page as a complete total.
-        'table' => ErrorAwareTabularProjectors.table(
-          spec,
-          <ResultPageLease>[page],
-          allPagesResolved: page.page.complete,
-        ),
-        'matrix' => ErrorAwareTabularProjectors.matrix(
-          spec,
-          <ResultPageLease>[page],
-          allPagesResolved: page.page.complete,
-        ),
-          _ => projector!(spec, page.page.requireCleanBatch()),
-        };
+        final pageProjector = defaultPageProjectors[spec.type];
+        projected = pageProjector != null
+            ? pageProjector(
+                spec,
+                List<ResultPageLease>.unmodifiable(pages),
+                allPagesResolved: allPagesResolved,
+              )
+            : projector!(spec, cleanBatch!);
       }
       if (projected is! EngineSuccess<VisualData>) {
         final failure = (projected as EngineFailed<VisualData>).failure;
         return EngineResult<RegisteredVisualRef>.failure(failure);
       }
       final data = projected.value;
-      if (!_validProjectedData(spec, data, page)) {
+      if (!_validProjectedData(spec, data, pages, allPagesResolved)) {
         return _failure<RegisteredVisualRef>(
           'invalidVisualProjection',
           'The projector returned an unsupported or incomplete visual payload.',
@@ -211,14 +242,20 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       }
 
       _checkContext(context);
-      final revalidated = await _withRevalidationLimit(
-        resultsPort.revalidateResult(refs.single, context),
-        page.expiresAt,
-        context,
-      );
+      final revalidated = await Future.wait(
+        List<Future<EngineResult<void>>>.generate(
+          refs.length,
+          (index) => _withRevalidationLimit(
+            resultsPort.revalidateResult(refs[index], context),
+            pages[index].expiresAt,
+            context,
+          ),
+          growable: false,
+        ),
+      ).timeout(maxRevalidation);
       final publishedSpec = await currentSpecResolver(spec.id, context)
           .timeout(maxRevalidation);
-      if (revalidated is! EngineSuccess<void> ||
+      if (revalidated.any((result) => result is! EngineSuccess<void>) ||
           publishedSpec == null ||
           !_sameVisualSpec(spec, publishedSpec)) {
         return _failure<RegisteredVisualRef>(
@@ -226,7 +263,11 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
           'Query authorization changed before visual publication.',
         );
       }
-      final expiresAt = _earliest(page.expiresAt, context.deadlineUtc);
+      var inputExpiry = pages.first.expiresAt;
+      for (final input in pages.skip(1)) {
+        inputExpiry = _earliest(inputExpiry, input.expiresAt);
+      }
+      final expiresAt = _earliest(inputExpiry, context.deadlineUtc);
       if (!expiresAt.isAfter(DateTime.now().toUtc())) {
         return _failure<RegisteredVisualRef>(
           'resultExpired',
@@ -256,6 +297,18 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
           selectionIntents,
         );
       }
+      for (final ref in refs) {
+        final retainedResult = await resultsPort
+            .retainResultOwnership(ref, context)
+            .timeout(maxRevalidation);
+        if (retainedResult is! EngineSuccess<QueryResultOwnershipRef>) {
+          return _failure<RegisteredVisualRef>(
+            'resultOwnershipUnavailable',
+            'The result page ownership could not be retained.',
+          );
+        }
+        retained.add(retainedResult.value);
+      }
       final lease = RegisteredVisualLease(
         ref: visualRef,
         visualId: spec.id,
@@ -284,9 +337,27 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         spec: spec,
         context: _ContextStamp.from(context),
         resultRefs: List<QueryResultRef>.unmodifiable(refs),
+        resultOwnerships:
+            List<QueryResultOwnershipRef>.unmodifiable(retained),
         scopeKey: scope,
       );
-      _watchScope(scope, context);
+      if (!_watchScope(scope, context)) {
+        _visuals.remove(visualRef.value);
+        for (final selection in selectionIntents.keys) {
+          _selections.remove(selection);
+        }
+        return _failure<RegisteredVisualRef>(
+          'revocationWatchUnavailable',
+          'Current result revocation could not be observed.',
+        );
+      }
+      if (!_visuals.containsKey(visualRef.value)) {
+        return _failure<RegisteredVisualRef>(
+          'resultRevoked',
+          'A result was revoked during visual publication.',
+        );
+      }
+      ownershipTransferred = true;
       return EngineResult<RegisteredVisualRef>.success(visualRef);
     } on OperationCancelled {
       return _failure<RegisteredVisualRef>('cancelled', 'Visual preparation was cancelled.');
@@ -299,6 +370,10 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         'authorizationUnavailable',
         'The current authorized visualization could not be prepared.',
       );
+    } finally {
+      if (!ownershipTransferred) {
+        await _releaseOwnerships(retained, context);
+      }
     }
   }
 
@@ -317,12 +392,12 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     try {
       _checkContext(context);
       if (!_isLive(entry.lease.expiresAt)) {
-        _invalidate(ref.value);
+        await _invalidate(ref.value, context);
         return _failure<RegisteredVisualLease>('visualExpired', 'Visual authorization expired.');
       }
       final current = await _revalidateAll(entry, context);
       if (!current) {
-        _invalidate(ref.value);
+        await _invalidate(ref.value, context);
         return _failure<RegisteredVisualLease>(
           'visualRevoked',
           'Current visual authorization could not be confirmed.',
@@ -330,13 +405,13 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       }
       return EngineResult<RegisteredVisualLease>.success(entry.lease);
     } on OperationCancelled {
-      _invalidate(ref.value);
+      await _invalidate(ref.value, context);
       return _failure<RegisteredVisualLease>('cancelled', 'Visual resolution was cancelled.');
     } on OperationDeadlineExceeded {
-      _invalidate(ref.value);
+      await _invalidate(ref.value, context);
       return _failure<RegisteredVisualLease>('deadlineExceeded', 'Visual resolution exceeded its deadline.');
     } catch (_) {
-      _invalidate(ref.value);
+      await _invalidate(ref.value, context);
       return _failure<RegisteredVisualLease>(
         'visualRevoked',
         'Current visual authorization could not be confirmed.',
@@ -363,7 +438,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     try {
       _checkContext(context);
       if (!await _revalidateAll(entry, context)) {
-        _invalidate(visual.value);
+        await _invalidate(visual.value, context);
         return _failure<FilterIntent>('selectionRevoked', 'Selection authorization changed.');
       }
       return EngineResult<FilterIntent>.success(selected.intent);
@@ -372,7 +447,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     } on OperationDeadlineExceeded {
       return _failure<FilterIntent>('deadlineExceeded', 'Selection resolution exceeded its deadline.');
     } catch (_) {
-      _invalidate(visual.value);
+      await _invalidate(visual.value, context);
       return _failure<FilterIntent>('selectionRevoked', 'Selection authorization changed.');
     }
   }
@@ -387,7 +462,13 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     if (!_sameContext(entry.context, context)) {
       return _failure<void>('visualScopeMismatch', 'Visual scope does not match this context.');
     }
-    _invalidate(ref.value);
+    final releasedOwnership = await _invalidate(ref.value, context);
+    if (!releasedOwnership) {
+      return _failure<void>(
+        'resultOwnershipReleaseFailed',
+        'Visual ownership could not be released.',
+      );
+    }
     return EngineResult<void>.success(null);
   }
 
@@ -539,26 +620,166 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     }
   }
 
-  bool _validProjectedData(VisualSpec spec, VisualData data, ResultPageLease page) {
+  bool _validPageSequence(List<ResultPageLease> pages) {
+    if (pages.isEmpty || pages.length > ErrorAwareTabularProjectors.maximumPages) {
+      return false;
+    }
+    final first = pages.first;
+    if (first.pageOrdinal != 0 ||
+        first.requestedCursor != null ||
+        first.queryPlanIdentity == null ||
+        (first.parentResults.isNotEmpty && first.transformPlanIdentity == null)) {
+      return false;
+    }
+    if (pages.length > 1 &&
+        (first.executionId == null || first.queryPlanIdentity == null)) {
+      return false;
+    }
+    for (var index = 0; index < pages.length; index++) {
+      final page = pages[index];
+      if (page.pageOrdinal != index ||
+          !_sameSchemas(page.schemas, first.schemas) ||
+          !_sameSet(page.authorizedColumnIds, first.authorizedColumnIds) ||
+          (index > 0 &&
+              (page.executionId != first.executionId ||
+                  page.requestedCursor !=
+                      pages[index - 1]
+                          .page
+                          .maskedBatchForErrorAwareProcessing
+                          .continuation ||
+                  page.queryPlanIdentity?.planId !=
+                      first.queryPlanIdentity?.planId ||
+                  page.queryPlanIdentity?.revision !=
+                      first.queryPlanIdentity?.revision ||
+                  page.queryPlanIdentity?.schemaFingerprint !=
+                      first.queryPlanIdentity?.schemaFingerprint ||
+                  page.transformPlanIdentity?.pipelineId !=
+                      first.transformPlanIdentity?.pipelineId ||
+                  page.transformPlanIdentity?.revision !=
+                      first.transformPlanIdentity?.revision))) {
+        return false;
+      }
+      if (index > 0 &&
+          pages[index - 1]
+                  .page
+                  .maskedBatchForErrorAwareProcessing
+                  .continuation ==
+              null) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool _completePageSequence(List<ResultPageLease> pages) =>
+      _validPageSequence(pages) && pages.last.page.complete;
+
+  QueryBatch? _combineCleanPages(List<ResultPageLease> pages) {
+    if (!_validPageSequence(pages) || pages.any((page) => page.page.hasErrors)) {
+      return null;
+    }
+    final first = pages.first.page.maskedBatchForErrorAwareProcessing;
+    var measuredBytes = 0;
+    var rowCount = 0;
+    final rows = <List<TypedValue>>[];
+    final warnings = <String>[];
+    for (final lease in pages) {
+      final page = lease.page;
+      final batch = page.maskedBatchForErrorAwareProcessing;
+      if (batch.columns.length != first.columns.length ||
+          List<bool>.generate(
+            first.columns.length,
+            (index) =>
+                batch.columns[index].id != first.columns[index].id ||
+                batch.columns[index].name != first.columns[index].name ||
+                batch.columns[index].logicalType !=
+                    first.columns[index].logicalType ||
+                batch.columns[index].nullable != first.columns[index].nullable,
+          ).contains(true) ||
+          batch.rows.any((row) => row.length != batch.columns.length)) {
+        return null;
+      }
+      measuredBytes += page.measuredBytes;
+      rowCount += batch.rows.length;
+      if (measuredBytes > ErrorAwareTabularProjectors.maximumBytes ||
+          rowCount > maxRows) {
+        return null;
+      }
+      rows.addAll(batch.rows);
+      for (final warning in batch.warnings) {
+        if (warnings.length < 32 && !warnings.contains(warning)) {
+          warnings.add(warning);
+        }
+      }
+    }
+    final complete = _completePageSequence(pages);
+    return QueryBatch(
+      columns: first.columns,
+      rows: rows,
+      continuation: complete ? null : pages.last.page.maskedBatchForErrorAwareProcessing.continuation,
+      partial: !complete,
+      warnings: warnings,
+    );
+  }
+
+  bool _sameSchemas(
+    List<ResultSchemaProvenance> left,
+    List<ResultSchemaProvenance> right,
+  ) {
+    if (left.length != right.length) return false;
+    for (var index = 0; index < left.length; index++) {
+      final a = left[index];
+      final b = right[index];
+      if (a.session.value != b.session.value ||
+          a.generation != b.generation ||
+          a.databaseId != b.databaseId ||
+          a.schemaRevision != b.schemaRevision ||
+          a.schemaFingerprint != b.schemaFingerprint ||
+          a.privacy.generation != b.privacy.generation ||
+          a.privacy.label != b.privacy.label ||
+          a.privacy.policyRevision != b.privacy.policyRevision ||
+          a.privacy.labelRevision != b.privacy.labelRevision ||
+          a.privacy.purposeId != b.privacy.purposeId ||
+          a.privacy.audienceId != b.privacy.audienceId ||
+          a.privacy.evidenceId != b.privacy.evidenceId ||
+          a.grants.map((grant) => grant.value).join('\u0000') !=
+              b.grants.map((grant) => grant.value).join('\u0000')) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool _sameSet<T>(Set<T> left, Set<T> right) =>
+      left.length == right.length && left.containsAll(right);
+
+  bool _validProjectedData(
+    VisualSpec spec,
+    VisualData data,
+    List<ResultPageLease> pages,
+    bool allPagesResolved,
+  ) {
     final schemaKey = spec.type == 'table' || spec.type == 'matrix'
         ? 'visualSchema'
         : 'chartSchema';
     final state = data.fields['state'];
     final matrixErrorBlank = spec.type == 'matrix' &&
-        page.page.hasErrors &&
+        pages.any((page) => page.page.hasErrors) &&
         state == 'partial' &&
         data.fields['complete'] == false &&
-        data.fields['sourcePageCount'] == 1;
+        data.fields['sourcePageCount'] == pages.length;
     if (data.schemaVersion != 1 ||
         data.fields['kind'] != spec.type ||
         data.fields[schemaKey] != 1 ||
         (state != 'ready' && state != 'partial' && state != 'empty') ||
-        (page.page.complete && state == 'partial' && !matrixErrorBlank) ||
-        (!page.page.complete && state != 'partial')) {
+        (allPagesResolved && state == 'partial' && !matrixErrorBlank) ||
+        (!allPagesResolved && state != 'partial') ||
+        ((spec.type == 'table' || spec.type == 'matrix') &&
+            data.fields['sourcePageCount'] != pages.length)) {
       return false;
     }
-    if (spec.type == 'table' && page.page.hasErrors) {
-      if (!_hasSafeTableIssues(data, spec, page)) return false;
+    if (spec.type == 'table' && pages.any((page) => page.page.hasErrors)) {
+      if (!_hasSafeTableIssues(data, spec, pages)) return false;
     }
     return true;
   }
@@ -566,13 +787,12 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
   bool _hasSafeTableIssues(
     VisualData data,
     VisualSpec spec,
-    ResultPageLease page,
+    List<ResultPageLease> pages,
   ) {
     final rawIssues = data.fields['issues'];
     final rawRows = data.fields['rows'];
     final rawColumns = data.fields['columns'];
     if (rawIssues is! List ||
-        rawIssues.length != page.page.issues.length ||
         rawIssues.length > ErrorAwareResultPage.maxIssues ||
         rawRows is! List ||
         rawColumns is! List) {
@@ -583,9 +803,20 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         if (column is QueryColumn) column.id,
     };
     final allowedColumns = spec.bindings.map((item) => item.columnId).toSet();
-    final sourceIssues = page.page.issues
-        .map((issue) => (issue.rowIndex, issue.columnId, issue.code))
-        .toSet();
+    final sourceIssues = <(int, String, String)>{};
+    var rowOffset = 0;
+    for (final page in pages) {
+      for (final issue in page.page.issues) {
+        final combinedRow = rowOffset + issue.rowIndex;
+        if (combinedRow < rawRows.length &&
+            visibleColumns.contains(issue.columnId) &&
+            allowedColumns.contains(issue.columnId)) {
+          sourceIssues.add((combinedRow, issue.columnId, issue.code));
+        }
+      }
+      rowOffset += page.page.maskedBatchForErrorAwareProcessing.rows.length;
+    }
+    if (rawIssues.length != sourceIssues.length) return false;
     final seen = <(int, String, String)>{};
     for (final raw in rawIssues) {
       if (raw is! Map ||
@@ -610,13 +841,27 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
           rawRows[rowIndex] is! List) {
         return false;
       }
-      final columns = page.page.maskedBatchForErrorAwareProcessing.columns;
-      final sourceColumnIndex = columns.indexWhere((column) => column.id == columnId);
-      final sourceRowIndex = rowIndex;
-      if (sourceColumnIndex < 0 ||
-          sourceRowIndex >= page.page.maskedBatchForErrorAwareProcessing.rows.length ||
-          page.page.maskedBatchForErrorAwareProcessing.rows[sourceRowIndex]
-              [sourceColumnIndex] is! NullValue) {
+      var pageOffset = 0;
+      ResultPageLease? sourcePage;
+      var sourceRowIndex = -1;
+      for (final candidate in pages) {
+        final rowCount =
+            candidate.page.maskedBatchForErrorAwareProcessing.rows.length;
+        if (rowIndex >= pageOffset && rowIndex < pageOffset + rowCount) {
+          sourcePage = candidate;
+          sourceRowIndex = rowIndex - pageOffset;
+          break;
+        }
+        pageOffset += rowCount;
+      }
+      final columns = sourcePage?.page.maskedBatchForErrorAwareProcessing.columns;
+      final sourceColumnIndex =
+          columns?.indexWhere((column) => column.id == columnId) ?? -1;
+      if (sourcePage == null ||
+          sourceColumnIndex < 0 ||
+          sourcePage.page.maskedBatchForErrorAwareProcessing.rows[sourceRowIndex]
+                  [sourceColumnIndex] is!
+              NullValue) {
         return false;
       }
     }
@@ -630,8 +875,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       (context.modelRevision == null ||
           lease.modelRevision == context.modelRevision);
 
-  void _watchScope(String scope, OperationContext context) {
-    if (_watchers.containsKey(scope)) return;
+  bool _watchScope(String scope, OperationContext context) {
+    if (_watchers.containsKey(scope)) return true;
     try {
       _watchers[scope] = resultsPort.watchRevocations(context).listen(
         (event) {
@@ -641,7 +886,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
               .map((entry) => entry.key)
               .toList(growable: false);
           for (final victim in victims) {
-            _invalidate(victim);
+            unawaited(_invalidate(victim, context).then<void>((_) {}));
           }
         },
         onError: (_) {
@@ -650,25 +895,24 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
               .map((entry) => entry.key)
               .toList(growable: false);
           for (final victim in victims) {
-            _invalidate(victim);
+            unawaited(_invalidate(victim, context).then<void>((_) {}));
           }
           _watchers.remove(scope)?.cancel();
         },
       );
+      return true;
     } catch (_) {
-      final victims = _visuals.entries
-          .where((entry) => entry.value.scopeKey == scope)
-          .map((entry) => entry.key)
-          .toList(growable: false);
-      for (final victim in victims) {
-        _invalidate(victim);
-      }
+      _watchers.remove(scope)?.cancel();
+      return false;
     }
   }
 
-  void _invalidate(String visualRef) {
+  Future<bool> _invalidate(
+    String visualRef,
+    OperationContext context,
+  ) async {
     final removed = _visuals.remove(visualRef);
-    if (removed == null) return;
+    if (removed == null) return true;
     final selections = _selections.entries
         .where((entry) => entry.value.visualRef == visualRef)
         .map((entry) => entry.key)
@@ -676,18 +920,46 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     for (final selection in selections) {
       _selections.remove(selection);
     }
+    final ownershipReleased = _sameContext(removed.context, context)
+        ? await _releaseOwnerships(removed.resultOwnerships, context)
+        : false;
     if (!_visuals.values.any((entry) => entry.scopeKey == removed.scopeKey)) {
       _watchers.remove(removed.scopeKey)?.cancel();
     }
+    return ownershipReleased;
   }
 
   String _newRef(String prefix) {
-    _nextRef++;
-    return '$prefix-${DateTime.now().toUtc().microsecondsSinceEpoch.toRadixString(36)}-${_nextRef.toRadixString(36)}';
+    final bytes = List<int>.generate(32, (_) => _random.nextInt(256));
+    return '$prefix-${base64UrlEncode(bytes).replaceAll('=', '')}';
   }
 
-  String _scopeKey(OperationContext context) =>
-      '${context.projectId!.length}:${context.projectId}|${context.principalId!.length}:${context.principalId}|${context.roleId?.length ?? -1}:${context.roleId}|${context.modelRevision}';
+  Future<bool> _releaseOwnerships(
+    List<QueryResultOwnershipRef> ownerships,
+    OperationContext context,
+  ) async {
+    var releasedAll = true;
+    for (final ownership in ownerships) {
+      try {
+        final result = await resultsPort
+            .releaseResultOwnership(ownership, context)
+            .timeout(maxRevalidation);
+        if (result is! EngineSuccess<void>) releasedAll = false;
+      } on Object {
+        // Continue releasing independent consumer handles after one fails.
+        releasedAll = false;
+      }
+    }
+    return releasedAll;
+  }
+
+  String _scopeKey(OperationContext context) => jsonEncode(<Object?>[
+    context.projectId,
+    context.principalId,
+    context.roleId,
+    context.modelRevision,
+    context.sourceScope,
+  ]);
 
   void _checkContext(OperationContext context) {
     context.checkActive();
@@ -706,7 +978,12 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       stamp.projectId == context.projectId &&
       stamp.principalId == context.principalId &&
       stamp.roleId == context.roleId &&
-      stamp.modelRevision == context.modelRevision;
+      stamp.modelRevision == context.modelRevision &&
+      stamp.sourceScope.length == context.sourceScope.length &&
+      List<bool>.generate(
+        stamp.sourceScope.length,
+        (index) => stamp.sourceScope[index] == context.sourceScope[index],
+      ).every((same) => same);
 
   static bool _isLive(DateTime expiry) => expiry.isAfter(DateTime.now().toUtc());
   static DateTime _earliest(DateTime left, DateTime right) =>
@@ -822,12 +1099,14 @@ final class _VisualEntry {
     required this.spec,
     required this.context,
     required this.resultRefs,
+    required this.resultOwnerships,
     required this.scopeKey,
   });
   final RegisteredVisualLease lease;
   final VisualSpec spec;
   final _ContextStamp context;
   final List<QueryResultRef> resultRefs;
+  final List<QueryResultOwnershipRef> resultOwnerships;
   final String scopeKey;
 }
 
@@ -852,6 +1131,7 @@ final class _ContextStamp {
     required this.principalId,
     required this.roleId,
     required this.modelRevision,
+    required List<String> sourceScope,
   });
 
   factory _ContextStamp.from(OperationContext context) => _ContextStamp(
@@ -859,10 +1139,12 @@ final class _ContextStamp {
     principalId: context.principalId,
     roleId: context.roleId,
     modelRevision: context.modelRevision,
+    sourceScope: List<String>.unmodifiable(context.sourceScope),
   );
 
   final String? projectId;
   final String? principalId;
   final String? roleId;
   final int? modelRevision;
+  final List<String> sourceScope;
 }

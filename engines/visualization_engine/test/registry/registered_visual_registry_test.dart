@@ -20,6 +20,7 @@ void main() {
       deadline: DateTime.now().toUtc().add(const Duration(seconds: 15)),
       projectId: 'project-1',
       principalId: 'principal-1',
+      sourceScope: const <String>['source-1'],
       modelRevision: 4,
     );
     resultRef = QueryResultRef('0123456789abcdef0123456789abcdef');
@@ -93,6 +94,79 @@ void main() {
     results.revoke(resultRef);
     final resolved = await registry.resolveCurrentVisual(ref, context);
     expect(resolved, isA<EngineFailed<RegisteredVisualLease>>());
+    expect(results.releasedOwnershipCount, 1);
+  });
+
+  test('releasing a visual releases its consumer ownership only', () async {
+    results.pages[resultRef.value] = _lease(resultRef);
+    final registered = await registry.prepareRegistered(
+      spec,
+      Stream<QueryResultRef>.value(resultRef),
+      context,
+    );
+    final ref = (registered as EngineSuccess<RegisteredVisualRef>).value;
+
+    final released = await registry.releaseVisual(ref, context);
+
+    expect(released, isA<EngineSuccess<void>>());
+    expect(results.releasedOwnershipCount, 1);
+    expect(results.revoked, isEmpty);
+  });
+
+  test('table projection binds and combines the full page chain', () async {
+    final nextRef = QueryResultRef('result-page-2-opaque-reference-001');
+    results.pages[resultRef.value] = _lease(
+      resultRef,
+      batch: QueryBatch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[<TypedValue>[TextValue('North')]],
+        continuation: 'opaque-next-page-cursor-001',
+        partial: true,
+      ),
+      executionId: 'execution-identity-00000001',
+    );
+    results.pages[nextRef.value] = _lease(
+      nextRef,
+      batch: QueryBatch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[<TypedValue>[TextValue('South')]],
+        partial: false,
+      ),
+      executionId: 'execution-identity-00000001',
+      pageOrdinal: 1,
+      requestedCursor: 'opaque-next-page-cursor-001',
+    );
+
+    final registered = await registry.prepareRegistered(
+      spec,
+      Stream<QueryResultRef>.fromIterable(<QueryResultRef>[resultRef, nextRef]),
+      context,
+    );
+
+    expect(registered, isA<EngineSuccess<RegisteredVisualRef>>());
+    final ref = (registered as EngineSuccess<RegisteredVisualRef>).value;
+    final visual = await registry.resolveCurrentVisual(ref, context);
+    final lease = (visual as EngineSuccess<RegisteredVisualLease>).value;
+    expect(lease.results, <QueryResultRef>[resultRef, nextRef]);
+    expect(lease.data.fields['sourcePageCount'], 2);
+    expect(lease.data.fields['state'], 'ready');
+    await registry.releaseVisual(ref, context);
+    expect(results.releasedOwnershipCount, 2);
+  });
+
+  test('registers table, matrix, and chart projectors by default', () {
+    expect(
+      RegisteredVisualRegistry.defaultPageProjectors.keys.toSet(),
+      <String>{'table', 'matrix'},
+    );
+    expect(
+      RegisteredVisualRegistry.defaultProjectors.keys.toSet(),
+      containsAll(<String>{'column', 'line', 'combo', 'map'}),
+    );
   });
 }
 
@@ -115,6 +189,9 @@ ResultPageLease _lease(
   QueryResultRef ref, {
   QueryBatch? batch,
   List<ResultCellIssue> issues = const <ResultCellIssue>[],
+  String? executionId,
+  int pageOrdinal = 0,
+  String? requestedCursor,
 }) {
   const generation = SourceGenerationStamp(
     projectId: 'project-1',
@@ -153,6 +230,14 @@ ResultPageLease _lease(
     ],
     authorizedColumnIds: const <ColumnId>{'label'},
     parentResults: const <QueryResultRef>[],
+    queryPlanIdentity: QueryPlanIdentity(
+      planId: 'query_plan_visual_fixture_001',
+      revision: 1,
+      schemaFingerprint: 'schema-fingerprint-1',
+    ),
+    executionId: executionId,
+    pageOrdinal: pageOrdinal,
+    requestedCursor: requestedCursor,
     page: ErrorAwareResultPage(
       maskedBatch: batch ??
           QueryBatch(
@@ -172,6 +257,8 @@ final class _FakeResultsPort implements ErrorAwareQueryResultsPort {
   _FakeResultsPort(this.pages);
   final Map<String, ResultPageLease> pages;
   final Set<String> revoked = <String>{};
+  final Set<String> ownerships = <String>{};
+  int releasedOwnershipCount = 0;
   final StreamController<QueryResultRevocation> _revocations =
       StreamController<QueryResultRevocation>.broadcast();
   int resolveCalls = 0;
@@ -217,7 +304,34 @@ final class _FakeResultsPort implements ErrorAwareQueryResultsPort {
   }
 
   @override
+  Future<EngineResult<QueryResultOwnershipRef>> retainResultOwnership(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async {
+    if (!pages.containsKey(ref.value) || revoked.contains(ref.value)) {
+      return const EngineResult<QueryResultOwnershipRef>.failure(
+        EngineFailure(code: 'revoked', message: 'Result is revoked.'),
+      );
+    }
+    final ownership = QueryResultOwnershipRef(
+      'owner-${ownerships.length.toString().padLeft(16, '0')}',
+    );
+    ownerships.add(ownership.value);
+    return EngineResult<QueryResultOwnershipRef>.success(ownership);
+  }
+
+  @override
+  Future<EngineResult<void>> releaseResultOwnership(
+    QueryResultOwnershipRef ownership,
+    OperationContext context,
+  ) async {
+    if (ownerships.remove(ownership.value)) releasedOwnershipCount++;
+    return const EngineResult<void>.success(null);
+  }
+
+  @override
   Stream<EngineResult<QueryResultRef>> deriveAuthorized(
+    TransformPlanIdentity planIdentity,
     TransformPlan plan,
     Map<String, List<QueryResultRef>> declaredInputs,
     OperationContext context,

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
@@ -15,8 +17,8 @@ typedef ReauthorizeResultPage = Future<EngineResult<void>> Function(
 /// useful only while present here and while the injected current-authority
 /// resolver succeeds. The registry revokes stored refs on release or lost
 /// authority and never returns masked error cells through the legacy
-/// clean-result API. Derived registration stays blocked until the shared
-/// transform plan identity is representable.
+/// clean-result API. Derived registration stays blocked until a repository-
+/// backed current transform-plan resolver is composed.
 final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   RegisteredQueryResults({
     this.reauthorize,
@@ -31,7 +33,9 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   final ReauthorizeResultPage? reauthorize;
   final int maxEntries;
   final int maxBytes;
+  final Random _random = Random.secure();
   final Map<String, _StoredPage> _pages = {};
+  final Map<String, _ResultOwnership> _ownerships = {};
   final Map<String, (String, String, String?)> _revocationOwners = {};
   final StreamController<QueryResultRevocation> _revocations =
       StreamController<QueryResultRevocation>.broadcast(sync: true);
@@ -39,8 +43,8 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   int get retainedBytes => _retainedBytes;
 
   /// Registers only a current root provider/result page after a fresh
-  /// authorization decision. Derived page registration is blocked until the
-  /// shared transform contract carries the exact immutable plan identity.
+  /// authorization decision. Derived page registration remains blocked until
+  /// the stored plan identity can be re-resolved against current project state.
   Future<EngineResult<QueryResultRef>> registerCurrentPage(
     ResultPageLease page,
     OperationContext context,
@@ -50,6 +54,10 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
       final now = DateTime.now().toUtc();
       if (_pages.containsKey(page.ref.value) ||
           !_matchesContext(page, context) ||
+          (page.intent != ResultReadIntent.importData &&
+              page.queryPlanIdentity == null) ||
+          (page.parentResults.isNotEmpty &&
+              page.transformPlanIdentity == null) ||
           !page.expiresAt.isAfter(now) ||
           page.expiresAt.isAfter(now.add(const Duration(minutes: 5))) ||
           page.expiresAt.isAfter(context.deadlineUtc) ||
@@ -167,13 +175,66 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   }
 
   @override
+  Future<EngineResult<QueryResultOwnershipRef>> retainResultOwnership(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async {
+    final resolved = await resolveCurrentResultPage(ref, context);
+    if (resolved is! EngineSuccess<ResultPageLease>) {
+      return EngineResult<QueryResultOwnershipRef>.failure(
+        (resolved as EngineFailed<ResultPageLease>).failure,
+      );
+    }
+    _ownerships.removeWhere(
+      (_, ownership) => !ownership.expiresAt.isAfter(DateTime.now().toUtc()),
+    );
+    if (_ownerships.length >= 4096) {
+      return _denied('result.ownership_capacity_exceeded');
+    }
+    final key = _newOwnershipKey();
+    _ownerships[key] = _ResultOwnership(
+      resultRef: ref.value,
+      projectId: context.projectId!,
+      principalId: context.principalId!,
+      roleId: context.roleId,
+      modelRevision: context.modelRevision!,
+      sourceScope: List<String>.unmodifiable(context.sourceScope),
+      expiresAt: resolved.value.expiresAt,
+    );
+    return EngineResult<QueryResultOwnershipRef>.success(
+      QueryResultOwnershipRef(key),
+    );
+  }
+
+  @override
+  Future<EngineResult<void>> releaseResultOwnership(
+    QueryResultOwnershipRef ownership,
+    OperationContext context,
+  ) async {
+    final retained = _ownerships[ownership.value];
+    if (retained == null) return const EngineResult<void>.success(null);
+    if (retained.projectId != context.projectId ||
+        retained.principalId != context.principalId ||
+        retained.roleId != context.roleId ||
+        retained.modelRevision != context.modelRevision ||
+        !_sameStringList(retained.sourceScope, context.sourceScope)) {
+      return _denied('result.ownership_scope_mismatch');
+    }
+    _ownerships.remove(ownership.value);
+    return const EngineResult<void>.success(null);
+  }
+
+  @override
   Stream<EngineResult<QueryResultRef>> deriveAuthorized(
+    TransformPlanIdentity planIdentity,
     TransformPlan plan,
     Map<String, List<QueryResultRef>> declaredInputs,
     OperationContext context,
   ) async* {
     context.checkActive();
     if (declaredInputs.isEmpty || plan.schemaVersion != 2 ||
+        planIdentity.schemaVersion != plan.schemaVersion ||
+        planIdentity.revision != plan.revision ||
         declaredInputs.length > 64 ||
         declaredInputs.values.any((refs) => refs.length != 1)) {
       yield const EngineResult.failure(EngineFailure(
@@ -223,11 +284,11 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
       ));
       return;
     }
-    // R2 requires the immutable transform plan ID and revision in registered
-    // lineage. The frozen TransformPlan has a revision but no plan ID; do not
-    // invent a digest or promote a shape-only plan into a trusted identity.
+    // A caller-supplied immutable identity is not proof that its pipeline is
+    // still current. The serial composition needs a repository-backed plan
+    // resolver before this result registry may issue derived references.
     yield const EngineResult.failure(EngineFailure(
-      code: 'result.transform_plan_identity_unavailable',
+      code: 'result.transform_plan_unregistered',
       message: 'Authorized result derivation is unavailable.',
     ));
   }
@@ -255,6 +316,7 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   void _revokeTree(String value, QueryResultRevocationReason reason) {
     final stored = _pages.remove(value);
     if (stored == null) return;
+    _ownerships.removeWhere((_, ownership) => ownership.resultRef == value);
     _retainedBytes -= stored.page.page.measuredBytes;
     _revocationOwners[value] = (
       stored.page.projectId,
@@ -279,10 +341,47 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   EngineResult<T> _denied<T>(String code) => EngineResult.failure(
     EngineFailure(code: code, message: 'Current query result authority is unavailable.'),
   );
+
+  String _newOwnershipKey() {
+    String key;
+    do {
+      key = base64UrlEncode(
+        List<int>.generate(32, (_) => _random.nextInt(256)),
+      ).replaceAll('=', '');
+    } while (_ownerships.containsKey(key));
+    return key;
+  }
+
+  bool _sameStringList(List<String> left, List<String> right) =>
+      left.length == right.length &&
+      List<bool>.generate(
+        left.length,
+        (index) => left[index] == right[index],
+      ).every((same) => same);
 }
 
 final class _StoredPage {
   _StoredPage({required this.page});
   final ResultPageLease page;
   final Set<String> children = <String>{};
+}
+
+final class _ResultOwnership {
+  const _ResultOwnership({
+    required this.resultRef,
+    required this.projectId,
+    required this.principalId,
+    required this.roleId,
+    required this.modelRevision,
+    required this.sourceScope,
+    required this.expiresAt,
+  });
+
+  final String resultRef;
+  final String projectId;
+  final String principalId;
+  final String? roleId;
+  final int modelRevision;
+  final List<String> sourceScope;
+  final DateTime expiresAt;
 }

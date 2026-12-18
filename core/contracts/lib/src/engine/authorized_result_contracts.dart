@@ -4,9 +4,44 @@ import 'engine_contract.dart';
 import 'engine_port_types.dart';
 import 'read_authority_contracts.dart';
 
+enum ResultReadIntent { query, preview, importData }
+
+/// Immutable correlation identity for a query plan issued by D03. It is not a
+/// bearer grant; the registered plan and its current authority are resolved
+/// separately for every use.
+final class QueryPlanIdentity {
+  QueryPlanIdentity({
+    required this.planId,
+    required this.revision,
+    required this.schemaFingerprint,
+  }) {
+    validateAuthorityReference(planId);
+    if (revision < 0 ||
+        schemaFingerprint.isEmpty ||
+        schemaFingerprint.length > 128 ||
+        schemaFingerprint.contains('\u0000')) {
+      throw ArgumentError('Invalid immutable query-plan identity.');
+    }
+  }
+
+  final String planId;
+  final int revision;
+  final String schemaFingerprint;
+}
+
 /// Process-local opaque result registry key. Not a capability by itself.
 final class QueryResultRef {
   QueryResultRef(this.value) {
+    validateAuthorityReference(value);
+  }
+
+  final String value;
+}
+
+/// A consumer-scoped lease handle. Releasing it drops only that consumer's
+/// ownership and cannot revoke a result still owned by another consumer.
+final class QueryResultOwnershipRef {
+  QueryResultOwnershipRef(this.value) {
     validateAuthorityReference(value);
   }
 
@@ -54,6 +89,9 @@ final class QueryResultLease {
     required this.batch,
     required this.measuredBytes,
     required this.expiresAt,
+    this.intent = ResultReadIntent.query,
+    this.queryPlanIdentity,
+    this.transformPlanIdentity,
   }) : sources = List<QuerySourceProvenance>.unmodifiable(sources.take(65)),
        authorizedColumnIds = Set<ColumnId>.unmodifiable(
          authorizedColumnIds.take(257),
@@ -107,6 +145,9 @@ final class QueryResultLease {
   final QueryBatch batch;
   final int measuredBytes;
   final DateTime expiresAt;
+  final ResultReadIntent intent;
+  final QueryPlanIdentity? queryPlanIdentity;
+  final TransformPlanIdentity? transformPlanIdentity;
 
   bool get complete => !batch.partial && batch.continuation == null;
 }

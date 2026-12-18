@@ -32,6 +32,14 @@ final class StoredTransformPipeline {
   final String pipelineId;
   final TransformPlan plan;
   final int projectRevision;
+
+  /// Stable immutable plan identity used by D03 result lineage. It derives
+  /// from the persisted pipeline key and revision, not a caller digest.
+  TransformPlanIdentity get identity => TransformPlanIdentity(
+    pipelineId: pipelineId,
+    revision: plan.revision,
+    schemaVersion: plan.schemaVersion,
+  );
 }
 
 /// Adapter implemented with the existing StoragePort and atomic ProjectWrite

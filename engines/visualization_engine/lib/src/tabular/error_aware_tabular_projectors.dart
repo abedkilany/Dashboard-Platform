@@ -124,15 +124,44 @@ abstract final class ErrorAwareTabularProjectors {
       );
     }
     final first = pages.first;
+    if (first.queryPlanIdentity == null ||
+        (first.parentResults.isNotEmpty &&
+            first.transformPlanIdentity == null)) {
+      return EngineFailure(
+        code: 'missing_page_plan_identity',
+        message: 'Pages require registered query-plan identities.',
+      );
+    }
     final refs = <String>{};
-    for (final lease in pages) {
+    for (var index = 0; index < pages.length; index++) {
+      final lease = pages[index];
       if (!refs.add(lease.ref.value) ||
           lease.projectId != first.projectId ||
           lease.principalId != first.principalId ||
           lease.roleId != first.roleId ||
           lease.modelRevision != first.modelRevision ||
-          lease.intent == ResultReadIntent.preview ||
+        lease.intent != ResultReadIntent.query ||
           lease.intent != first.intent ||
+          lease.queryPlanIdentity?.planId != first.queryPlanIdentity?.planId ||
+          lease.queryPlanIdentity?.revision != first.queryPlanIdentity?.revision ||
+          lease.queryPlanIdentity?.schemaFingerprint !=
+              first.queryPlanIdentity?.schemaFingerprint ||
+          lease.transformPlanIdentity?.pipelineId !=
+              first.transformPlanIdentity?.pipelineId ||
+          lease.transformPlanIdentity?.revision !=
+              first.transformPlanIdentity?.revision ||
+          lease.pageOrdinal != index ||
+          (index > 0 &&
+              (first.executionId == null ||
+                  lease.executionId != first.executionId ||
+                  lease.requestedCursor !=
+                      pages[index - 1]
+                          .page
+                          .maskedBatchForErrorAwareProcessing
+                          .continuation)) ||
+          (pages.length > 1 &&
+              (first.executionId == null ||
+                  lease.executionId != first.executionId)) ||
           !_sameSchemas(lease.schemas, first.schemas) ||
           lease.page.maskedBatchForErrorAwareProcessing.columns.any(
             (column) => !lease.authorizedColumnIds.contains(column.id),
@@ -246,7 +275,12 @@ abstract final class ErrorAwareTabularProjectors {
   static bool _completePageChain(List<ResultPageLease> pages) {
     for (var index = 0; index < pages.length - 1; index++) {
       final batch = pages[index].page.maskedBatchForErrorAwareProcessing;
-      if (batch.partial || batch.continuation == null) return false;
+      if (batch.continuation == null ||
+          pages[index + 1].requestedCursor != batch.continuation ||
+          pages[index + 1].pageOrdinal != index + 1 ||
+          pages[index + 1].executionId != pages.first.executionId) {
+        return false;
+      }
     }
     return pages.last.page.complete;
   }

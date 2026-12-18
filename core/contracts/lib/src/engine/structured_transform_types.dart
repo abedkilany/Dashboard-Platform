@@ -29,6 +29,29 @@ final class RecordTransformArgument extends TransformArgument {
 
 enum TransformInputKind { source, step }
 
+/// Identity of a persisted immutable transformation plan. The pipeline store
+/// supplies this pair and D03 re-resolves it against current project metadata
+/// before registering any derived result.
+final class TransformPlanIdentity {
+  TransformPlanIdentity({
+    required this.pipelineId,
+    required this.revision,
+    required this.schemaVersion,
+  }) {
+    if (pipelineId.isEmpty ||
+        pipelineId.length > 256 ||
+        pipelineId.contains('\u0000') ||
+        revision < 0 ||
+        schemaVersion != 2) {
+      throw ArgumentError('Invalid immutable transformation-plan identity.');
+    }
+  }
+
+  final String pipelineId;
+  final int revision;
+  final int schemaVersion;
+}
+
 /// A source ID here is a declared input binding, not an endpoint or a rowset.
 final class TransformInputRef {
   const TransformInputRef({required this.kind, required this.id});

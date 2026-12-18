@@ -23,11 +23,11 @@ typedef AuthorizeCatalogPreview =
 /// The raw DiscoveryPort.preview API remains fixture-only and is never used
 /// here to produce a production preview result.
 final class CatalogPreviewService {
-  const CatalogPreviewService({
+  CatalogPreviewService({
     required ResolveCurrentCatalogSchema? resolveCurrentSchema,
     required CatalogAccessGuard access,
     required AuthorizeCatalogPreview? authorizeCatalogPreview,
-    required AuthorizedQueryResultsPort? queryResults,
+    required ErrorAwareQueryResultsPort? queryResults,
   }) : _resolveCurrentSchema = resolveCurrentSchema,
        _access = access,
        _authorizeCatalogPreview = authorizeCatalogPreview,
@@ -36,19 +36,19 @@ final class CatalogPreviewService {
   final ResolveCurrentCatalogSchema? _resolveCurrentSchema;
   final CatalogAccessGuard _access;
   final AuthorizeCatalogPreview? _authorizeCatalogPreview;
-  final AuthorizedQueryResultsPort? _queryResults;
+  final ErrorAwareQueryResultsPort? _queryResults;
 
   CatalogPreviewGuard get _guard => CatalogPreviewGuard(
     access: _access,
     resolveCurrentSchema: _resolveCurrentSchema,
   );
 
-  CatalogPreviewResultHandoff? get _handoff {
-    final results = _queryResults;
-    return results == null
-        ? null
-        : CatalogPreviewResultHandoff(guard: _guard, queryResults: results);
-  }
+  late final CatalogPreviewResultHandoff? _handoff = _queryResults == null
+      ? null
+      : CatalogPreviewResultHandoff(
+          guard: _guard,
+          queryResults: _queryResults!,
+        );
 
   /// Authorizes and executes at most one bounded preview page, yielding its
   /// registered opaque result reference. The consumer must resolve it again
@@ -138,7 +138,13 @@ final class CatalogPreviewService {
       page: page,
       context: context,
     );
-    if (authorized is! EngineSuccess<AuthorizedPlan>) {
+    if (authorized is! EngineSuccess<AuthorizedPlan> ||
+        authorized.value.schemaVersion != 2 ||
+        authorized.value.fields.keys.toSet().difference(
+              const <String>{'authorizationRef'},
+            ).isNotEmpty ||
+        authorized.value.fields['authorizationRef'] is! String ||
+        (authorized.value.fields['authorizationRef'] as String).isEmpty) {
       yield _access.rejected<QueryResultRef>('preview.authorization.unknown');
       return;
     }
@@ -172,6 +178,7 @@ final class CatalogPreviewService {
         tableId: tableId,
         projection: projection,
         page: page,
+        requestedCursor: page.cursor,
         schemaRevision: schema.revision,
         sourceGrant: grants.$1,
         catalogGrant: grants.$2,
@@ -202,7 +209,7 @@ final class CatalogPreviewService {
   }
 
   /// Trusted render-boundary lookup, with current grants/schema rechecked.
-  Future<EngineResult<QueryResultLease>> resolvePreviewResult({
+  Future<EngineResult<ResultPageLease>> resolvePreviewResult({
     required QueryResultRef ref,
     required String profileId,
     required SourceGenerationStamp generation,
@@ -225,7 +232,7 @@ final class CatalogPreviewService {
     if (invalid != null) return invalid;
     final handoff = _handoff;
     if (handoff == null) {
-      return _access.rejected<QueryResultLease>('preview.authority.unavailable');
+      return _access.rejected<ResultPageLease>('preview.authority.unavailable');
     }
     final grants = await _guard.readPreviewGrants(
       session: session,
@@ -236,7 +243,7 @@ final class CatalogPreviewService {
     );
     if (grants == null) {
       await handoff.release(ref, context);
-      return _access.rejected<QueryResultLease>('preview.authorization.unknown');
+      return _access.rejected<ResultPageLease>('preview.authorization.unknown');
     }
     final schema = await _guard.resolveSelectedTable(
       generation: generation,
@@ -248,7 +255,7 @@ final class CatalogPreviewService {
     );
     if (schema == null) {
       await handoff.release(ref, context);
-      return _access.rejected<QueryResultLease>('preview.schema.stale');
+      return _access.rejected<ResultPageLease>('preview.schema.stale');
     }
     final lease = await handoff.resolveAndValidate(
       ref: ref,
@@ -259,6 +266,7 @@ final class CatalogPreviewService {
       tableId: tableId,
       projection: projection,
       page: page,
+      requestedCursor: page.cursor,
       schemaRevision: schema.revision,
       sourceGrant: grants.$1,
       catalogGrant: grants.$2,
@@ -267,9 +275,9 @@ final class CatalogPreviewService {
     );
     if (lease == null) {
       await handoff.release(ref, context);
-      return _access.rejected<QueryResultLease>('preview.result.invalid');
+      return _access.rejected<ResultPageLease>('preview.result.invalid');
     }
-    return EngineResult<QueryResultLease>.success(lease);
+    return EngineResult<ResultPageLease>.success(lease);
   }
 
   Stream<QueryResultRevocation> watchPreviewRevocations(

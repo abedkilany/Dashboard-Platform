@@ -100,9 +100,12 @@ void main() {
         context: context,
       );
 
-      expect(resolved, isA<EngineSuccess<QueryResultLease>>());
-      expect((resolved as EngineSuccess<QueryResultLease>).value.batch.rows,
-          hasLength(1));
+      expect(resolved, isA<EngineSuccess<ResultPageLease>>());
+      expect(
+        (resolved as EngineSuccess<ResultPageLease>)
+            .value.page.maskedBatchForErrorAwareProcessing.rows,
+        hasLength(1),
+      );
       await service.releasePreviewResult(resultsPort.lease.ref, context);
       expect(resultsPort.releases, 1);
     });
@@ -215,48 +218,61 @@ AuthorizeCatalogPreview _authorize([
       );
     };
 
-QueryResultLease _lease({String columnId = 'column-1'}) {
+ResultPageLease _lease({String columnId = 'column-1'}) {
   final now = DateTime.now().toUtc();
   final ref = QueryResultRef('registered-preview-result-ref-0001');
-  return QueryResultLease(
+  final privacy = SourcePrivacyStamp(
+    generation: testGeneration,
+    label: SourcePrivacyLabel.internal,
+    policyRevision: 1,
+    labelRevision: 1,
+    purposeId: 'dashboard-preview',
+    audienceId: 'project-users',
+    evidenceId: 'fixture-policy-evidence',
+  );
+  return ResultPageLease(
     ref: ref,
-    requestId: 'preview-request-1',
+    requestId: 'request-1',
     projectId: 'project-1',
     principalId: 'principal-1',
     roleId: null,
     modelRevision: 1,
-    sources: <QuerySourceProvenance>[
-      QuerySourceProvenance(
+    intent: ResultReadIntent.preview,
+    schemas: <ResultSchemaProvenance>[
+      ResultSchemaProvenance(
+        session: const SessionRef('session-1'),
         generation: testGeneration,
+        databaseId: 'database-1',
         schemaRevision: 1,
-        privacy: SourcePrivacyStamp(
-          generation: testGeneration,
-          label: SourcePrivacyLabel.internal,
-          policyRevision: 1,
-          labelRevision: 1,
-          purposeId: 'dashboard-preview',
-          audienceId: 'project-users',
-          evidenceId: 'fixture-policy-evidence',
-        ),
+        schemaFingerprint: 'sha256:one',
+        privacy: privacy,
         grants: <PermissionGrantRef>[
           PermissionGrantRef('fixture-preview-grant-reference-0001'),
         ],
       ),
     ],
     authorizedColumnIds: <ColumnId>{columnId},
-    batch: QueryBatch(
-      columns: <QueryColumn>[
-        QueryColumn(
-          id: columnId,
-          name: 'OrderId',
-          logicalType: 'integer',
-          nullable: false,
-        ),
-      ],
-      rows: const <List<TypedValue>>[<TypedValue>[IntegerValue(42)]],
-      partial: false,
+    parentResults: const <QueryResultRef>[],
+    queryPlanIdentity: QueryPlanIdentity(
+      planId: 'registered_preview_plan_0001',
+      revision: 1,
+      schemaFingerprint: 'sha256:one',
     ),
-    measuredBytes: 64,
+    page: ErrorAwareResultPage(
+      maskedBatch: QueryBatch(
+        columns: <QueryColumn>[
+          QueryColumn(
+            id: columnId,
+            name: 'OrderId',
+            logicalType: 'integer',
+            nullable: false,
+          ),
+        ],
+        rows: const <List<TypedValue>>[<TypedValue>[IntegerValue(42)]],
+        partial: false,
+      ),
+      issues: const <ResultCellIssue>[],
+    ),
     expiresAt: now.add(const Duration(seconds: 20)),
   );
 }

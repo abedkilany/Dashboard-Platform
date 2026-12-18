@@ -10,6 +10,21 @@ void main() {
     expect(result, isA<EngineFailed<QueryResultRef>>());
   });
 
+  test('requires a registered query-plan identity for query results', () async {
+    final registry = RegisteredQueryResults(
+      reauthorize: (page, context) async => const EngineResult.success(null),
+    );
+    final result = await registry.registerCurrentPage(
+      _page('opaque_result_without_plan_001', withPlanIdentity: false),
+      _context(),
+    );
+    expect(result, isA<EngineFailed<QueryResultRef>>());
+    expect(
+      (result as EngineFailed<QueryResultRef>).failure.code,
+      'result.registration_denied',
+    );
+  });
+
   test('bounds retained result entries and bytes', () async {
     final registry = RegisteredQueryResults(
       maxEntries: 1,
@@ -81,6 +96,7 @@ void main() {
     final registered = await registry.registerCurrentPage(preview, context);
     final ref = (registered as EngineSuccess<QueryResultRef>).value;
     final stream = registry.deriveAuthorized(
+      _transformIdentity(),
       _transformPlan(),
       {'source': [ref]},
       context,
@@ -100,18 +116,51 @@ void main() {
     final plan = _transformPlan();
 
     final mismatched = await registry.deriveAuthorized(
-      plan, {'other': [ref]}, context).first;
+      _transformIdentity(), plan, {'other': [ref]}, context).first;
     expect(mismatched, isA<EngineFailed<QueryResultRef>>());
     expect((mismatched as EngineFailed<QueryResultRef>).failure.code,
         'result.declared_inputs_mismatch');
 
     final matching = await registry.deriveAuthorized(
-      plan, {'source': [ref]}, context).first;
+      _transformIdentity(), plan, {'source': [ref]}, context).first;
     expect(matching, isA<EngineFailed<QueryResultRef>>());
     expect((matching as EngineFailed<QueryResultRef>).failure.code,
-        'result.transform_plan_identity_unavailable');
+        'result.transform_plan_unregistered');
+  });
+
+  test('result ownership handles release only their own lease', () async {
+    final registry = RegisteredQueryResults(
+      reauthorize: (page, context) async => const EngineResult.success(null),
+    );
+    final context = _context();
+    final registered = await registry.registerCurrentPage(
+      _page('opaque_query_result_owned_001'),
+      context,
+    );
+    final ref = (registered as EngineSuccess<QueryResultRef>).value;
+    final first = await registry.retainResultOwnership(ref, context);
+    final second = await registry.retainResultOwnership(ref, context);
+    final firstHandle = (first as EngineSuccess<QueryResultOwnershipRef>).value;
+    final secondHandle = (second as EngineSuccess<QueryResultOwnershipRef>).value;
+
+    expect(
+      await registry.releaseResultOwnership(firstHandle, _context(principal: 'other')),
+      isA<EngineFailed<void>>(),
+    );
+    expect(await registry.releaseResultOwnership(firstHandle, context),
+        isA<EngineSuccess<void>>());
+    expect(await registry.resolveCurrentResultPage(ref, context),
+        isA<EngineSuccess<ResultPageLease>>());
+    expect(await registry.releaseResultOwnership(secondHandle, context),
+        isA<EngineSuccess<void>>());
   });
 }
+
+TransformPlanIdentity _transformIdentity() => TransformPlanIdentity(
+  pipelineId: 'pipeline-1',
+  revision: 1,
+  schemaVersion: 2,
+);
 
 OperationContext _context({String principal = 'user-1'}) => OperationContext(
   correlationId: 'read-request',
@@ -127,6 +176,7 @@ ResultPageLease _page(
   String reference, {
   ResultReadIntent intent = ResultReadIntent.query,
   List<QueryResultRef> parentResults = const [],
+  bool withPlanIdentity = true,
 }) {
   final generation = SourceGenerationStamp(
     projectId: 'project-1',
@@ -165,6 +215,13 @@ ResultPageLease _page(
     ],
     authorizedColumnIds: const {'column-1'},
     parentResults: parentResults,
+    queryPlanIdentity: withPlanIdentity
+        ? QueryPlanIdentity(
+            planId: 'opaque-query-plan-identity-001',
+            revision: 7,
+            schemaFingerprint: 'schema-fingerprint-1',
+          )
+        : null,
     page: ErrorAwareResultPage(
       maskedBatch: QueryBatch(
         columns: const [

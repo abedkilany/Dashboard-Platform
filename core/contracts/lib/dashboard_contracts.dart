@@ -5,6 +5,7 @@ export 'src/engine/engine_contract.dart';
 export 'src/engine/engine_port_types.dart';
 export 'src/engine/engine_ports.dart';
 export 'src/engine/error_aware_result_contracts.dart';
+export 'src/engine/quality_report_contracts.dart';
 export 'src/engine/read_authority_contracts.dart';
 export 'src/engine/registered_visual_contracts.dart';
 export 'src/engine/structured_transformation_ports.dart';

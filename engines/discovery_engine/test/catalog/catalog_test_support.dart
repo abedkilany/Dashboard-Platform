@@ -43,7 +43,7 @@ CatalogPreviewService buildPreviewService({
   required TestPermissions permissions,
   TestConnector? connector,
   AuthorizeCatalogPreview? authorizeCatalogPreview,
-  AuthorizedQueryResultsPort? queryResults,
+  ErrorAwareQueryResultsPort? queryResults,
   TestProfiles profiles = const TestProfiles(),
 }) =>
     _buildPreviewService(
@@ -57,7 +57,7 @@ CatalogPreviewService _buildPreviewService({
   required TestConnector? connector,
   required CatalogAccessGuard access,
   required AuthorizeCatalogPreview? authorizeCatalogPreview,
-  required AuthorizedQueryResultsPort? queryResults,
+  required ErrorAwareQueryResultsPort? queryResults,
 }) {
   final discovery = connector == null
       ? null
@@ -310,9 +310,9 @@ class TestDiscovery implements DiscoveryPort {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class TestAuthorizedQueryResults implements AuthorizedQueryResultsPort {
+class TestAuthorizedQueryResults implements ErrorAwareQueryResultsPort {
   TestAuthorizedQueryResults(this.lease);
-  final QueryResultLease lease;
+  final ResultPageLease lease;
   int releases = 0;
 
   @override
@@ -329,14 +329,57 @@ class TestAuthorizedQueryResults implements AuthorizedQueryResultsPort {
     QueryResultRef ref,
     OperationContext context,
   ) async =>
-      ref.value == lease.ref.value
-      ? EngineResult<QueryResultLease>.success(lease)
-      : EngineResult<QueryResultLease>.failure(
-          const EngineFailure(
+      const EngineResult<QueryResultLease>.failure(
+        EngineFailure(
+          code: 'result.r1_lineage_unrepresentable',
+          message: 'R2 page provenance cannot be represented by R1.',
+        ),
+      );
+
+  @override
+  Future<EngineResult<ResultPageLease>> resolveCurrentResultPage(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async => ref.value == lease.ref.value
+      ? EngineResult<ResultPageLease>.success(lease)
+      : const EngineResult<ResultPageLease>.failure(
+          EngineFailure(
             code: 'query.result.unknown',
             message: 'Fixture result ref is not registered.',
           ),
         );
+
+  @override
+  Future<EngineResult<QueryResultOwnershipRef>> retainResultOwnership(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async => ref.value == lease.ref.value
+      ? EngineResult<QueryResultOwnershipRef>.success(
+          QueryResultOwnershipRef('preview-owner-reference-000001'),
+        )
+      : const EngineResult<QueryResultOwnershipRef>.failure(
+          EngineFailure(
+            code: 'query.result.unknown',
+            message: 'Fixture result ref is not registered.',
+          ),
+        );
+
+  @override
+  Future<EngineResult<void>> releaseResultOwnership(
+    QueryResultOwnershipRef ownership,
+    OperationContext context,
+  ) async {
+    releases++;
+    return const EngineResult<void>.success(null);
+  }
+
+  @override
+  Stream<EngineResult<QueryResultRef>> deriveAuthorized(
+    TransformPlanIdentity planIdentity,
+    TransformPlan plan,
+    Map<String, List<QueryResultRef>> declaredInputs,
+    OperationContext context,
+  ) => const Stream<EngineResult<QueryResultRef>>.empty();
 
   @override
   Future<EngineResult<void>> revalidateResult(

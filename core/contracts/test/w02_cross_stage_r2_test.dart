@@ -63,6 +63,16 @@ ResultPageLease _lease(
   schemas: schemas ?? [_schema('database-a')],
   authorizedColumnIds: columns,
   parentResults: parents ?? [QueryResultRef('fixture_parent_ref_001')],
+  queryPlanIdentity: QueryPlanIdentity(
+    planId: 'fixture_query_plan_identity_001',
+    revision: 1,
+    schemaFingerprint: 'fixture-schema-fingerprint',
+  ),
+  transformPlanIdentity: TransformPlanIdentity(
+    pipelineId: 'fixture-pipeline-001',
+    revision: 1,
+    schemaVersion: 2,
+  ),
   page: page,
   expiresAt: DateTime.utc(2026, 12, 18, 0, 0, 30),
 );

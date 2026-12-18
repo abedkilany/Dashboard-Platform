@@ -4,16 +4,18 @@ import 'catalog_preview_guard.dart';
 
 /// Revalidates a D03 registered ref at the preview render boundary.
 final class CatalogPreviewResultHandoff {
-  const CatalogPreviewResultHandoff({
+  CatalogPreviewResultHandoff({
     required CatalogPreviewGuard guard,
-    required AuthorizedQueryResultsPort queryResults,
+    required ErrorAwareQueryResultsPort queryResults,
   }) : _guard = guard,
        _queryResults = queryResults;
 
   final CatalogPreviewGuard _guard;
-  final AuthorizedQueryResultsPort _queryResults;
+  final ErrorAwareQueryResultsPort _queryResults;
+  final Map<String, List<QueryResultOwnershipRef>> _ownerships =
+      <String, List<QueryResultOwnershipRef>>{};
 
-  Future<QueryResultLease?> resolveAndValidate({
+  Future<ResultPageLease?> resolveAndValidate({
     required QueryResultRef ref,
     required SessionRef session,
     required SourceGenerationStamp generation,
@@ -22,6 +24,7 @@ final class CatalogPreviewResultHandoff {
     required TableId tableId,
     required Projection projection,
     required PageRequest page,
+    required String? requestedCursor,
     required int schemaRevision,
     required String sourceGrant,
     required String catalogGrant,
@@ -32,16 +35,20 @@ final class CatalogPreviewResultHandoff {
       context.checkActive();
       final validation = await _queryResults.revalidateResult(ref, context);
       if (validation is! EngineSuccess<void>) return null;
-      final resolution = await _queryResults.resolveCurrentResult(ref, context);
-      if (resolution is! EngineSuccess<QueryResultLease>) return null;
+      final resolution = await _queryResults.resolveCurrentResultPage(ref, context);
+      if (resolution is! EngineSuccess<ResultPageLease>) return null;
       final lease = resolution.value;
-      final orderedColumns = lease.batch.columns
+      final batch = lease.page.maskedBatchForErrorAwareProcessing;
+      final orderedColumns = batch.columns
           .map((column) => column.id)
           .toList(growable: false);
-      final source = lease.sources.length == 1 ? lease.sources.single : null;
+      final source = lease.schemas.length == 1 ? lease.schemas.single : null;
       final sameSource = source != null &&
+          source.session.value == session.value &&
+          source.databaseId == databaseId &&
           _guard.sameGeneration(source.generation, generation) &&
           source.schemaRevision == schemaRevision &&
+          source.schemaFingerprint == projection.schemaFingerprint &&
           _guard.sameGeneration(source.privacy.generation, generation);
       final expectedColumns = projection.columns.toSet();
       final maximumRows = context.budget == null
@@ -55,19 +62,28 @@ final class CatalogPreviewResultHandoff {
                 ? context.budget!.maxBytes
                 : 2 * 1024 * 1024);
       final valid = lease.ref.value == ref.value &&
+          lease.intent == ResultReadIntent.preview &&
+          lease.queryPlanIdentity != null &&
+          lease.queryPlanIdentity!.schemaFingerprint ==
+              projection.schemaFingerprint &&
+          lease.requestId == context.requestId &&
+          lease.requestedCursor == requestedCursor &&
           lease.projectId == context.projectId &&
           lease.principalId == context.principalId &&
           lease.roleId == context.roleId &&
           lease.modelRevision == context.modelRevision &&
+          lease.page.issues.isEmpty &&
+          lease.parentResults.isEmpty &&
           lease.expiresAt.isAfter(DateTime.now().toUtc()) &&
+          !lease.expiresAt.isAfter(context.deadlineUtc) &&
           sameSource &&
           lease.authorizedColumnIds.length == expectedColumns.length &&
           lease.authorizedColumnIds.containsAll(expectedColumns) &&
           orderedColumns.length == projection.columns.length &&
           _guard.sameOrder(orderedColumns, projection.columns) &&
-          lease.batch.rows.length <= maximumRows &&
-          lease.measuredBytes <= maximumBytes &&
-          _guard.validBatch(lease.batch, projection, maximumRows);
+          batch.rows.length <= maximumRows &&
+          lease.page.measuredBytes <= maximumBytes &&
+          _guard.validBatch(batch, projection, maximumRows);
       final currentSchema = valid
           ? await _guard.resolveSelectedTable(
               generation: generation,
@@ -97,6 +113,11 @@ final class CatalogPreviewResultHandoff {
       }
       final finalValidation = await _queryResults.revalidateResult(ref, context);
       if (finalValidation is! EngineSuccess<void>) return null;
+      if (!_ownerships.containsKey(ref.value)) {
+        final retained = await _queryResults.retainResultOwnership(ref, context);
+        if (retained is! EngineSuccess<QueryResultOwnershipRef>) return null;
+        _ownerships[ref.value] = <QueryResultOwnershipRef>[retained.value];
+      }
       return lease;
     } catch (_) {
       return null;
@@ -109,9 +130,6 @@ final class CatalogPreviewResultHandoff {
   ) async* {
     await for (final revocation in _queryResults.watchRevocations(context)) {
       if (revocation.ref.value != ref.value) continue;
-      if (revocation.reason != QueryResultRevocationReason.released) {
-        await _queryResults.releaseResult(ref, context);
-      }
       yield revocation;
     }
   }
@@ -119,6 +137,17 @@ final class CatalogPreviewResultHandoff {
   Future<EngineResult<void>> release(
     QueryResultRef ref,
     OperationContext context,
-  ) =>
-      _queryResults.releaseResult(ref, context);
+  ) async {
+    final ownerships = _ownerships.remove(ref.value);
+    if (ownerships == null) return const EngineResult<void>.success(null);
+    EngineResult<void> result = const EngineResult<void>.success(null);
+    for (final ownership in ownerships) {
+      final released = await _queryResults.releaseResultOwnership(
+        ownership,
+        context,
+      );
+      if (released is EngineFailed<void>) result = released;
+    }
+    return result;
+  }
 }

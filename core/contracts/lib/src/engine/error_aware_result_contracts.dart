@@ -184,8 +184,6 @@ final class ResultSchemaProvenance {
   final List<PermissionGrantRef> grants;
 }
 
-enum ResultReadIntent { query, preview, importData }
-
 /// Shape returned only by current D03 registry resolution. A public
 /// constructor never issues a reference or establishes trusted lineage.
 final class ResultPageLease {
@@ -202,6 +200,11 @@ final class ResultPageLease {
     required List<QueryResultRef> parentResults,
     required this.page,
     required this.expiresAt,
+    this.executionId,
+    this.pageOrdinal = 0,
+    this.requestedCursor,
+    this.queryPlanIdentity,
+    this.transformPlanIdentity,
   }) : schemas = List<ResultSchemaProvenance>.unmodifiable(schemas.take(65)),
        authorizedColumnIds = Set<ColumnId>.unmodifiable(
          authorizedColumnIds.take(257),
@@ -236,6 +239,17 @@ final class ResultPageLease {
         (page.hasErrors && this.parentResults.isEmpty)) {
       throw ArgumentError('Invalid error-aware result lease shape.');
     }
+    if ((executionId != null && !_validExecutionId(executionId!)) ||
+        pageOrdinal < 0 ||
+        pageOrdinal > 255 ||
+        (requestedCursor != null &&
+            (requestedCursor!.isEmpty ||
+                requestedCursor!.length > 2048 ||
+                requestedCursor!.contains('\u0000'))) ||
+        (pageOrdinal == 0 && requestedCursor != null) ||
+        (pageOrdinal > 0 && (executionId == null || requestedCursor == null))) {
+      throw ArgumentError('Invalid query result page-chain identity.');
+    }
   }
 
   final QueryResultRef ref;
@@ -250,7 +264,15 @@ final class ResultPageLease {
   final List<QueryResultRef> parentResults;
   final ErrorAwareResultPage page;
   final DateTime expiresAt;
+  final String? executionId;
+  final int pageOrdinal;
+  final String? requestedCursor;
+  final QueryPlanIdentity? queryPlanIdentity;
+  final TransformPlanIdentity? transformPlanIdentity;
 }
+
+bool _validExecutionId(String value) =>
+    RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(value);
 
 /// D04 computes bounded pages. The caller must bind trusted resolved inputs.
 /// The computation alone cannot issue a live result reference.
@@ -272,7 +294,20 @@ abstract interface class ErrorAwareQueryResultsPort
     OperationContext context,
   );
 
+  /// Retains one consumer-owned lease after current authority is revalidated.
+  /// The returned handle releases only this ownership relationship.
+  Future<EngineResult<QueryResultOwnershipRef>> retainResultOwnership(
+    QueryResultRef ref,
+    OperationContext context,
+  );
+
+  Future<EngineResult<void>> releaseResultOwnership(
+    QueryResultOwnershipRef ownership,
+    OperationContext context,
+  );
+
   Stream<EngineResult<QueryResultRef>> deriveAuthorized(
+    TransformPlanIdentity planIdentity,
     TransformPlan plan,
     Map<String, List<QueryResultRef>> declaredInputs,
     OperationContext context,
