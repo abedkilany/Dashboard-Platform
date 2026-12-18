@@ -211,4 +211,3 @@ final class SqlServerConnectionClient {
       return false;
     }
   }
-
