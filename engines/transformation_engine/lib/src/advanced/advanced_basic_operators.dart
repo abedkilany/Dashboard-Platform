@@ -1,5 +1,6 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+import 'advanced_budget_support.dart';
 import 'advanced_operator_specs.dart';
 import 'advanced_operator_support.dart';
 
@@ -62,6 +63,7 @@ abstract final class BasicAdvancedOperators {
       context,
     );
     final rows = <List<TypedValue>>[];
+    var outputBytes = AdvancedBudgetSupport.estimateColumnBytes(columns);
     for (final row in input.rows) {
       context.checkActive();
       final values = indexes.map((index) => row[index]).toList();
@@ -72,6 +74,35 @@ abstract final class BasicAdvancedOperators {
         );
       }
       final hasNull = values.any((value) => value is NullValue);
+      var rowBytes = 0;
+      for (final index in retained) {
+        rowBytes += AdvancedBudgetSupport.estimateValueBytes(row[index]);
+      }
+      var outputTextLength = 0;
+      if (!(hasNull && spec.nullPolicy == CombineNullPolicy.propagate)) {
+        var includedValues = 0;
+        for (final value in values) {
+          if (value is NullValue) {
+            if (spec.nullPolicy == CombineNullPolicy.empty) includedValues++;
+          } else if (value is TextValue) {
+            outputTextLength += value.value.length * 3;
+            includedValues++;
+          }
+        }
+        if (includedValues > 1) {
+          outputTextLength += (includedValues - 1) * spec.delimiter.length * 3;
+        }
+        rowBytes += outputTextLength + 8;
+      } else {
+        rowBytes++;
+      }
+      outputBytes = AdvancedBudgetSupport.checkBeforeAppendBytes(
+        currentRows: rows.length,
+        currentBytes: outputBytes,
+        rowBytes: rowBytes,
+        columnCount: columns.length,
+        context: context,
+      );
       late TypedValue combined;
       if (hasNull && spec.nullPolicy == CombineNullPolicy.propagate) {
         combined = const NullValue();
@@ -126,14 +157,28 @@ abstract final class BasicAdvancedOperators {
       );
     }
     final rows = <List<TypedValue>>[];
+    var outputBytes = AdvancedBudgetSupport.estimateColumnBytes(input.columns);
     for (final row in input.rows) {
       context.checkActive();
-      final next = List<TypedValue>.of(row);
-      if (AdvancedOperatorSupport.sameValue(
+      final replaced = AdvancedOperatorSupport.sameValue(
         row[index],
         spec.match,
         spec.textComparison,
-      )) {
+      );
+      outputBytes = AdvancedBudgetSupport.checkBeforeAppendBytes(
+        currentRows: rows.length,
+        currentBytes: outputBytes,
+        rowBytes:
+            AdvancedBudgetSupport.estimateRowBytes(row) -
+            AdvancedBudgetSupport.estimateValueBytes(row[index]) +
+            AdvancedBudgetSupport.estimateValueBytes(
+              replaced ? spec.replacement : row[index],
+            ),
+        columnCount: input.columns.length,
+        context: context,
+      );
+      final next = List<TypedValue>.of(row);
+      if (replaced) {
         next[index] = spec.replacement;
       }
       rows.add(next);

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'advanced_aggregators.dart';
+import 'advanced_budget_support.dart';
 import 'advanced_operator_specs.dart';
 import 'advanced_operator_support.dart';
 import 'advanced_value_semantics.dart';
@@ -62,13 +63,29 @@ abstract final class PivotAdvancedOperators {
       );
     }
     final pivotValues = <String, TypedValue>{};
+    var workingBytes = 0;
     for (final row in input.rows) {
       context.checkActive();
       final value = row[pivotIndex];
-      pivotValues.putIfAbsent(
-        AdvancedValueSemantics.valueIdentity(value),
-        () => value,
-      );
+      final valueBytes = AdvancedBudgetSupport.estimateValueBytes(value);
+      final maxWorkingBytes = AdvancedBudgetSupport.effectiveMaxBytes(context);
+      if (workingBytes > maxWorkingBytes - valueBytes * 2) {
+        AdvancedOperatorSupport.fail(
+          'D04_BUDGET_EXCEEDED',
+          'Pivot identity exceeds the configured working-set budget.',
+        );
+      }
+      final identity = AdvancedValueSemantics.valueIdentity(value);
+      if (!pivotValues.containsKey(identity)) {
+        workingBytes += valueBytes + identity.length * 3 + 32;
+        if (workingBytes > AdvancedBudgetSupport.effectiveMaxBytes(context)) {
+          AdvancedOperatorSupport.fail(
+            'D04_BUDGET_EXCEEDED',
+            'Pivot value index exceeds the configured working-set budget.',
+          );
+        }
+        pivotValues[identity] = value;
+      }
       if (pivotValues.length > spec.maxPivotColumns) {
         AdvancedOperatorSupport.fail(
           'D04_PIVOT_COLUMN_LIMIT',
@@ -78,27 +95,76 @@ abstract final class PivotAdvancedOperators {
     }
     final orderedPivotValues = pivotValues.values.toList()
       ..sort(AdvancedValueSemantics.compareValues);
+    final projectedColumnCount = keyIndexes.length + orderedPivotValues.length;
+    final maxBytes = AdvancedBudgetSupport.effectiveMaxBytes(context);
+    if (projectedColumnCount > 0 && projectedColumnCount > maxBytes ~/ 64) {
+      AdvancedOperatorSupport.fail(
+        'D04_BUDGET_EXCEEDED',
+        'Pivot columns exceed the configured metadata budget.',
+      );
+    }
     final groups = <String, PivotAccumulator>{};
     for (final row in input.rows) {
       context.checkActive();
       final key = <TypedValue>[for (final index in keyIndexes) row[index]];
+      final keyBytes = AdvancedBudgetSupport.estimateRowBytes(key) + 96;
+      if (workingBytes >
+          AdvancedBudgetSupport.effectiveMaxBytes(context) - keyBytes * 2) {
+        AdvancedOperatorSupport.fail(
+          'D04_BUDGET_EXCEEDED',
+          'Pivot key identity exceeds the configured working-set budget.',
+        );
+      }
       final groupIdentity = jsonEncode(
         key.map(AdvancedValueSemantics.valueIdentity).toList(),
       );
       final pivotValue = row[pivotIndex];
       final cellIdentity = AdvancedValueSemantics.valueIdentity(pivotValue);
-      final group = groups.putIfAbsent(
-        groupIdentity,
-        () => PivotAccumulator(key),
-      );
-      final values = group.cells.putIfAbsent(
-        cellIdentity,
-        () => <TypedValue>[],
-      );
+      var group = groups[groupIdentity];
+      if (group == null) {
+        if (workingBytes + keyBytes >
+            AdvancedBudgetSupport.effectiveMaxBytes(context)) {
+          AdvancedOperatorSupport.fail(
+            'D04_BUDGET_EXCEEDED',
+            'Pivot grouping state exceeds the configured working-set budget.',
+          );
+        }
+        if (groups.length >=
+            AdvancedBudgetSupport.effectiveMaxRows(context, null)) {
+          AdvancedOperatorSupport.fail(
+            'D04_BUDGET_EXCEEDED',
+            'Pivot group count exceeds the configured row limit.',
+          );
+        }
+        group = PivotAccumulator(key);
+        groups[groupIdentity] = group;
+        workingBytes += keyBytes;
+      }
+      var values = group.cells[cellIdentity];
+      if (values == null) {
+        if (workingBytes + cellIdentity.length * 3 + 48 >
+            AdvancedBudgetSupport.effectiveMaxBytes(context)) {
+          AdvancedOperatorSupport.fail(
+            'D04_BUDGET_EXCEEDED',
+            'Pivot cells exceed the configured working-set budget.',
+          );
+        }
+        values = <TypedValue>[];
+        group.cells[cellIdentity] = values;
+        workingBytes += cellIdentity.length * 3 + 48;
+      }
       if (values.isNotEmpty && spec.aggregate == null) {
         AdvancedOperatorSupport.fail(
           'D04_PIVOT_DUPLICATE_CELL',
           'Pivot contains a duplicate key and pivot cell.',
+        );
+      }
+      workingBytes +=
+          AdvancedBudgetSupport.estimateValueBytes(row[valueIndex]) + 8;
+      if (workingBytes > AdvancedBudgetSupport.effectiveMaxBytes(context)) {
+        AdvancedOperatorSupport.fail(
+          'D04_BUDGET_EXCEEDED',
+          'Pivot cell values exceed the configured working-set budget.',
         );
       }
       values.add(row[valueIndex]);
@@ -135,8 +201,26 @@ abstract final class PivotAdvancedOperators {
       context,
     );
     final rows = <List<TypedValue>>[];
+    var outputBytes = AdvancedBudgetSupport.estimateColumnBytes(outputColumns);
     for (final group in orderedGroups) {
       context.checkActive();
+      var rowBytes = AdvancedBudgetSupport.estimateRowBytes(group.keys);
+      for (final pivotValue in orderedPivotValues) {
+        final values =
+            group.cells[AdvancedValueSemantics.valueIdentity(pivotValue)];
+        rowBytes += values == null
+            ? 1
+            : AdvancedBudgetSupport.estimateRowsBytes(<List<TypedValue>>[
+                values,
+              ]);
+      }
+      outputBytes = AdvancedBudgetSupport.checkBeforeAppendBytes(
+        currentRows: rows.length,
+        currentBytes: outputBytes,
+        rowBytes: rowBytes,
+        columnCount: outputColumns.length,
+        context: context,
+      );
       final output = <TypedValue>[...group.keys];
       for (final pivotValue in orderedPivotValues) {
         final values =
