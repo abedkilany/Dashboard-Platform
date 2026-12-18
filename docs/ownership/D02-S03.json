@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "stage": "D02",
+  "session": "S03",
+  "baselineSha": "9a0206dab3c096b5af3a0955bc14069c63e44ee7",
+  "pinnedParentSha": "9a0206dab3c096b5af3a0955bc14069c63e44ee7",
+  "contractVersion": "W02-R2-X01-X05",
+  "reservationAuthority": "owner launch: user request in Codex thread 2026-12-18; binding mission https://github.com/abedkilany/Dashboard-Platform/issues/1#issuecomment-7844362598; exact approved R2 https://github.com/abedkilany/Dashboard-Platform/commit/64bb794015c1f68606b2ad5cbfd36d3dff3a1236",
+  "requiredWorkers": [
+    "W1",
+    "W2",
+    "W3"
+  ],
+  "expiresAtUtc": "2026-12-18T18:08:00Z",
+  "reservedPaths": [
+    "main",
+    "docs/ownership/**",
+    "docs/checkpoints/**",
+    "docs/traceability/**",
+    "docs/stages/D02/s03/integration/**",
+    "docs/stages/W02/architect/**",
+    "docs/g0/**",
+    "docs/PARALLEL_EXECUTION.md",
+    "docs/ENGINEERING_GOVERNANCE.md",
+    "docs/DEVELOPMENT_PLAN.md",
+    ".github/**",
+    "tools/**",
+    "core/**",
+    "packages/**",
+    "platforms/**",
+    "distribution/**",
+    "pubspec.yaml",
+    "pubspec.lock",
+    "analysis_options.yaml",
+    "connectors/sql_server/pubspec.yaml",
+    "connectors/sql_server/host/SqlServerHost.csproj",
+    "connectors/sql_server/host/Program.cs",
+    "connectors/sql_server/host/HostRegistry.cs",
+    "connectors/sql_server/host_tests/SqlServerHost.Tests.csproj",
+    "connectors/sql_server/host_tests/Program.cs",
+    "engines/security_engine/pubspec.yaml",
+    "engines/security_engine/lib/security_engine.dart",
+    "engines/discovery_engine/pubspec.yaml",
+    "engines/permission_engine/pubspec.yaml",
+    "apps/dashboard/pubspec.yaml",
+    "apps/dashboard/lib/app/router.dart",
+    "apps/dashboard/lib/bootstrap/**",
+    "apps/dashboard/lib/l10n/**",
+    "apps/dashboard/lib/main.dart"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "connectors/sql_server/host/src/connection/**",
+        "connectors/sql_server/host_tests/src/cases/connection/**",
+        "connectors/sql_server/lib/src/connection/sql_server_connection_client.dart",
+        "connectors/sql_server/lib/src/connection/sql_server_session_registry.dart",
+        "connectors/sql_server/lib/src/connection/sql_server_profile_generation_guard.dart",
+        "connectors/sql_server/lib/src/connection/sql_server_authenticated_identity.dart",
+        "connectors/sql_server/lib/src/transport/**",
+        "connectors/sql_server/test/connection/sql_server_connection_ac_test.dart",
+        "connectors/sql_server/test/connection/sql_server_connection_fixtures.dart",
+        "connectors/sql_server/test/connection/host_frame_codec_test.dart",
+        "docs/stages/D02/s03/w1/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "connectors/sql_server/host/src/catalog/**",
+        "connectors/sql_server/host_tests/src/cases/catalog/**",
+        "connectors/sql_server/lib/src/catalog/**",
+        "connectors/sql_server/test/catalog/**",
+        "engines/discovery_engine/lib/src/catalog/**",
+        "engines/discovery_engine/test/catalog/**",
+        "docs/stages/D02/s03/w2/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "paths": [
+        "connectors/sql_server/lib/src/connection/sql_server_tls_consent.dart",
+        "connectors/sql_server/test/connection/sql_server_tls_consent_s03_test.dart",
+        "docs/stages/D02/s03/w3/**"
+      ]
+    }
+  ]
+}

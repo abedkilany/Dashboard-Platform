@@ -1,0 +1,241 @@
+import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_visualization_engine/src/tabular/error_aware_tabular_projectors.dart';
+import 'package:dashboard_visualization_engine/src/tabular/tabular_visual_projectors.dart';
+import 'package:test/test.dart';
+
+const _generation = SourceGenerationStamp(
+  projectId: 'project-fixture',
+  profileId: 'profile-fixture',
+  incarnationId: '0123456789abcdef0123456789abcdef',
+  profileRevision: 1,
+  sourceId: 'source-fixture',
+);
+
+ResultSchemaProvenance _schema() => ResultSchemaProvenance(
+  session: const SessionRef('session-fixture'),
+  generation: _generation,
+  databaseId: 'database-fixture',
+  schemaRevision: 1,
+  schemaFingerprint: 'fingerprint-fixture',
+  privacy: SourcePrivacyStamp(
+    generation: _generation,
+    label: SourcePrivacyLabel.internal,
+    policyRevision: 1,
+    labelRevision: 1,
+    purposeId: 'purpose-fixture',
+    audienceId: 'audience-fixture',
+    evidenceId: 'evidence-fixture',
+  ),
+  grants: [PermissionGrantRef('grant_fixture_001')],
+);
+
+ResultPageLease _lease({
+  required String ref,
+  required QueryBatch batch,
+  List<ResultCellIssue> issues = const <ResultCellIssue>[],
+}) => ResultPageLease(
+  ref: QueryResultRef(ref),
+  requestId: 'request-fixture',
+  projectId: 'project-fixture',
+  principalId: 'principal-fixture',
+  roleId: null,
+  modelRevision: 1,
+  intent: ResultReadIntent.query,
+  schemas: [_schema()],
+  authorizedColumnIds: batch.columns.map((column) => column.id).toSet(),
+  parentResults: [QueryResultRef('parent_fixture_001')],
+  queryPlanIdentity: QueryPlanIdentity(
+    planId: 'query_plan_fixture_001',
+    revision: 1,
+    schemaFingerprint: 'fingerprint-fixture',
+  ),
+  transformPlanIdentity: TransformPlanIdentity(
+    pipelineId: 'pipeline_fixture_001',
+    revision: 1,
+    schemaVersion: 2,
+  ),
+  page: ErrorAwareResultPage(maskedBatch: batch, issues: issues),
+  expiresAt: DateTime.utc(2026, 12, 18, 18),
+);
+
+VisualSpec _spec(String type, List<VisualBinding> bindings) => VisualSpec(
+  id: 'visual-fixture',
+  type: type,
+  bindings: bindings,
+  format: FormatSpec(
+    schemaVersion: 1,
+    fields: const <String, Object?>{'kind': 'number'},
+  ),
+  style: VisualStyle(
+    schemaVersion: 1,
+    fields: type == 'matrix'
+        ? const <String, Object?>{'aggregation': 'sum'}
+        : const <String, Object?>{},
+  ),
+  interaction: VisualInteraction(
+    schemaVersion: 1,
+    fields: const <String, Object?>{},
+  ),
+  revision: 1,
+);
+
+void main() {
+  test('default projector registration covers table and matrix only', () {
+    expect(
+      TabularVisualProjectors.defaultProjectors.keys.toSet(),
+      <String>{'table', 'matrix'},
+    );
+  });
+
+  test('table combines a resolved cursor chain and preserves masked issues', () {
+    const columns = <QueryColumn>[
+      QueryColumn(id: 'amount', name: 'Amount', logicalType: 'decimal'),
+    ];
+    final result = ErrorAwareTabularProjectors.table(
+      _spec('table', const <VisualBinding>[
+        VisualBinding(role: 'value', columnId: 'amount'),
+      ]),
+      <ResultPageLease>[
+        _lease(
+          ref: 'result_fixture_page_1',
+          batch: QueryBatch(
+            columns: columns,
+            rows: const <List<TypedValue>>[
+              <TypedValue>[DecimalValue('1.25')],
+            ],
+            continuation: 'cursor-fixture-001',
+          ),
+        ),
+        _lease(
+          ref: 'result_fixture_page_2',
+          batch: QueryBatch(
+            columns: columns,
+            rows: const <List<TypedValue>>[
+              <TypedValue>[NullValue()],
+            ],
+          ),
+          issues: const <ResultCellIssue>[
+            ResultCellIssue(
+              rowIndex: 0,
+              columnId: 'amount',
+              code: 'conversion.invalid',
+            ),
+          ],
+        ),
+      ],
+      allPagesResolved: true,
+    );
+
+    expect(result, isA<EngineSuccess<VisualData>>());
+    final visual = (result as EngineSuccess<VisualData>).value;
+    expect(visual.fields['state'], 'ready');
+    expect(visual.fields['sourcePageCount'], 2);
+    expect(visual.fields['issues'], <Object?>[
+      <String, Object?>{
+        'rowIndex': 1,
+        'columnId': 'amount',
+        'code': 'conversion.invalid',
+      },
+    ]);
+  });
+
+  test('unresolved table paging stays explicitly partial', () {
+    final batch = QueryBatch(
+      columns: const <QueryColumn>[
+        QueryColumn(id: 'amount', name: 'Amount', logicalType: 'decimal'),
+      ],
+      rows: const <List<TypedValue>>[
+        <TypedValue>[DecimalValue('1')],
+      ],
+    );
+    final result = ErrorAwareTabularProjectors.table(
+      _spec('table', const <VisualBinding>[
+        VisualBinding(role: 'value', columnId: 'amount'),
+      ]),
+      <ResultPageLease>[_lease(ref: 'result_fixture_page_3', batch: batch)],
+      allPagesResolved: false,
+    );
+
+    expect(result, isA<EngineSuccess<VisualData>>());
+    final visual = (result as EngineSuccess<VisualData>).value;
+    expect(visual.fields['state'], 'partial');
+    expect(visual.fields['complete'], isFalse);
+  });
+
+  test('combined table rows remain bounded and capped results stay partial', () {
+    const columns = <QueryColumn>[
+      QueryColumn(id: 'amount', name: 'Amount', logicalType: 'integer'),
+    ];
+    List<List<TypedValue>> rows(int start) => List<List<TypedValue>>.generate(
+      1000,
+      (index) => <TypedValue>[IntegerValue(start + index)],
+    );
+    final result = ErrorAwareTabularProjectors.table(
+      _spec('table', const <VisualBinding>[
+        VisualBinding(role: 'value', columnId: 'amount'),
+      ]),
+      <ResultPageLease>[
+        _lease(
+          ref: 'result_fixture_bound_1',
+          batch: QueryBatch(
+            columns: columns,
+            rows: rows(0),
+            continuation: 'cursor-fixture-bound',
+          ),
+        ),
+        _lease(
+          ref: 'result_fixture_bound_2',
+          batch: QueryBatch(columns: columns, rows: rows(1000)),
+        ),
+      ],
+      allPagesResolved: true,
+    );
+
+    expect(result, isA<EngineSuccess<VisualData>>());
+    final visual = (result as EngineSuccess<VisualData>).value;
+    expect((visual.fields['rows'] as List<List<TypedValue>>).length, 1000);
+    expect(visual.fields['wasCapped'], isTrue);
+    expect(visual.fields['state'], 'partial');
+    expect(visual.fields['complete'], isFalse);
+  });
+
+  test('matrix with an error cell is blank partial without derived totals', () {
+    final batch = QueryBatch(
+      columns: const <QueryColumn>[
+        QueryColumn(id: 'region', name: 'Region', logicalType: 'text'),
+        QueryColumn(id: 'period', name: 'Period', logicalType: 'text'),
+        QueryColumn(id: 'amount', name: 'Amount', logicalType: 'decimal'),
+      ],
+      rows: const <List<TypedValue>>[
+        <TypedValue>[TextValue('North'), TextValue('Q1'), NullValue()],
+      ],
+    );
+    final result = ErrorAwareTabularProjectors.matrix(
+      _spec('matrix', const <VisualBinding>[
+        VisualBinding(role: 'row', columnId: 'region'),
+        VisualBinding(role: 'column', columnId: 'period'),
+        VisualBinding(role: 'value', columnId: 'amount'),
+      ]),
+      <ResultPageLease>[
+        _lease(
+          ref: 'result_fixture_matrix',
+          batch: batch,
+          issues: const <ResultCellIssue>[
+            ResultCellIssue(
+              rowIndex: 0,
+              columnId: 'amount',
+              code: 'operator.error',
+            ),
+          ],
+        ),
+      ],
+      allPagesResolved: true,
+    );
+
+    expect(result, isA<EngineSuccess<VisualData>>());
+    final visual = (result as EngineSuccess<VisualData>).value;
+    expect(visual.fields['state'], 'partial');
+    expect(visual.fields['complete'], isFalse);
+    expect(visual.fields.containsKey('grandTotal'), isFalse);
+  });
+}
