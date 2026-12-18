@@ -1,5 +1,6 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+import 'advanced_budget_support.dart';
 import 'advanced_operator_specs.dart';
 import 'advanced_operator_support.dart';
 
@@ -66,9 +67,25 @@ abstract final class SplitAdvancedOperator {
       context,
     );
     final rows = <List<TypedValue>>[];
+    var outputBytes = AdvancedBudgetSupport.estimateColumnBytes(columns);
     for (final row in input.rows) {
       context.checkActive();
       final value = row[sourceIndex];
+      var rowBytes = 0;
+      for (final index in retained) {
+        rowBytes += AdvancedBudgetSupport.estimateValueBytes(row[index]);
+      }
+      rowBytes += value is TextValue
+          ? AdvancedBudgetSupport.estimateValueBytes(value)
+          : spec.outputs.length;
+      rowBytes += spec.outputs.length * 8;
+      outputBytes = AdvancedBudgetSupport.checkBeforeAppendBytes(
+        currentRows: rows.length,
+        currentBytes: outputBytes,
+        rowBytes: rowBytes,
+        columnCount: columns.length,
+        context: context,
+      );
       List<String>? parts;
       if (value is TextValue) parts = value.value.split(spec.delimiter);
       if (value is! TextValue && value is! NullValue) {

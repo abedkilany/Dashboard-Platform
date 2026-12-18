@@ -23,6 +23,8 @@ abstract final class AdvancedOperatorSupport {
       return failure(problem.code, problem.message);
     } on AdvancedValueProblem catch (problem) {
       return failure(problem.code, problem.message);
+    } on AdvancedBudgetProblem catch (problem) {
+      return failure(problem.code, problem.message);
     } on OperationCancelled {
       return failure('D04_CANCELLED', 'Transformation was cancelled.');
     } on OperationDeadlineExceeded {
@@ -180,9 +182,10 @@ abstract final class AdvancedOperatorSupport {
   }
 
   static void checkCellBudget(int rows, int columns, OperationContext context) {
+    final maxCells = AdvancedBudgetSupport.effectiveMaxBytes(context);
     if (rows < 0 ||
         columns < 0 ||
-        rows * columns > AdvancedBudgetSupport.effectiveMaxBytes(context)) {
+        (columns > 0 && rows > maxCells ~/ columns)) {
       fail(
         'D04_BUDGET_EXCEEDED',
         'Estimated output cell count exceeds the configured byte budget.',

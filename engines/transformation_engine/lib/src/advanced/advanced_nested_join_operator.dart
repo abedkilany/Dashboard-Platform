@@ -64,6 +64,14 @@ abstract final class NestedJoinAdvancedOperator {
               .toList()
         : left.columns;
     final columns = <QueryColumn>[...leftOutputColumns, ...rightOutputColumns];
+    final rightRowsBytes = AdvancedBudgetSupport.estimateRowsBytes(right.rows);
+    final indexEstimate = rightRowsBytes * 2 + right.rows.length * 96;
+    if (indexEstimate > AdvancedBudgetSupport.effectiveMaxBytes(context)) {
+      AdvancedOperatorSupport.fail(
+        'D04_BUDGET_EXCEEDED',
+        'Join index exceeds the configured working-set budget.',
+      );
+    }
     final rightIndex = <String, List<int>>{};
     for (var rowIndex = 0; rowIndex < right.rows.length; rowIndex++) {
       context.checkActive();
@@ -78,22 +86,22 @@ abstract final class NestedJoinAdvancedOperator {
     }
     final matchedRight = <int>{};
     final rows = <List<TypedValue>>[];
+    var outputBytes = AdvancedBudgetSupport.estimateColumnBytes(columns);
     final cap = AdvancedBudgetSupport.effectiveMaxRows(
       context,
       spec.maxOutputRows,
     );
-    void append(List<TypedValue> row) {
-      if (rows.length >= cap) {
-        AdvancedOperatorSupport.fail(
-          'D04_JOIN_ROW_LIMIT',
-          'Join output exceeds the configured row limit.',
-        );
-      }
-      AdvancedOperatorSupport.checkCellBudget(
-        rows.length + 1,
-        columns.length,
-        context,
+    void append(int rowBytes, List<TypedValue> Function() createRow) {
+      outputBytes = AdvancedBudgetSupport.checkBeforeAppendBytes(
+        currentRows: rows.length,
+        currentBytes: outputBytes,
+        rowBytes: rowBytes,
+        columnCount: columns.length,
+        context: context,
+        operatorRowLimit: cap,
+        rowLimitFailureCode: 'D04_JOIN_ROW_LIMIT',
       );
+      final row = createRow();
       rows.add(row);
     }
 
@@ -115,17 +123,26 @@ abstract final class NestedJoinAdvancedOperator {
       }
       if (matches.isEmpty) {
         if (spec.kind != JoinKind.inner) {
-          append(<TypedValue>[
-            ...leftRow,
-            for (final _ in right.columns) const NullValue(),
-          ]);
+          append(
+            AdvancedBudgetSupport.estimateRowBytes(leftRow) +
+                right.columns.length,
+            () => <TypedValue>[
+              ...leftRow,
+              for (final _ in right.columns) const NullValue(),
+            ],
+          );
         }
         continue;
       }
       for (final rightRowIndex in matches) {
         context.checkActive();
         matchedRight.add(rightRowIndex);
-        append(<TypedValue>[...leftRow, ...right.rows[rightRowIndex]]);
+        final rightRow = right.rows[rightRowIndex];
+        append(
+          AdvancedBudgetSupport.estimateRowBytes(leftRow) +
+              AdvancedBudgetSupport.estimateRowBytes(rightRow),
+          () => <TypedValue>[...leftRow, ...rightRow],
+        );
       }
     }
     if (spec.kind == JoinKind.full) {
@@ -136,10 +153,15 @@ abstract final class NestedJoinAdvancedOperator {
       ) {
         context.checkActive();
         if (!matchedRight.contains(rightIndexValue)) {
-          append(<TypedValue>[
-            for (final _ in left.columns) const NullValue(),
-            ...right.rows[rightIndexValue],
-          ]);
+          final rightRow = right.rows[rightIndexValue];
+          append(
+            left.columns.length +
+                AdvancedBudgetSupport.estimateRowBytes(rightRow),
+            () => <TypedValue>[
+              for (final _ in left.columns) const NullValue(),
+              ...rightRow,
+            ],
+          );
         }
       }
     }

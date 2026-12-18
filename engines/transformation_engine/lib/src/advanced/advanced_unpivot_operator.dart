@@ -87,11 +87,27 @@ abstract final class UnpivotAdvancedOperator {
       context,
     );
     final rows = <List<TypedValue>>[];
+    var outputBytes = AdvancedBudgetSupport.estimateColumnBytes(columns);
     for (final row in input.rows) {
       context.checkActive();
       for (final index in valueIndexes) {
         final value = row[index];
         if (!spec.includeNulls && value is NullValue) continue;
+        var rowBytes =
+            AdvancedBudgetSupport.estimateValueBytes(value) +
+            AdvancedBudgetSupport.estimateValueBytes(
+              TextValue(input.columns[index].name),
+            );
+        for (final keyIndex in keyIndexes) {
+          rowBytes += AdvancedBudgetSupport.estimateValueBytes(row[keyIndex]);
+        }
+        outputBytes = AdvancedBudgetSupport.checkBeforeAppendBytes(
+          currentRows: rows.length,
+          currentBytes: outputBytes,
+          rowBytes: rowBytes,
+          columnCount: columns.length,
+          context: context,
+        );
         rows.add(<TypedValue>[
           for (final keyIndex in keyIndexes) row[keyIndex],
           TextValue(input.columns[index].name),

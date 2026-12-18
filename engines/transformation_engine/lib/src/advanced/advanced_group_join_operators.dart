@@ -123,6 +123,7 @@ abstract final class GroupJoinAdvancedOperators {
     }
 
     final groups = <String, GroupAccumulator>{};
+    var groupWorkingBytes = 0;
     if (keyIndexes.isEmpty && input.rows.isEmpty) {
       groups['[]'] = GroupAccumulator(const <TypedValue>[], aggregates.length);
     }
@@ -130,23 +131,44 @@ abstract final class GroupJoinAdvancedOperators {
       context.checkActive();
       final row = input.rows[rowIndex];
       final key = <TypedValue>[for (final index in keyIndexes) row[index]];
+      final keyIdentityBytes =
+          AdvancedBudgetSupport.estimateRowBytes(key) * 2 + 32;
+      if (groupWorkingBytes >
+          AdvancedBudgetSupport.effectiveMaxBytes(context) - keyIdentityBytes) {
+        AdvancedOperatorSupport.fail(
+          'D04_BUDGET_EXCEEDED',
+          'Group key identity exceeds the configured working-set budget.',
+        );
+      }
       final identity = jsonEncode(
         key.map(AdvancedValueSemantics.valueIdentity).toList(),
       );
       var group = groups[identity];
       if (group == null) {
-        group = GroupAccumulator(key, aggregates.length);
-        groups[identity] = group;
+        final groupBytes =
+            AdvancedBudgetSupport.estimateRowBytes(key) +
+            96 +
+            aggregates.length * 32;
+        if (groupWorkingBytes + groupBytes >
+            AdvancedBudgetSupport.effectiveMaxBytes(context)) {
+          AdvancedOperatorSupport.fail(
+            'D04_BUDGET_EXCEEDED',
+            'Group state exceeds the configured working-set budget.',
+          );
+        }
         final maxGroups = AdvancedBudgetSupport.effectiveMaxRows(
           context,
           spec.maxGroups,
         );
-        if (groups.length > maxGroups) {
+        if (groups.length >= maxGroups) {
           AdvancedOperatorSupport.fail(
             'D04_BUDGET_EXCEEDED',
             'Group count exceeds the configured limit.',
           );
         }
+        group = GroupAccumulator(key, aggregates.length);
+        groups[identity] = group;
+        groupWorkingBytes += groupBytes;
       }
       for (var index = 0; index < aggregates.length; index++) {
         group.add(index, aggregates[index], row);
@@ -168,19 +190,24 @@ abstract final class GroupJoinAdvancedOperators {
           nullable: aggregate.output.nullable,
         ),
     ];
-    final rows = <List<TypedValue>>[
-      for (final group in ordered)
-        <TypedValue>[
-          ...group.keys,
-          for (var index = 0; index < aggregates.length; index++)
-            group.result(index, aggregates[index]),
-        ],
-    ];
-    AdvancedOperatorSupport.checkCellBudget(
-      rows.length,
-      columns.length,
-      context,
-    );
+    final rows = <List<TypedValue>>[];
+    var outputBytes = AdvancedBudgetSupport.estimateColumnBytes(columns);
+    for (final group in ordered) {
+      final values = <TypedValue>[
+        for (var index = 0; index < aggregates.length; index++)
+          group.result(index, aggregates[index]),
+      ];
+      outputBytes = AdvancedBudgetSupport.checkBeforeAppendBytes(
+        currentRows: rows.length,
+        currentBytes: outputBytes,
+        rowBytes:
+            AdvancedBudgetSupport.estimateRowBytes(group.keys) +
+            AdvancedBudgetSupport.estimateRowBytes(values),
+        columnCount: columns.length,
+        context: context,
+      );
+      rows.add(<TypedValue>[...group.keys, ...values]);
+    }
     return AdvancedOperatorSupport.batch(
       columns,
       rows,

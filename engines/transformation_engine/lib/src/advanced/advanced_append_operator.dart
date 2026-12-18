@@ -9,15 +9,18 @@ abstract final class AppendAdvancedOperator {
     AppendSpec spec,
     OperationContext context,
   ) {
-    if (spec.inputs.isEmpty) {
+    if (spec.inputs.length < 2) {
       return AdvancedOperatorSupport.failure(
         'D04_ARGUMENT_INVALID',
-        'Append requires at least one input.',
+        'Append requires at least two ordered inputs.',
       );
     }
     return AdvancedOperatorSupport.run(spec.inputs.first, context, () {
       final first = spec.inputs.first;
       var totalRows = 0;
+      var totalBytes = AdvancedBudgetSupport.estimateColumnBytes(
+        spec.inputs.first.columns,
+      );
       final rows = <List<TypedValue>>[];
       final warnings = <String>[];
       for (final input in spec.inputs) {
@@ -41,6 +44,13 @@ abstract final class AppendAdvancedOperator {
           first.columns.length,
           context,
         );
+        totalBytes += AdvancedBudgetSupport.estimateRowsBytes(input.rows);
+        if (totalBytes > AdvancedBudgetSupport.effectiveMaxBytes(context)) {
+          AdvancedOperatorSupport.fail(
+            'D04_BUDGET_EXCEEDED',
+            'Append output exceeds the configured byte limit.',
+          );
+        }
         rows.addAll(input.rows);
         warnings.addAll(input.warnings);
       }

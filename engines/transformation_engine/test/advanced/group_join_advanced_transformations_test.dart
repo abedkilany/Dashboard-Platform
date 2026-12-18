@@ -143,5 +143,106 @@ void main() {
         'D04_SCHEMA_MISMATCH',
       );
     });
+
+    test('append requires two ordered inputs', () {
+      final input = _batch(
+        <QueryColumn>[_column('id', 'ID', 'integer')],
+        <List<TypedValue>>[
+          <TypedValue>[const IntegerValue(1)],
+        ],
+      );
+      expect(
+        _failureCode(
+          AppendAdvancedOperator.append(
+            AppendSpec(inputs: <QueryBatch>[input]),
+            _context(),
+          ),
+        ),
+        'D04_ARGUMENT_INVALID',
+      );
+    });
+
+    test('append checks cumulative bytes across individually valid inputs', () {
+      QueryBatch input(String value) => _batch(
+        <QueryColumn>[_column('text', 'Text', 'text')],
+        <List<TypedValue>>[
+          <TypedValue>[TextValue(List<String>.filled(30, value).join())],
+        ],
+      );
+      expect(
+        _failureCode(
+          AppendAdvancedOperator.append(
+            AppendSpec(inputs: <QueryBatch>[input('a'), input('b')]),
+            _context(maxBytes: 300),
+          ),
+        ),
+        'D04_BUDGET_EXCEEDED',
+      );
+    });
+
+    test(
+      'nested join checks cumulative output bytes before row allocation',
+      () {
+        final left = _batch(
+          <QueryColumn>[_column('left', 'Left', 'text')],
+          <List<TypedValue>>[
+            <TypedValue>[TextValue(List<String>.filled(40, 'a').join())],
+          ],
+        );
+        final right = _batch(
+          <QueryColumn>[_column('right', 'Right', 'text')],
+          <List<TypedValue>>[
+            <TypedValue>[TextValue(List<String>.filled(40, 'b').join())],
+          ],
+        );
+
+        expect(
+          _failureCode(
+            NestedJoinAdvancedOperator.nestedJoin(
+              left,
+              right,
+              const NestedJoinSpec(
+                leftKeyIds: <String>['left'],
+                rightKeyIds: <String>['right'],
+                kind: JoinKind.inner,
+                maxOutputRows: 10,
+              ),
+              _context(maxBytes: 300),
+            ),
+          ),
+          'D04_BUDGET_EXCEEDED',
+        );
+      },
+    );
+
+    test('nested join preserves partial input state', () {
+      final left = QueryBatch(
+        columns: <QueryColumn>[_column('id', 'ID', 'integer')],
+        rows: <List<TypedValue>>[
+          <TypedValue>[const IntegerValue(1)],
+        ],
+        partial: true,
+      );
+      final right = _batch(
+        <QueryColumn>[_column('right-id', 'Right ID', 'integer')],
+        <List<TypedValue>>[
+          <TypedValue>[const IntegerValue(1)],
+        ],
+      );
+      final output = _value(
+        NestedJoinAdvancedOperator.nestedJoin(
+          left,
+          right,
+          const NestedJoinSpec(
+            leftKeyIds: <String>['id'],
+            rightKeyIds: <String>['right-id'],
+            kind: JoinKind.inner,
+            maxOutputRows: 10,
+          ),
+          _context(),
+        ),
+      );
+      expect(output.partial, isTrue);
+    });
   });
 }
