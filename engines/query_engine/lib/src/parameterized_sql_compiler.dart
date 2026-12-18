@@ -17,8 +17,22 @@ final class ParameterizedSqlCompiler {
   final SqlDialect dialect;
 
   CompiledReadQuery compile(ValidatedRelationalPlan plan, QuerySchemaSnapshot schema) {
+    return _compile(plan, schema);
+  }
+
+  /// Production S02 entry point. V1 plans remain available only for the
+  /// preserved S01 compatibility surface and cannot cross this boundary.
+  CompiledReadQuery compileV2(ValidatedRelationalPlan plan, QuerySchemaSnapshot schema) {
+    if (plan.astSchemaVersion != 2) _unsupported();
+    return _compile(plan, schema);
+  }
+
+  CompiledReadQuery _compile(ValidatedRelationalPlan plan, QuerySchemaSnapshot schema) {
     if (plan.sourceId != schema.sourceId || plan.schemaRevision != schema.revision ||
-        schema.physicalTables.isEmpty || schema.physicalColumns.isEmpty) {
+        (plan.astSchemaVersion == 2 &&
+            (plan.schemaFingerprint == null || plan.schemaFingerprint != schema.fingerprint)) ||
+        (schema.physicalTables.isEmpty && schema.physicalTableComponents.isEmpty) ||
+        schema.physicalColumns.isEmpty) {
       _unsupported();
     }
     final state = _CompileState(this, plan, schema);
@@ -104,7 +118,11 @@ final class _CompileState {
       case 'scan':
         final tableId = ast['tableId'];
         if (tableId is! String) compiler._unsupported();
-        final physical = schema.physicalTables[tableId];
+        final physicalParts = schema.physicalTableComponents[tableId];
+        final physical = plan.astSchemaVersion == 2
+            ? (physicalParts == null ? null : physicalParts.map(compiler._quote).join('.'))
+            : (schema.physicalTables[tableId] == null
+                ? null : compiler._quote(schema.physicalTables[tableId]!));
         if (physical == null) compiler._unsupported();
         final sourceAlias = _alias();
         final outputAlias = _alias();
@@ -117,7 +135,7 @@ final class _CompileState {
           columns[entry.key] = entry.key;
         }
         if (selections.isEmpty) compiler._unsupported();
-        return _wrap('SELECT ${selections.join(', ')} FROM ${compiler._quote(physical)} AS $sourceAlias',
+        return _wrap('SELECT ${selections.join(', ')} FROM $physical AS $sourceAlias',
           outputAlias, columns, {tableId}, null);
       case 'project':
         final input = node(_map(ast['input']));
@@ -198,7 +216,8 @@ final class _CompileState {
         final columns = <String, String>{...left.columns, ...right.columns};
         final join = kind == 'inner' ? 'INNER JOIN' : 'LEFT JOIN';
         final sql = 'SELECT ${_selectAll(left)}, ${_selectAll(right)} FROM ${left.sql} $join ${right.sql} ON ${left.alias}.${compiler._quote(leftId)} = ${right.alias}.${compiler._quote(rightId)}';
-        return _wrap(sql, alias, columns, {...left.tables, ...right.tables}, _min(left.limit, right.limit));
+        // A child limit is not a result cap after a fanout join.
+        return _wrap(sql, alias, columns, {...left.tables, ...right.tables}, null);
       default: compiler._unsupported();
     }
   }

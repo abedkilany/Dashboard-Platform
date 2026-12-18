@@ -1,5 +1,5 @@
 import 'package:dashboard_connection_engine/src/modes/query_mode_policy.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:test/test.dart';
 
 void main() {
   const policy = QueryModePolicy();

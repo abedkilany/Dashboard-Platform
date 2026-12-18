@@ -1,7 +1,19 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-
 enum QueryDialectLabel { sqlite, postgresql, mysql, mariadb, oracle, unknown }
 enum QueryOutcomeLabel { success, timeout, cancelled, denied, failed, unsupported }
+
+/// Monotonic elapsed-time source for query execution telemetry.
+final class MonotonicQueryTimer {
+  final Stopwatch _watch = Stopwatch()..start();
+  Duration? _stoppedAt;
+
+  Duration stop() {
+    final stoppedAt = _stoppedAt;
+    if (stoppedAt != null) return stoppedAt;
+    _watch.stop();
+    return _stoppedAt = _watch.elapsed;
+  }
+}
 
 /// Safe, bounded query execution record with constrained labels.
 final class QueryDiagnostic {

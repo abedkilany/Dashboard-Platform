@@ -10,23 +10,38 @@ final class AuthorizedJoin {
 
 final class QuerySchemaSnapshot {
   QuerySchemaSnapshot({required this.sourceId, required this.revision,
+    int? modelRevision,
+    this.fingerprint,
     required Map<String, String> tables, required Map<String, String> columnTypes,
     required Map<String, String> columnTables,
-    Map<String, String> physicalTables = const {}, Map<String, String> physicalColumns = const {},
+    Map<String, String> physicalTables = const {},
+    Map<String, List<String>> physicalTableComponents = const {},
+    Map<String, String> physicalColumns = const {},
     Map<String, AuthorizedJoin> joins = const {}})
-      : tables = Map.unmodifiable(tables),
+      : modelRevision = modelRevision ?? revision,
+        tables = Map.unmodifiable(tables),
         columnTypes = Map.unmodifiable(columnTypes),
         columnTables = Map.unmodifiable(columnTables),
         physicalTables = Map.unmodifiable(physicalTables),
+        physicalTableComponents = Map.unmodifiable({
+          for (final entry in physicalTableComponents.entries)
+            entry.key: List<String>.unmodifiable(entry.value),
+        }),
         physicalColumns = Map.unmodifiable(physicalColumns),
         joins = Map.unmodifiable(joins) {
-    if (sourceId.isEmpty || revision < 0 || tables.isEmpty ||
+    if (sourceId.isEmpty || revision < 0 || this.modelRevision < 0 || tables.isEmpty ||
         columnTypes.isEmpty || columnTypes.keys.toSet().difference(columnTables.keys.toSet()).isNotEmpty ||
         columnTables.keys.toSet().difference(columnTypes.keys.toSet()).isNotEmpty) {
       throw ArgumentError('Invalid query schema snapshot.');
     }
     for (final entry in columnTables.entries) {
       if (!tables.containsKey(entry.value)) throw ArgumentError('Column has unknown owner table.');
+    }
+    for (final entry in this.physicalTableComponents.entries) {
+      if (!tables.containsKey(entry.key) || entry.value.isEmpty ||
+          entry.value.any((part) => part.isEmpty || part.contains('\\') || part.contains('\u0000'))) {
+        throw ArgumentError('Physical table components are invalid.');
+      }
     }
     for (final join in joins.values) {
       if (!tables.containsKey(join.leftTable) || !tables.containsKey(join.rightTable) ||
@@ -39,11 +54,14 @@ final class QuerySchemaSnapshot {
   }
   final String sourceId;
   final int revision;
+  final int modelRevision;
+  final String? fingerprint;
   final Map<String, String> tables;
   final Map<String, String> columnTypes;
   final Map<String, String> columnTables;
   /// Trusted physical names resolved from the authorized source snapshot.
   final Map<String, String> physicalTables;
+  final Map<String, List<String>> physicalTableComponents;
   final Map<String, String> physicalColumns;
   final Map<String, AuthorizedJoin> joins;
 }
@@ -59,7 +77,8 @@ final class _CheckedNode {
 /// Private checked representation, intentionally not a provider execution plan.
 final class ValidatedRelationalPlan {
   ValidatedRelationalPlan._(this.sourceId, this.schemaRevision, this.root,
-      this.parameters, this.projection, this.order, this.limit);
+      this.parameters, this.projection, this.order, this.limit,
+      this.astSchemaVersion, this.schemaFingerprint);
   final String sourceId;
   final int schemaRevision;
   final Map<String, Object?> root;
@@ -67,6 +86,8 @@ final class ValidatedRelationalPlan {
   final List<String> projection;
   final List<QuerySort> order;
   final int limit;
+  final int astSchemaVersion;
+  final String? schemaFingerprint;
 }
 
 /// Strict bounded decoder for the private relational grammar in the W3 draft.
@@ -75,15 +96,29 @@ final class RelationalPlanValidator {
     this.maxListItems = 1000, this.maxInItems = 100, this.maxLimit = 1000});
   final int maxDepth, maxNodes, maxListItems, maxInItems, maxLimit;
 
+  /// S02 authorization must enter through this version-pinned path. The
+  /// general [validate] method remains for preserved S01 source compatibility.
+  ValidatedRelationalPlan validateV2(QueryPlan plan, QuerySchemaSnapshot schema) {
+    if (plan.ast.schemaVersion != 2) _fail();
+    return validate(plan, schema);
+  }
+
   ValidatedRelationalPlan validate(QueryPlan plan, QuerySchemaSnapshot schema) {
     if (maxDepth < 1 || maxNodes < 1 || maxListItems < 1 || maxInItems < 1 || maxLimit < 1) {
       throw ArgumentError('Validator limits must be positive.');
     }
-    if (plan.ast.schemaVersion != 1 || plan.sourceScopes.length != 1 ||
-        plan.sourceScopes.single != schema.sourceId || plan.revision != schema.revision ||
+    final astSchemaVersion = plan.ast.schemaVersion;
+    if ((astSchemaVersion != 1 && astSchemaVersion != 2) ||
+        plan.sourceScopes.length != 1 ||
+        plan.sourceScopes.single != schema.sourceId ||
+        plan.revision != schema.modelRevision ||
         plan.limit < 1 || plan.limit > maxLimit || plan.securityScope.principalId.isEmpty ||
-        (plan.securityScope.roleId?.isEmpty ?? false)) _fail();
-    if (plan.parameterValues.length > maxListItems || plan.projection.isEmpty ||
+        (plan.securityScope.roleId?.isEmpty ?? false) ||
+        (astSchemaVersion == 2 &&
+            (schema.fingerprint == null || schema.fingerprint!.isEmpty))) _fail();
+    if ((astSchemaVersion == 2 &&
+            (plan.filters.isNotEmpty || plan.aggregates.isNotEmpty)) ||
+        plan.parameterValues.length > maxListItems || plan.projection.isEmpty ||
         plan.projection.length > maxListItems || plan.order.length > maxListItems ||
         plan.filters.length > maxListItems || plan.aggregates.length > maxListItems) _fail();
 
@@ -98,7 +133,6 @@ final class RelationalPlanValidator {
     var nodes = 0;
     void count() { nodes++; if (nodes > maxNodes) _fail(); }
     final root = _node(plan.ast.fields, schema, params, depth: 1, count: count);
-    if (root.limit != null && plan.limit > root.limit!) _fail();
     if (plan.projection.toSet().length != plan.projection.length ||
         plan.projection.any((id) => !root.columns.contains(id))) _fail();
     final astSorts = <List<Map<String, Object?>>>[];
@@ -129,8 +163,9 @@ final class RelationalPlanValidator {
       _predicate(filter.fields, schema, params, root.tables, depth: 1, count: count);
     }
     return ValidatedRelationalPlan._(schema.sourceId, schema.revision,
-      Map.unmodifiable(root.ast), Map.unmodifiable(params),
-      List.unmodifiable(plan.projection), List.unmodifiable(plan.order), plan.limit);
+      _deepFreeze(root.ast) as Map<String, Object?>, Map.unmodifiable(params),
+      List.unmodifiable(plan.projection), List.unmodifiable(plan.order), plan.limit,
+      astSchemaVersion, schema.fingerprint);
   }
 
   _CheckedNode _node(Map<String, Object?> value, QuerySchemaSnapshot schema,
@@ -205,9 +240,10 @@ final class RelationalPlanValidator {
             left.tables.contains(relation.rightTable) || right.tables.contains(relation.leftTable) ||
             !left.tables.contains(relation.leftTable) || !right.tables.contains(relation.rightTable)) _fail();
         // Join equality is fixed by the trusted model relation; no caller keys.
+        // Child limits do not bound join output because fanout can expand rows.
         return _CheckedNode({'op': op, 'left': left.ast, 'right': right.ast,
           'relationId': relationId, 'kind': kind}, {...left.tables, ...right.tables},
-          {...left.columns, ...right.columns}, _minimum(left.limit, right.limit));
+          {...left.columns, ...right.columns}, null);
       default: _fail();
     }
   }
@@ -294,4 +330,19 @@ final class RelationalPlanValidator {
   Map<String, Object?> _map(Object? v) { if (v is! Map<String, Object?>) _fail(); return v; }
   String _string(Object? v) { if (v is! String || v.isEmpty) _fail(); return v; }
   Never _fail() => throw const FormatException('Unsupported or invalid relational query.');
+
+  Object? _deepFreeze(Object? value) {
+    if (value is Map) {
+      final frozen = <String, Object?>{};
+      for (final entry in value.entries) {
+        if (entry.key is! String) _fail();
+        frozen[entry.key as String] = _deepFreeze(entry.value);
+      }
+      return Map<String, Object?>.unmodifiable(frozen);
+    }
+    if (value is List) {
+      return List<Object?>.unmodifiable(value.map(_deepFreeze));
+    }
+    return value;
+  }
 }

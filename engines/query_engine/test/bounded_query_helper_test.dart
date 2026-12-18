@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/src/bounded_query_helper.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:test/test.dart';
 
 OperationContext context({CancellationToken? token, ExecutionBudget? budget,
     Duration deadline = const Duration(minutes: 1)}) => OperationContext(
@@ -83,6 +83,20 @@ void main() {
     token.cancel();
     await expectLater(pending, throwsA(isA<OperationCancelled>()));
     expect(cancelled, isTrue);
+  });
+
+  test('does not wait forever on a stalled subscription cancellation future', () async {
+    final cancelDone = Completer<void>();
+    final controller = StreamController<QueryBatch>(onCancel: () => cancelDone.future);
+    final ctx = context(budget: const ExecutionBudget(maxRows: 10, maxBytes: 1000,
+      timeout: Duration(milliseconds: 10), maxConcurrency: 2));
+    await expectLater(
+      const BoundedQueryCollector().collect(controller.stream, ctx)
+          .timeout(const Duration(seconds: 1)),
+      throwsA(isA<QueryBoundExceeded>()),
+    );
+    cancelDone.complete();
+    await controller.close();
   });
 
   test('counts integer and datetime values conservatively and checks column names', () async {
