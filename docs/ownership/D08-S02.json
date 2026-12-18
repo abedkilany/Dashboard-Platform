@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "stage": "D08",
+  "session": "S02",
+  "baselineSha": "07f1ee715a941e76dfe8241960116ee404d0df40",
+  "pinnedParentSha": "07f1ee715a941e76dfe8241960116ee404d0df40",
+  "contractVersion": "W02-C0.3.0",
+  "reservationAuthority": "Owner launch authorization: https://github.com/abedkilany/Dashboard-Platform/issues/1#issuecomment-7835542048; D08/S02 mission: https://github.com/abedkilany/Dashboard-Platform/blob/90429591b23ff5e3ef396f8aff207e18bb77b6be/docs/stages/W02/architect/S02/D08.md; common rules: https://github.com/abedkilany/Dashboard-Platform/blob/90429591b23ff5e3ef396f8aff207e18bb77b6be/docs/stages/W02/architect/S02/common.md; S01 closure and Luna 6 High confirmed by owner in launch conversation.",
+  "requiredWorkers": [
+    "W1",
+    "W2",
+    "W3"
+  ],
+  "expiresAtUtc": "2026-12-18T11:47:18Z",
+  "reservedPaths": [
+    ".github/**",
+    "AGENTS.md",
+    "analysis_options.yaml",
+    "apps/dashboard/lib/app/**",
+    "apps/dashboard/lib/bootstrap/**",
+    "apps/dashboard/lib/localization/**",
+    "apps/dashboard/lib/main.dart",
+    "apps/dashboard/lib/routes/**",
+    "apps/dashboard/lib/theme/**",
+    "apps/dashboard/pubspec.yaml",
+    "core/**",
+    "docs/DEVELOPMENT_PLAN.md",
+    "docs/ENGINEERING_GOVERNANCE.md",
+    "docs/PARALLEL_EXECUTION.md",
+    "docs/checkpoints/**",
+    "docs/g0/**",
+    "docs/ownership/**",
+    "docs/stages/W02/architect/**",
+    "docs/traceability/**",
+    "distribution/**",
+    "engines/visualization_engine/pubspec.yaml",
+    "packages/**",
+    "platforms/**",
+    "pubspec.lock",
+    "pubspec.yaml",
+    "tools/**"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "engines/visualization_engine/lib/src/tabular/**",
+        "engines/visualization_engine/lib/src/format/**",
+        "engines/visualization_engine/test/tabular/**",
+        "engines/visualization_engine/test/format/**",
+        "apps/dashboard/lib/features/visuals/tabular/**",
+        "apps/dashboard/lib/features/visuals/format/**",
+        "docs/stages/D08/s02/w1/**",
+        "apps/dashboard/test/features/visuals/tabular/**",
+        "apps/dashboard/test/features/visuals/format/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "engines/visualization_engine/lib/src/charts/**",
+        "engines/visualization_engine/test/charts/**",
+        "apps/dashboard/lib/features/visuals/charts/**",
+        "docs/stages/D08/s02/w2/**",
+        "apps/dashboard/test/features/visuals/charts/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "paths": [
+        "engines/visualization_engine/lib/src/advanced/**",
+        "engines/visualization_engine/lib/src/registry/**",
+        "engines/visualization_engine/lib/src/interaction/**",
+        "engines/visualization_engine/test/advanced/**",
+        "engines/visualization_engine/test/registry/**",
+        "engines/visualization_engine/test/interaction/**",
+        "apps/dashboard/lib/features/visuals/advanced/**",
+        "apps/dashboard/lib/features/visuals/registry/**",
+        "apps/dashboard/lib/features/visuals/interaction/**",
+        "docs/stages/D08/s02/w3/**",
+        "engines/visualization_engine/lib/visualization_engine.dart",
+        "apps/dashboard/test/features/visuals/advanced/**",
+        "apps/dashboard/test/features/visuals/interaction/**"
+      ]
+    }
+  ]
+}
