@@ -5,9 +5,13 @@
   "baselineSha": "4f659e37ea060d98a1275ec36c053050299c2991",
   "pinnedParentSha": "4f659e37ea060d98a1275ec36c053050299c2991",
   "contractVersion": "W02-R2 / D04-S03",
-  "reservationAuthority": "User-authorized D04/W02/S03 continuation in current conversation, based on issuecomment-7844362598; Luna 6 High required for manager and workers",
-  "requiredWorkers": ["W1", "W2", "W3"],
-  "expiresAtUtc": "2026-12-18T18:14:24Z",
+  "reservationAuthority": "Owner-authorized D04/W02/S03 continuation in current conversation; manager Luna 6 High owner/UI-selected (not independently verified); expiry re-anchored from preserved M ce5c6119faf565dde652c59da1a29c1d1c7cb85b, grants unchanged",
+  "requiredWorkers": [
+    "W1",
+    "W2",
+    "W3"
+  ],
+  "expiresAtUtc": "2026-12-18T18:24:04Z",
   "reservedPaths": [
     "docs/ownership/**",
     "docs/stages/D04/s03/integration/**",
@@ -34,7 +38,10 @@
   "assignments": [
     {
       "worker": "W1",
-      "featureIds": ["F018-F025", "F033"],
+      "featureIds": [
+        "F018-F025",
+        "F033"
+      ],
       "paths": [
         "engines/transformation_engine/lib/src/basic/**",
         "engines/transformation_engine/test/basic/**",
@@ -45,7 +52,9 @@
     },
     {
       "worker": "W2",
-      "featureIds": ["F026-F032"],
+      "featureIds": [
+        "F026-F032"
+      ],
       "paths": [
         "engines/transformation_engine/lib/src/advanced/**",
         "engines/transformation_engine/test/advanced/**",
@@ -56,7 +65,9 @@
     },
     {
       "worker": "W3",
-      "featureIds": ["F034-F035"],
+      "featureIds": [
+        "F034-F035"
+      ],
       "paths": [
         "engines/transformation_engine/lib/src/pipeline/**",
         "engines/transformation_engine/lib/src/m_language/**",
