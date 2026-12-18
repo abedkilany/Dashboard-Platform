@@ -22,14 +22,16 @@ M `8ae7f412ad687b46a9d0a95956a4eb23652e9f34` (C
 - R2 result-reference base: `RegisteredQueryResults` stores process-local R2
   page refs only after an injected current-authority callback succeeds, checks
   project/principal/role/model/source scope and expiry on every resolve,
-  revokes registered refs on release or lost authority, scopes revocation
+  caps retention at 128 pages/128 MiB with at most five-minute leases, revokes
+  registered refs on release or lost authority, scopes revocation
   events to their owner, and refuses lossy conversion through the R1
   `QueryResultLease` API. Derived refs are not issuable until the plan identity
   blocker is resolved. The registry has no public barrel export.
-- Added 9 test source cases across the W3 query/cache suites: 2 for final and
-  nested sort semantics; 2 for cache schema/privacy reauthorization; and 5 for
+- Added 10 test source cases across the W3 query/cache suites: 2 for final and
+  nested sort semantics; 2 for cache schema/privacy reauthorization; and 6 for
   R2 registration/legacy denial, owner-scoped revocation, preview derivation
-  denial and exact declared transform input matching. They are **NOT RUN**.
+  denial, exact declared transform input matching and registry capacity.
+  They are **NOT RUN**.
 
 ## Exact continuation gaps
 
