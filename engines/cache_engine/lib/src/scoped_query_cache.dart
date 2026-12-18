@@ -10,11 +10,16 @@ final class QueryCacheScope {
     required this.principalId,
     required this.roleId,
     required this.sourceId,
+    required this.databaseId,
+    required this.session,
     required this.profileId,
     required this.incarnationId,
     required this.profileRevision,
     required this.schemaRevision,
     required this.schemaFingerprint,
+    required this.privacy,
+    required this.purposeId,
+    required this.audienceId,
     required this.modelRevision,
     required this.policyRevision,
     required Set<String> requiredTableIds,
@@ -27,7 +32,8 @@ final class QueryCacheScope {
   }) : requiredTableIds = Set<String>.unmodifiable(requiredTableIds),
        grantRevisions = Map<String, int>.unmodifiable(grantRevisions),
        tablePolicyRevisions = Map<String, int>.unmodifiable(tablePolicyRevisions) {
-    if ([projectId, principalId, sourceId, profileId, incarnationId,
+    if ([projectId, principalId, sourceId, databaseId, session.value,
+      profileId, incarnationId, schemaFingerprint, purposeId, audienceId,
       canonicalQuery].any((value) => value.isEmpty) || (roleId?.isEmpty ?? false) ||
         profileRevision < 0 || schemaRevision < 0 || schemaFingerprint.isEmpty || modelRevision < 0 ||
         policyRevision < 0 || this.requiredTableIds.isEmpty ||
@@ -42,6 +48,11 @@ final class QueryCacheScope {
         this.tablePolicyRevisions.values.any((revision) => revision < 1)) {
       throw ArgumentError('Cache scope is incomplete.');
     }
+    validateResolvedGeneration(generation);
+    if (privacy.generation != generation || privacy.purposeId != purposeId ||
+        privacy.audienceId != audienceId) {
+      throw ArgumentError('Cache scope lacks exact privacy provenance.');
+    }
     if (utf8.encode(canonicalQuery).length +
             utf8.encode(canonicalParameters).length +
             utf8.encode(effectiveFilters).length > 1024 * 1024) {
@@ -49,7 +60,10 @@ final class QueryCacheScope {
     }
   }
 
-  final String projectId, principalId, sourceId, profileId, incarnationId;
+  final String projectId, principalId, sourceId, databaseId, profileId, incarnationId;
+  final SessionRef session;
+  final SourcePrivacyStamp privacy;
+  final String purposeId, audienceId;
   final String? roleId;
   final int profileRevision, schemaRevision, modelRevision, policyRevision;
   final String schemaFingerprint;
@@ -60,9 +74,12 @@ final class QueryCacheScope {
 
   String get identity {
     final parts = <String>[
-      projectId, principalId, roleId ?? '', sourceId, profileId, incarnationId,
+      projectId, principalId, roleId ?? '', sourceId, databaseId, session.value,
+      profileId, incarnationId,
       '$profileRevision', '$schemaRevision', '$modelRevision', '$policyRevision',
-      schemaFingerprint,
+      schemaFingerprint, privacy.label.name, '${privacy.policyRevision}',
+      '${privacy.labelRevision}', privacy.purposeId, privacy.audienceId,
+      privacy.evidenceId,
     ];
     final revisions = grantRevisions.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
@@ -83,6 +100,39 @@ final class QueryCacheScope {
   );
 }
 
+/// Exact current schema and privacy evidence supplied by a trusted D03
+/// resolver. Construction is shape only; each get/put still compares every
+/// field with the originally authorized cache scope.
+final class CurrentQueryCacheAuthority {
+  CurrentQueryCacheAuthority({
+    required this.session,
+    required this.generation,
+    required this.databaseId,
+    required this.schemaRevision,
+    required this.schemaFingerprint,
+    required this.privacy,
+  }) {
+    validateResolvedGeneration(generation);
+    if (session.value.isEmpty || databaseId.isEmpty || schemaRevision < 1 ||
+        schemaFingerprint.isEmpty || privacy.generation != generation) {
+      throw ArgumentError('Invalid current cache authority.');
+    }
+  }
+
+  final SessionRef session;
+  final SourceGenerationStamp generation;
+  final String databaseId;
+  final int schemaRevision;
+  final String schemaFingerprint;
+  final SourcePrivacyStamp privacy;
+}
+
+typedef ResolveCurrentQueryCacheAuthority =
+    Future<EngineResult<CurrentQueryCacheAuthority>> Function(
+      QueryCacheScope scope,
+      OperationContext context,
+    );
+
 final class ScopedCacheEntry {
   const ScopedCacheEntry({required this.scope, required this.batch,
     required this.expiresAtUtc, required this.byteSize});
@@ -95,7 +145,8 @@ final class ScopedCacheEntry {
 /// Bounded volatile cache. Authorization is supplied and rechecked by caller.
 final class ScopedQueryCache {
   ScopedQueryCache({this.maxEntries = 128, this.maxBytes = 128 * 1024 * 1024,
-    this.ttl = const Duration(minutes: 5), this.authorization}) {
+    this.ttl = const Duration(minutes: 5), this.authorization,
+    this.resolveCurrentAuthority}) {
     if (maxEntries < 1 || maxBytes < 1 || ttl <= Duration.zero ||
         ttl > const Duration(minutes: 5)) {
       throw ArgumentError('Cache bounds must be positive.');
@@ -106,6 +157,7 @@ final class ScopedQueryCache {
   final int maxBytes;
   final Duration ttl;
   final PermissionAuthorizationPort? authorization;
+  final ResolveCurrentQueryCacheAuthority? resolveCurrentAuthority;
   final Map<String, ScopedCacheEntry> _entries = {};
   int _bytes = 0;
   int get bytesUsed => _bytes;
@@ -165,6 +217,7 @@ final class ScopedQueryCache {
     DateTime? nowUtc,
   }) async {
     await _requireCurrentGrants(scope, grants, context, nowUtc);
+    await _requireCurrentSchemaAndPrivacy(scope, context);
     return _get(scope, nowUtc: nowUtc);
   }
 
@@ -179,8 +232,45 @@ final class ScopedQueryCache {
     DateTime? nowUtc,
   }) async {
     await _requireCurrentGrants(scope, grants, context, nowUtc);
+    await _requireCurrentSchemaAndPrivacy(scope, context);
     _put(scope, batch, nowUtc: nowUtc);
   }
+
+  Future<void> _requireCurrentSchemaAndPrivacy(
+    QueryCacheScope scope,
+    OperationContext context,
+  ) async {
+    context.checkActive();
+    final resolver = resolveCurrentAuthority;
+    if (resolver == null || scope.mode == 'composite' ||
+        context.sourceScope.length != 1 ||
+        context.sourceScope.single != scope.sourceId) {
+      throw StateError('Current schema and privacy authority is unavailable.');
+    }
+    final current = await resolver(scope, context);
+    context.checkActive();
+    if (current is! EngineSuccess<CurrentQueryCacheAuthority>) {
+      throw StateError('Current schema and privacy authority is unavailable.');
+    }
+    final authority = current.value;
+    if (authority.session.value != scope.session.value ||
+        authority.generation != scope.generation ||
+        authority.databaseId != scope.databaseId ||
+        authority.schemaRevision != scope.schemaRevision ||
+        authority.schemaFingerprint != scope.schemaFingerprint ||
+        !_samePrivacy(authority.privacy, scope.privacy)) {
+      throw StateError('Current schema and privacy authority is unavailable.');
+    }
+    context.checkActive();
+  }
+
+  bool _samePrivacy(SourcePrivacyStamp left, SourcePrivacyStamp right) =>
+      left.generation == right.generation && left.label == right.label &&
+      left.policyRevision == right.policyRevision &&
+      left.labelRevision == right.labelRevision &&
+      left.purposeId == right.purposeId &&
+      left.audienceId == right.audienceId &&
+      left.evidenceId == right.evidenceId;
 
   Future<void> _requireCurrentGrants(
     QueryCacheScope scope,
@@ -213,7 +303,9 @@ final class ScopedQueryCache {
       final operation = scope.mode == 'import'
           ? ReadPermissionOperations.importRead
           : ReadPermissionOperations.queryRead;
-      if (grant.generation != scope.generation ||
+      if (grant.ref.value != ref.value ||
+          grant.session.value != scope.session.value ||
+          grant.generation != scope.generation ||
           grant.principalId != scope.principalId ||
           grant.roleId != scope.roleId ||
           grant.scope.resource.kind != ReadPermissionOperations.tableResource ||

@@ -8,17 +8,30 @@ QueryCacheScope scope({
   String? roleId = 'analyst',
   int profileRevision = 1,
   int grantRevision = 1,
-}) => QueryCacheScope(
+}) {
+  final generation = SourceGenerationStamp(
+    projectId: 'p1', profileId: 'profile', incarnationId: incarnation,
+    profileRevision: profileRevision, sourceId: 's1',
+  );
+  final privacy = SourcePrivacyStamp(
+    generation: generation, label: SourcePrivacyLabel.internal,
+    policyRevision: 4, labelRevision: 2, purposeId: 'dashboard.query',
+    audienceId: 'analyst', evidenceId: 'privacy-evidence-001',
+  );
+  return QueryCacheScope(
   projectId: 'p1', principalId: principal, roleId: roleId,
-  sourceId: 's1', profileId: 'profile', incarnationId: incarnation,
+  sourceId: 's1', databaseId: 'db1', session: const SessionRef('opaque_session_reference_001'),
+  profileId: 'profile', incarnationId: incarnation,
   profileRevision: profileRevision, schemaRevision: 2,
-  schemaFingerprint: 'schema-fingerprint', modelRevision: 3,
+  schemaFingerprint: 'schema-fingerprint', privacy: privacy,
+  purposeId: 'dashboard.query', audienceId: 'analyst', modelRevision: 3,
   policyRevision: 4, requiredTableIds: const {'t1'},
   grantRevisions: {'t1': grantRevision},
   tablePolicyRevisions: const {'t1': 4},
   canonicalQuery: 'q', canonicalParameters: '[]',
   effectiveFilters: '{}', mode: 'directQuery',
 );
+}
 
 OperationContext context(QueryCacheScope value) => OperationContext(
   correlationId: 'query', cancellation: CancellationToken(),
@@ -37,7 +50,9 @@ void main() {
   test('misses after the current table grant is revoked', () async {
     final key = scope();
     final port = _CurrentGrantPort(_grant(key));
-    final cache = ScopedQueryCache(authorization: port);
+    final evidence = _CurrentCacheAuthority(key);
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: evidence.resolve);
     await cache.put(key, batch(), grants: [port.ref], context: context(key));
     port.revoked = true;
     await expectLater(cache.get(key, grants: [port.ref], context: context(key)),
@@ -48,9 +63,16 @@ void main() {
     final old = scope();
     final recreated = scope(incarnation: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
     final port = _CurrentGrantPort(_grant(old));
-    final cache = ScopedQueryCache(authorization: port);
+    final evidence = _CurrentCacheAuthority(old);
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: evidence.resolve);
     await cache.put(old, batch(), grants: [port.ref], context: context(old));
     port.snapshot = _grant(recreated);
+    evidence.snapshot = CurrentQueryCacheAuthority(
+      session: recreated.session, generation: recreated.generation,
+      databaseId: recreated.databaseId, schemaRevision: recreated.schemaRevision,
+      schemaFingerprint: recreated.schemaFingerprint, privacy: recreated.privacy,
+    );
     expect(await cache.get(recreated, grants: [port.ref], context: context(recreated)),
         isNull);
   });
@@ -62,7 +84,8 @@ void main() {
       profileRevision: 2, sourceId: 's1',
     );
     final port = _CurrentGrantPort(_grant(key, generation: stale));
-    final cache = ScopedQueryCache(authorization: port);
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: _CurrentCacheAuthority(key).resolve);
     await expectLater(cache.put(key, batch(), grants: [port.ref], context: context(key)),
         throwsStateError);
   });
@@ -71,7 +94,8 @@ void main() {
     final one = scope();
     final other = scope(principal: 'u2', roleId: 'reviewer');
     final port = _CurrentGrantPort(_grant(one));
-    final cache = ScopedQueryCache(authorization: port);
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: _CurrentCacheAuthority(one).resolve);
     await cache.put(one, batch(), grants: [port.ref], context: context(one));
     port.snapshot = _grant(other);
     expect(await cache.get(other, grants: [port.ref], context: context(other)), isNull);
@@ -85,7 +109,8 @@ void main() {
     final original = scope();
     final nextGrant = scope(grantRevision: 2);
     final port = _CurrentGrantPort(_grant(original));
-    final cache = ScopedQueryCache(authorization: port);
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: _CurrentCacheAuthority(original).resolve);
     await cache.put(original, batch(), grants: [port.ref], context: context(original));
     port.snapshot = _grant(nextGrant);
     expect(await cache.get(nextGrant, grants: [port.ref], context: context(nextGrant)), isNull);
@@ -94,7 +119,8 @@ void main() {
   test('enforces the result and aggregate cache byte budgets and accounting', () async {
     final key = scope();
     final port = _CurrentGrantPort(_grant(key));
-    final cache = ScopedQueryCache(maxBytes: 128, authorization: port);
+    final cache = ScopedQueryCache(maxBytes: 128, authorization: port,
+        resolveCurrentAuthority: _CurrentCacheAuthority(key).resolve);
     final oversized = QueryBatch(
       columns: const [QueryColumn(id: 'c', name: 'c', logicalType: 'text')],
       rows: [<TypedValue>[TextValue(List.filled(100, 'x').join())]], partial: false,
@@ -110,7 +136,8 @@ void main() {
   test('refuses to cache an incomplete page', () async {
     final key = scope();
     final port = _CurrentGrantPort(_grant(key));
-    final cache = ScopedQueryCache(authorization: port);
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: _CurrentCacheAuthority(key).resolve);
     final incomplete = QueryBatch(columns: const [], rows: const [],
       continuation: 'next-page', partial: true);
     await expectLater(cache.put(key, incomplete, grants: [port.ref], context: context(key)),
@@ -120,10 +147,38 @@ void main() {
   test('re-resolves every table grant before each cache operation', () async {
     final key = scope();
     final port = _CurrentGrantPort(_grant(key));
-    final cache = ScopedQueryCache(authorization: port);
+    final evidence = _CurrentCacheAuthority(key);
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: evidence.resolve);
     await cache.put(key, batch(), grants: [port.ref], context: context(key));
     expect(await cache.get(key, grants: [port.ref], context: context(key)), isNotNull);
     expect(port.resolveCalls, 2);
+    expect(evidence.resolveCalls, 2);
+  });
+
+  test('requires current schema and privacy evidence on every hit', () async {
+    final key = scope();
+    final port = _CurrentGrantPort(_grant(key));
+    final evidence = _CurrentCacheAuthority(key);
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: evidence.resolve);
+    await cache.put(key, batch(), grants: [port.ref], context: context(key));
+    evidence.snapshot = CurrentQueryCacheAuthority(
+      session: key.session, generation: key.generation,
+      databaseId: key.databaseId, schemaRevision: 3,
+      schemaFingerprint: key.schemaFingerprint,
+      privacy: key.privacy,
+    );
+    await expectLater(cache.get(key, grants: [port.ref], context: context(key)),
+        throwsStateError);
+  });
+
+  test('denies cache access when no current schema/privacy resolver exists', () async {
+    final key = scope();
+    final port = _CurrentGrantPort(_grant(key));
+    final cache = ScopedQueryCache(authorization: port);
+    await expectLater(cache.put(key, batch(), grants: [port.ref], context: context(key)),
+        throwsStateError);
   });
 }
 
@@ -166,6 +221,23 @@ final class _CurrentGrantPort implements PermissionAuthorizationPort {
         EngineFailure(code: 'revoked', message: 'revoked'),
       );
     }
+    return EngineResult.success(snapshot);
+  }
+}
+
+final class _CurrentCacheAuthority {
+  _CurrentCacheAuthority(QueryCacheScope scope)
+      : snapshot = CurrentQueryCacheAuthority(
+          session: scope.session, generation: scope.generation,
+          databaseId: scope.databaseId, schemaRevision: scope.schemaRevision,
+          schemaFingerprint: scope.schemaFingerprint, privacy: scope.privacy,
+        );
+  CurrentQueryCacheAuthority snapshot;
+  int resolveCalls = 0;
+
+  Future<EngineResult<CurrentQueryCacheAuthority>> resolve(
+      QueryCacheScope scope, OperationContext context) async {
+    resolveCalls++;
     return EngineResult.success(snapshot);
   }
 }
