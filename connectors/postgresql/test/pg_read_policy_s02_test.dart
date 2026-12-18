@@ -67,7 +67,7 @@ void main() {
       throwsA(isA<InvalidPgReadPolicy>()),
     );
     expect(
-      () => PgReadPolicy.validateParameters(const <QueryParameter>[
+      () => PgReadPolicy.validateParameters(<QueryParameter>[
         QueryParameter(name: 'binary', value: BinaryValue(<int>[1, 2])),
       ]),
       throwsA(isA<InvalidPgReadPolicy>()),

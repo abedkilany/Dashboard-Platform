@@ -58,7 +58,7 @@ void main() {
       throwsA(isA<InvalidSqliteQueryPolicy>()),
     );
     expect(
-      () => SqliteQueryPolicy.validateParameters(const <QueryParameter>[
+      () => SqliteQueryPolicy.validateParameters(<QueryParameter>[
         QueryParameter(name: 'binary', value: BinaryValue(<int>[1, 2])),
       ]),
       throwsA(isA<InvalidSqliteQueryPolicy>()),

@@ -51,7 +51,7 @@ void main() {
       throwsA(isA<InvalidMariaDbReadPolicy>()),
     );
     expect(
-      () => MariaDbReadPolicy.validateParameters(const <QueryParameter>[
+      () => MariaDbReadPolicy.validateParameters(<QueryParameter>[
         QueryParameter(name: 'binary', value: BinaryValue(<int>[1, 2])),
       ]),
       throwsA(isA<InvalidMariaDbReadPolicy>()),

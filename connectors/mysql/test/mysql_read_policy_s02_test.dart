@@ -58,7 +58,7 @@ void main() {
       throwsA(isA<InvalidMySqlReadPolicy>()),
     );
     expect(
-      () => MySqlReadPolicy.validateParameters(const <QueryParameter>[
+      () => MySqlReadPolicy.validateParameters(<QueryParameter>[
         QueryParameter(name: 'binary', value: BinaryValue(<int>[1, 2])),
       ]),
       throwsA(isA<InvalidMySqlReadPolicy>()),
