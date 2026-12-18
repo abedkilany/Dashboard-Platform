@@ -32,13 +32,57 @@ final class BasicColumnQuality {
     required this.nullCount,
     required this.distinctCount,
     required this.errorCount,
-  });
+    required Map<String, int> errorReasons,
+  }) : errorReasons = Map<String, int>.unmodifiable(errorReasons);
 
   final ColumnId columnId;
   final int rowCount;
   final int nullCount;
   final int distinctCount;
   final int errorCount;
+
+  /// Number of sampled error cells grouped by safe reason code.
+  final Map<String, int> errorReasons;
+}
+
+/// A row with one or more typed cell errors, kept separate from scalar values.
+final class BasicErrorRow {
+  BasicErrorRow({
+    required this.rowIndex,
+    required List<TypedValue> values,
+    required List<BasicRowIssue> issues,
+  }) : values = List<TypedValue>.unmodifiable(values),
+       issues = List<BasicRowIssue>.unmodifiable(issues);
+
+  final int rowIndex;
+  final List<TypedValue> values;
+  final List<BasicRowIssue> issues;
+}
+
+/// Explicit F025 discovery result. Error markers remain side-channel metadata.
+final class BasicErrorDiscoveryReport {
+  BasicErrorDiscoveryReport({
+    required this.sampled,
+    required this.sampleRowCount,
+    required this.errorRowCount,
+    required List<BasicErrorRow> errorRows,
+    required List<BasicRowIssue> issues,
+    required Map<String, int> errorReasons,
+    required this.errorRowsTruncated,
+    required this.issuesTruncated,
+  }) : errorRows = List<BasicErrorRow>.unmodifiable(errorRows),
+       issues = List<BasicRowIssue>.unmodifiable(issues),
+       errorReasons = Map<String, int>.unmodifiable(errorReasons);
+
+  /// True means the input was partial or had a continuation cursor.
+  final bool sampled;
+  final int sampleRowCount;
+  final int errorRowCount;
+  final List<BasicErrorRow> errorRows;
+  final List<BasicRowIssue> issues;
+  final Map<String, int> errorReasons;
+  final bool errorRowsTruncated;
+  final bool issuesTruncated;
 }
 
 final class BasicQualityReport {
@@ -47,15 +91,18 @@ final class BasicQualityReport {
     required this.rowCount,
     required List<BasicColumnQuality> columns,
     required List<BasicRowIssue> issues,
+    required Map<String, int> errorReasons,
     required this.issuesTruncated,
   }) : columns = List<BasicColumnQuality>.unmodifiable(columns),
-       issues = List<BasicRowIssue>.unmodifiable(issues);
+       issues = List<BasicRowIssue>.unmodifiable(issues),
+       errorReasons = Map<String, int>.unmodifiable(errorReasons);
 
-  /// True when the supplied QueryBatch is partial; counts are then sample-only.
+  /// True when the supplied QueryBatch is partial or has a continuation cursor.
   final bool sampled;
   final int rowCount;
   final List<BasicColumnQuality> columns;
   final List<BasicRowIssue> issues;
+  final Map<String, int> errorReasons;
   final bool issuesTruncated;
 }
 
@@ -95,4 +142,41 @@ final class BasicFilter {
   final ColumnId columnId;
   final String operatorId;
   final TypedValue? value;
+}
+
+/// Immutable boolean predicate for the structured W02-C0.3.0 filter schema.
+sealed class BasicPredicate {
+  const BasicPredicate();
+}
+
+final class BasicPredicateLeaf extends BasicPredicate {
+  const BasicPredicateLeaf({
+    required this.columnId,
+    required this.operatorId,
+    this.value,
+  });
+
+  final ColumnId columnId;
+  final String operatorId;
+  final TypedValue? value;
+}
+
+final class BasicPredicateAnd extends BasicPredicate {
+  BasicPredicateAnd(Iterable<BasicPredicate> arguments)
+    : arguments = List<BasicPredicate>.unmodifiable(arguments);
+
+  final List<BasicPredicate> arguments;
+}
+
+final class BasicPredicateOr extends BasicPredicate {
+  BasicPredicateOr(Iterable<BasicPredicate> arguments)
+    : arguments = List<BasicPredicate>.unmodifiable(arguments);
+
+  final List<BasicPredicate> arguments;
+}
+
+final class BasicPredicateNot extends BasicPredicate {
+  const BasicPredicateNot(this.argument);
+
+  final BasicPredicate argument;
 }

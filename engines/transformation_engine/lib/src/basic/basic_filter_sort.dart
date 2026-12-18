@@ -5,6 +5,38 @@ import 'basic_validation.dart';
 
 /// Typed filtering and deterministic multi-key sorting over bounded batches.
 abstract final class BasicFilterSort {
+  /// Filters with an immutable V2 predicate tree. `and`/`or` children are
+  /// evaluated in order and null comparisons are explicit leaf operators.
+  static QueryBatch filterRowsByPredicate({
+    required QueryBatch input,
+    required BasicPredicate predicate,
+    required OperationContext context,
+  }) {
+    BasicValidation.checkInput(input, context);
+    final indexes = BasicValidation.columnIndexes(input.columns);
+    _validatePredicate(predicate, input.columns, indexes);
+    final rows = <List<TypedValue>>[];
+    for (var rowIndex = 0; rowIndex < input.rows.length; rowIndex++) {
+      if (rowIndex % 64 == 0) BasicValidation.checkActive(context);
+      if (_matchesPredicate(
+        predicate,
+        input.rows[rowIndex],
+        input.columns,
+        indexes,
+        rowIndex,
+      )) {
+        rows.add(input.rows[rowIndex]);
+      }
+    }
+    return QueryBatch(
+      columns: input.columns,
+      rows: rows,
+      continuation: input.continuation,
+      partial: input.partial,
+      warnings: input.warnings,
+    );
+  }
+
   static QueryBatch filterRows({
     required QueryBatch input,
     required BasicFilter filter,
@@ -171,6 +203,100 @@ abstract final class BasicFilterSort {
       throw BasicOperatorFailure('type_mismatch', columnId: column.id);
     }
   }
+
+  static void _validatePredicate(
+    BasicPredicate predicate,
+    List<QueryColumn> columns,
+    Map<ColumnId, int> indexes,
+  ) {
+    switch (predicate) {
+      case BasicPredicateLeaf(:final columnId, :final operatorId, :final value):
+        BasicValidation.checkArgumentIds(<String>[columnId, operatorId]);
+        final index = indexes[columnId];
+        if (index == null) {
+          throw BasicOperatorFailure('unknown_column', columnId: columnId);
+        }
+        final filter = BasicFilter(
+          columnId: columnId,
+          operatorId: _toLegacyOperator(operatorId),
+          value: value,
+        );
+        _validateFilter(filter, columns[index]);
+      case BasicPredicateAnd(:final arguments):
+        if (arguments.isEmpty || arguments.length > 128) {
+          throw const BasicOperatorFailure('invalid_argument');
+        }
+        for (final argument in arguments) {
+          _validatePredicate(argument, columns, indexes);
+        }
+      case BasicPredicateOr(:final arguments):
+        if (arguments.isEmpty || arguments.length > 128) {
+          throw const BasicOperatorFailure('invalid_argument');
+        }
+        for (final argument in arguments) {
+          _validatePredicate(argument, columns, indexes);
+        }
+      case BasicPredicateNot(:final argument):
+        _validatePredicate(argument, columns, indexes);
+    }
+  }
+
+  static bool _matchesPredicate(
+    BasicPredicate predicate,
+    List<TypedValue> row,
+    List<QueryColumn> columns,
+    Map<ColumnId, int> indexes,
+    int rowIndex,
+  ) {
+    switch (predicate) {
+      case BasicPredicateLeaf(:final columnId, :final operatorId, :final value):
+        final actual = row[indexes[columnId]!];
+        if (actual is! NullValue &&
+            !BasicValidation.valueMatchesType(
+              actual,
+              BasicValidation.logicalType(columns[indexes[columnId]!]),
+            )) {
+          throw BasicOperatorFailure(
+            'type_mismatch',
+            rowIndex: rowIndex,
+            columnId: columnId,
+          );
+        }
+        return _matches(
+          actual,
+          BasicFilter(
+            columnId: columnId,
+            operatorId: _toLegacyOperator(operatorId),
+            value: value,
+          ),
+        );
+      case BasicPredicateAnd(:final arguments):
+        for (final argument in arguments) {
+          if (!_matchesPredicate(argument, row, columns, indexes, rowIndex)) {
+            return false;
+          }
+        }
+        return true;
+      case BasicPredicateOr(:final arguments):
+        for (final argument in arguments) {
+          if (_matchesPredicate(argument, row, columns, indexes, rowIndex)) {
+            return true;
+          }
+        }
+        return false;
+      case BasicPredicateNot(:final argument):
+        return !_matchesPredicate(argument, row, columns, indexes, rowIndex);
+    }
+  }
+
+  static String _toLegacyOperator(String operatorId) => switch (operatorId) {
+    'isNull' => 'is_null',
+    'isNotNull' => 'is_not_null',
+    'ne' => 'neq',
+    'startsWith' => 'starts_with',
+    'endsWith' => 'ends_with',
+    _ => operatorId,
+  };
 
   static bool _matches(TypedValue actual, BasicFilter filter) {
     switch (filter.operatorId) {
