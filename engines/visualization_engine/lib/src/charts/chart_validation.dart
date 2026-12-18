@@ -24,6 +24,15 @@ int findChartColumn(List<QueryColumn> columns, String columnId) {
 }
 
 void validateChartBatch(QueryBatch batch) {
+  if (batch.warnings.length > 32 ||
+      batch.warnings.any(
+        (warning) => warning.isEmpty || warning.length > 256,
+      )) {
+    throw const ChartDataException(
+      ChartErrorCode.malformedBatch,
+      'Result warnings exceed the bounded safe warning contract.',
+    );
+  }
   for (var index = 0; index < batch.rows.length; index++) {
     if (batch.rows[index].length != batch.columns.length) {
       throw ChartDataException(
@@ -35,6 +44,32 @@ void validateChartBatch(QueryBatch batch) {
 }
 
 void validateChartKind(ChartSpec spec, List<ChartSeriesData> series) {
+  if (spec.kind != ChartKind.combo &&
+      (spec.secondaryRange != null ||
+          spec.series.any((entry) => entry.axis == ChartAxis.secondary))) {
+    throw const ChartDataException(
+      ChartErrorCode.invalidCombo,
+      'Secondary axes are supported only by combo charts.',
+    );
+  }
+  if ((spec.kind == ChartKind.pie ||
+          spec.kind == ChartKind.donut ||
+          spec.kind == ChartKind.gauge) &&
+      (spec.primaryRange != null || spec.secondaryRange != null)) {
+    throw const ChartDataException(
+      ChartErrorCode.invalidRange,
+      'Axis ranges are supported only by Cartesian charts.',
+    );
+  }
+  if (spec.kind != ChartKind.gauge &&
+      (spec.gaugeMinimum != null ||
+          spec.gaugeMaximum != null ||
+          spec.gaugeTarget != null)) {
+    throw const ChartDataException(
+      ChartErrorCode.invalidRange,
+      'Gauge bounds are valid only for gauge charts.',
+    );
+  }
   if (spec.kind == ChartKind.pie || spec.kind == ChartKind.donut) {
     final values = series.single.points
         .map((point) => point.value)
@@ -93,6 +128,12 @@ void _validateCombo(ChartSpec spec) {
     throw const ChartDataException(
       ChartErrorCode.invalidCombo,
       'A secondary series requires an explicit secondary range.',
+    );
+  }
+  if (secondaryCount == 0 && spec.secondaryRange != null) {
+    throw const ChartDataException(
+      ChartErrorCode.invalidCombo,
+      'A secondary range requires at least one secondary series.',
     );
   }
   if (spec.series.any(

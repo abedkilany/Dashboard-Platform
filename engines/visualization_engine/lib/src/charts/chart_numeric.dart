@@ -19,6 +19,12 @@ double? projectChartNumber(TypedValue value) {
       }
       return projected;
     case DecimalValue(:final value):
+      if (!RegExp(r'^-?(?:0|[1-9]\d*)(?:\.\d+)?$').hasMatch(value)) {
+        throw const ChartDataException(
+          ChartErrorCode.unsupportedValue,
+          'A chart decimal must use bounded canonical fixed-point notation.',
+        );
+      }
       final projected = double.tryParse(value);
       if (projected == null) {
         throw const ChartDataException(
