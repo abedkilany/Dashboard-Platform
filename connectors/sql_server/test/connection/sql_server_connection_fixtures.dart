@@ -94,10 +94,18 @@ final class _FixtureProfiles implements ConnectionProfilePort {
 }
 
 final class _FixtureHostFactory implements ProviderHostProcessFactory {
-  _FixtureHostFactory({this.rejectCredentials = false, this.noConnectResponse = false})
-      : channel = _FixtureHostChannel(rejectCredentials: rejectCredentials, noConnectResponse: noConnectResponse);
+  _FixtureHostFactory({
+    this.rejectCredentials = false,
+    this.noConnectResponse = false,
+    this.noResponseOperation,
+  }) : channel = _FixtureHostChannel(
+         rejectCredentials: rejectCredentials,
+         noConnectResponse: noConnectResponse,
+         noResponseOperation: noResponseOperation,
+       );
   final bool rejectCredentials;
   final bool noConnectResponse;
+  final String? noResponseOperation;
   final _FixtureHostChannel channel;
   int starts = 0;
   @override
@@ -105,12 +113,19 @@ final class _FixtureHostFactory implements ProviderHostProcessFactory {
 }
 
 final class _FixtureHostChannel implements ProviderHostChannel {
-  _FixtureHostChannel({required this.rejectCredentials, required this.noConnectResponse}) {
+  _FixtureHostChannel({
+    required this.rejectCredentials,
+    required this.noConnectResponse,
+    required this.noResponseOperation,
+  }) {
     stdin = IOSink(_input.sink);
     _input.stream.listen((bytes) {
       for (final request in _decoder.add(bytes)) {
         requests.add(request);
         if (request['operation'] == 'connect' && !connectSeen.isCompleted) connectSeen.complete();
+        if (request['operation'] == noResponseOperation && !operationSeen.isCompleted) {
+          operationSeen.complete();
+        }
         final operation = request['operation'];
         final id = request['requestId']! as String;
         final Object? payload = switch (operation) {
@@ -123,7 +138,7 @@ final class _FixtureHostChannel implements ProviderHostChannel {
           _ => <String, Object?>{},
         };
         final failed = operation == 'connect' && rejectCredentials;
-        if (operation == 'connect' && noConnectResponse && !failed) continue;
+        if ((operation == 'connect' && noConnectResponse || operation == noResponseOperation) && !failed) continue;
         _output.add(HostFrameCodec.encode({
           'protocolVersion': 1,
           'requestId': id,
@@ -136,7 +151,9 @@ final class _FixtureHostChannel implements ProviderHostChannel {
   }
   final bool rejectCredentials;
   final bool noConnectResponse;
+  final String? noResponseOperation;
   final Completer<void> connectSeen = Completer<void>();
+  final Completer<void> operationSeen = Completer<void>();
   bool killed = false;
   final StreamController<List<int>> _output = StreamController<List<int>>();
   final StreamController<List<int>> _errors = StreamController<List<int>>();

@@ -18,7 +18,7 @@ internal static class Program
         var registry = new HostRegistry();
         var active = new ConcurrentDictionary<string, ActiveRequest>(StringComparer.Ordinal);
         var seen = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
-        var tasks = new ConcurrentBag<Task>();
+        var tasks = new List<Task>();
         var input = Console.OpenStandardInput();
         var output = Console.OpenStandardOutput();
 
@@ -28,6 +28,7 @@ internal static class Program
             {
                 var frame = await ReadFrameAsync(input, shutdown.Token).ConfigureAwait(false);
                 if (frame is null) break;
+                tasks.RemoveAll(task => task.IsCompleted);
                 JsonDocument? document = null;
                 try
                 {
@@ -243,8 +244,22 @@ internal static class Program
     {
         var payload = JsonSerializer.SerializeToUtf8Bytes(response);
         if (payload.Length is 0 or > MaxFrameBytes)
+        {
+            string fallbackRequestId;
+            try
+            {
+                using var oversizedResponse = JsonDocument.Parse(payload);
+                fallbackRequestId = oversizedResponse.RootElement
+                    .GetProperty("requestId").GetString() ?? "response-error";
+            }
+            catch (Exception)
+            {
+                fallbackRequestId = "response-error";
+            }
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(payload);
             payload = JsonSerializer.SerializeToUtf8Bytes(
-                HostRegistry.Failure("protocol-error", "response_too_large", false));
+                HostRegistry.Failure(fallbackRequestId, "response_too_large", false));
+        }
         var header = new byte[sizeof(uint)];
         BinaryPrimitives.WriteUInt32LittleEndian(header, (uint)payload.Length);
         await writerGate.WaitAsync(cancellationToken).ConfigureAwait(false);

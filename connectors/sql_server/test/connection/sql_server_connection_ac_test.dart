@@ -128,6 +128,32 @@ void main() {
       expect(host.channel.killed, isTrue);
     });
 
+    test('cancellation sends a request-scoped host cancel before closing', () async {
+      final host = _FixtureHostFactory(noResponseOperation: 'listDatabases');
+      final profile = _profile(host: 'localhost');
+      final setup = _FixtureSetup(profile, host);
+      final connected = await setup.client.connect(
+        profile,
+        SecretMaterial(utf8.encode('fixture-password')),
+        _context(),
+      ) as EngineSuccess<SessionRef>;
+      final cancellation = CancellationToken();
+      final pending = setup.sessions.request(
+        connected.value,
+        'listDatabases',
+        const {'page': {'limit': 10, 'cursor': null}},
+        _context(cancellation: cancellation),
+      );
+      await host.channel.operationSeen.future;
+      cancellation.cancel();
+      await expectLater(pending, throwsA(isA<OperationCancelled>()));
+      final cancel = host.channel.requests.singleWhere((r) => r['operation'] == 'cancel');
+      final payload = cancel['payload']! as Map<String, Object?>;
+      expect(payload['sessionId'], 'fixture-host-session');
+      expect(payload['targetRequestId'], isA<String>());
+      expect(host.channel.killed, isTrue);
+    });
+
     test('close removes the session and terminates its host', () async {
       final host = _FixtureHostFactory();
       final profile = _profile(host: 'localhost');
