@@ -8,14 +8,14 @@ Status: **PARTIAL — source and test cases authored; static analysis pending.**
 - Pinned parent: `ff3bf2cee1e8372b636b23cce59f0f6f915b93c7`
 - Manifest commit: `515373a135e7b3690102d451f65442546b118ea7`
 - External manifest SHA-256: `d362a4c15dbca1a2cccc599bb074f0b017c6b02f1fe4000006f078187190cda5`
-- Trusted ownership guard: `OWNERSHIP OK stage=D02 session=S02 worker=W3 ... changed_paths=10` (run from approved-main `tools/check_ownership.py` after commit).
+- Trusted ownership guard: `OWNERSHIP OK stage=D02 session=S02 worker=W3 ... changed_paths=12` (run from approved-main `tools/check_ownership.py` after commit).
 
 ## Work mapping
 
 | F-ID | Source | Authored cases | Result |
 |---|---|---|---|
 | F111 | Existing `PermissionPolicyRepository` plus `PermissionAuthorizationAdapter` bind read requests to exact project/profile/principal/role/session/source/resource/operations and re-read the policy before dispatch, after provider I/O, and before returning a grant reference. | `permission_authorization_adapter_test.dart`: registered current grant; forged/cross-principal refs; policy change during provider I/O. | Source authored; NOT RUN. |
-| F139 | `SqlServerPermissionHostHandler` reads SQL Server `HAS_PERMS_BY_NAME` and `sys.fn_my_permissions` for source/database/table resources. Unknown provider observations remain `unknown`; evidence references are redacted hashes. | `SqlServerPermissionIdentityCases.cs`: source-bound table identity decoding and malformed/cross-scope rejection. | Source authored; NOT RUN. |
+| F139 | `SqlServerPermissionHostHandler` with its metadata helper reads SQL Server `HAS_PERMS_BY_NAME` and `sys.fn_my_permissions` for source/database/table resources. Unknown provider observations remain `unknown`; evidence references are redacted hashes. | `SqlServerPermissionIdentityCases.cs`: source-bound table identity decoding and malformed/cross-scope rejection. | Source authored; NOT RUN. |
 | F140 | `PermissionScopePolicy` compares the exact required operation set to uniquely evidenced provider observations; authorization requires one exact `grant:<operation>` evidence item per requested operation. | `permission_authorization_adapter_test.dart`: missing evidence does not authorize; engine adapter retains missing/duplicate/unknown behavior. | Source authored; NOT RUN. |
 | F141 | Native permission observations also return provider permission names under `sqlserver.permission.*`; engine classifies excess write/admin grants for warning only and does not expand application authorization. | Host identity cases plus existing scope-policy test sources. | Source authored; NOT RUN. |
 | F142 | The new authorization registry serializes each full scope key, advances a monotonic in-memory grant revision on evidence/policy changes, revokes references before invalidation, and performs current provider/policy/profile rereads on resolve. Legacy report evaluation is also serialized and rechecks policy revision before handoff. | `permission_authorization_adapter_test.dart`: evidence change revokes and invalidates, expiry, profile replacement; `permission_port_adapter_test.dart`: concurrent evidence evaluations serialize revisions. | Source authored; NOT RUN. |
