@@ -15,9 +15,6 @@
   "reservedPaths": [
     "docs/ownership/**",
     "docs/stages/D04/s03/integration/**",
-    "docs/stages/D04/s03/w1/**",
-    "docs/stages/D04/s03/w2/**",
-    "docs/stages/D04/s03/w3/**",
     "docs/g0/**",
     "docs/checkpoints/**",
     "docs/traceability/**",
