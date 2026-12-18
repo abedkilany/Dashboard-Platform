@@ -1,0 +1,275 @@
+import 'dart:convert';
+
+import 'package:dashboard_contracts/dashboard_contracts.dart';
+
+/// Fail-closed validation for the exact W02 R1 in-process execute frame.
+abstract final class SqlServerExecuteFrameValidator {
+  static const _outerKeys = {
+    'protocolVersion', 'requestId', 'operation', 'generation', 'payload',
+  };
+  static const _payloadKeys = {
+    'planVersion', 'planId', 'modelRevision', 'schema', 'ast', 'parameters',
+    'projection', 'order', 'limit', 'budget', 'deadlineUtc', 'grantScopes', 'page',
+  };
+  static final _opaqueId = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+  static final _schemaId = RegExp(r'^sqlserver:v1:database:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+$');
+  static final _objectId = RegExp(r'^sqlserver:v1:object:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+$');
+  static final _columnId = RegExp(r'^sqlserver:v1:column:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+$');
+  static final _fingerprint = RegExp(r'^sha256:[0-9a-f]{64}$');
+
+  static Map<String, Object?>? validate({
+    required ContractPayload frame,
+    required SourceGenerationStamp generation,
+    required OperationContext context,
+    required PageRequest page,
+  }) {
+    if (frame.schemaVersion != 1 || !_keys(frame.fields, _outerKeys)) return null;
+    final id = frame.fields['requestId'];
+    final raw = frame.fields['payload'];
+    if (frame.fields['protocolVersion'] != 1 ||
+        frame.fields['operation'] != 'execute' ||
+        id is! String ||
+        !_opaqueId.hasMatch(id) ||
+        id != context.requestId ||
+        !_generation(frame.fields['generation'], generation) ||
+        raw is! Map<String, Object?> ||
+        raw.containsKey('sessionId') ||
+        !_keys(raw, _payloadKeys) ||
+        !_payload(raw, generation, context, page)) {
+      return null;
+    }
+    final size = <int>[0];
+    final frozen = _freeze(frame.fields, 0, size);
+    return size.single <= 1024 * 1024 && frozen is Map<String, Object?>
+        ? frozen
+        : null;
+  }
+
+  static bool _payload(
+    Map<String, Object?> payload,
+    SourceGenerationStamp generation,
+    OperationContext context,
+    PageRequest page,
+  ) {
+    if (payload['planVersion'] != 2 ||
+        payload['planId'] is! String ||
+        !_opaqueId.hasMatch(payload['planId'] as String) ||
+        payload['modelRevision'] != context.modelRevision ||
+        payload['limit'] is! int ||
+        (payload['limit'] as int) < 1 ||
+        (payload['limit'] as int) > 1000 ||
+        context.projectId != generation.projectId ||
+        context.principalId == null ||
+        context.principalId!.trim().isEmpty ||
+        context.sourceScope.length != 1 ||
+        context.sourceScope.single != generation.sourceId) {
+      return false;
+    }
+
+    final schema = payload['schema'];
+    if (schema is! Map<String, Object?> ||
+        !_keys(schema, const {'databaseId', 'revision', 'fingerprint'}) ||
+        schema['databaseId'] is! String ||
+        !_schemaId.hasMatch(schema['databaseId'] as String) ||
+        schema['revision'] is! int ||
+        (schema['revision'] as int) < 1 ||
+        schema['fingerprint'] is! String ||
+        !_fingerprint.hasMatch(schema['fingerprint'] as String)) {
+      return false;
+    }
+
+    final projection = payload['projection'];
+    final order = payload['order'];
+    final parameters = payload['parameters'];
+    if (projection is! List<Object?> ||
+        projection.isEmpty ||
+        projection.length > 256 ||
+        projection.any((id) => id is! String || !_columnId.hasMatch(id)) ||
+        projection.toSet().length != projection.length ||
+        order is! List<Object?> ||
+        order.isNotEmpty ||
+        parameters is! List<Object?> ||
+        parameters.isNotEmpty) {
+      return false;
+    }
+
+    final tableId = _scanProjectTable(payload['ast']);
+    if (tableId == null || !_objectId.hasMatch(tableId)) return false;
+    final astProjection = _projectedColumns(payload['ast']);
+    if (astProjection != null && !_sameList(astProjection, projection)) return false;
+    final encodedSource = _sourceIdPart(tableId);
+    if (encodedSource == null ||
+        _decodePart(encodedSource) != generation.sourceId) return false;
+
+    final budget = payload['budget'];
+    if (budget is! Map<String, Object?> ||
+        !_keys(budget, const {'maxRows', 'maxBytes', 'timeoutMs'}) ||
+        budget['maxRows'] is! int ||
+        (budget['maxRows'] as int) < 1 ||
+        (budget['maxRows'] as int) > 1000 ||
+        (payload['limit'] as int) > (budget['maxRows'] as int) ||
+        budget['maxBytes'] is! int ||
+        (budget['maxBytes'] as int) < 1 ||
+        (budget['maxBytes'] as int) > 1024 * 1024 ||
+        budget['timeoutMs'] is! int ||
+        (budget['timeoutMs'] as int) < 1 ||
+        (budget['timeoutMs'] as int) > 30000) {
+      return false;
+    }
+    final requestBudget = context.budget;
+    if (requestBudget != null &&
+        ((budget['maxRows'] as int) > requestBudget.maxRows ||
+            (budget['maxBytes'] as int) > requestBudget.maxBytes ||
+            Duration(milliseconds: budget['timeoutMs'] as int) > requestBudget.timeout)) {
+      return false;
+    }
+
+    final deadlineText = payload['deadlineUtc'];
+    if (deadlineText is! String) return false;
+    final deadline = DateTime.tryParse(deadlineText);
+    if (deadline == null ||
+        !deadline.isUtc ||
+        deadline.isAfter(context.deadlineUtc) ||
+        !deadline.isAfter(DateTime.now().toUtc()) ||
+        deadline.difference(DateTime.now().toUtc()).inMilliseconds >
+            (budget['timeoutMs'] as int)) {
+      return false;
+    }
+
+    final scopes = payload['grantScopes'];
+    if (scopes is! List<Object?> || scopes.length != 1) return false;
+    final scope = scopes.single;
+    if (scope is! Map<String, Object?> ||
+        !_keys(scope, const {'resource', 'operations', 'policyRevision', 'grantRevision'}) ||
+        scope['resource'] is! Map<String, Object?> ||
+        !_keys(scope['resource']! as Map<String, Object?>, const {'kind', 'id'}) ||
+        (scope['resource']! as Map<String, Object?>)['kind'] != 'table' ||
+        (scope['resource']! as Map<String, Object?>)['id'] != tableId ||
+        scope['operations'] is! List<Object?> ||
+        !(scope['operations'] as List<Object?>).lengthEquals(['query.read']) ||
+        scope['policyRevision'] is! int ||
+        (scope['policyRevision'] as int) < 1 ||
+        scope['grantRevision'] is! int ||
+        (scope['grantRevision'] as int) < 1) {
+      return false;
+    }
+
+    final wirePage = payload['page'];
+    return wirePage is Map<String, Object?> &&
+        _keys(wirePage, const {'limit', 'cursor'}) &&
+        wirePage['limit'] == page.limit &&
+        page.limit >= 1 &&
+        page.limit <= (payload['limit'] as int) &&
+        wirePage['cursor'] == page.cursor &&
+        page.cursor == null;
+  }
+
+  static String? _scanProjectTable(Object? ast) {
+    if (ast is! Map<String, Object?> ||
+        !_keys(ast, const {'schemaVersion', 'fields'}) ||
+        ast['schemaVersion'] != 2) return null;
+    var node = ast['fields'];
+    var depth = 0;
+    while (node is Map<String, Object?> && ++depth <= 8) {
+      final op = node['op'];
+      if (op == 'scan') {
+        if (!_keys(node, const {'op', 'tableId'}) || node['tableId'] is! String) return null;
+        return node['tableId'] as String;
+      }
+      if (op != 'project' || !_keys(node, const {'op', 'input', 'columns'})) return null;
+      if (node['columns'] is! List<Object?> ||
+          (node['columns'] as List<Object?>).isEmpty ||
+          (node['columns'] as List<Object?>).length > 256 ||
+          (node['columns'] as List<Object?>).any((id) => id is! String || !_columnId.hasMatch(id))) return null;
+      node = node['input'];
+    }
+    return null;
+  }
+
+  static List<String>? _projectedColumns(Object? ast) {
+    if (ast is! Map<String, Object?>) return null;
+    var node = ast['fields'];
+    List<String>? found;
+    var depth = 0;
+    while (node is Map<String, Object?> && ++depth <= 8) {
+      if (node['op'] == 'scan') return found;
+      if (node['op'] != 'project' || node['columns'] is! List<Object?> || found != null) return null;
+      found = (node['columns']! as List<Object?>).cast<String>();
+      node = node['input'];
+    }
+    return null;
+  }
+
+  static bool _generation(Object? value, SourceGenerationStamp expected) =>
+      value is Map<String, Object?> &&
+      _keys(value, const {'projectId', 'profileId', 'incarnationId', 'profileRevision', 'sourceId'}) &&
+      value['projectId'] == expected.projectId &&
+      value['profileId'] == expected.profileId &&
+      value['incarnationId'] == expected.incarnationId &&
+      value['profileRevision'] == expected.profileRevision &&
+      value['sourceId'] == expected.sourceId;
+
+  static bool _keys(Map<String, Object?> value, Set<String> expected) =>
+      value.length == expected.length && value.keys.toSet().containsAll(expected);
+
+  static bool _sameList(List<Object?> left, List<Object?> right) =>
+      left.length == right.length && List.generate(left.length, (i) => left[i] == right[i]).every((same) => same);
+
+  static String? _sourceIdPart(String tableId) {
+    final parts = tableId.split(':');
+    return parts.length == 7 ? parts[3] : null;
+  }
+
+  static String? _decodePart(String encoded) {
+    try {
+      final normalized = encoded.replaceAll('-', '+').replaceAll('_', '/');
+      final bytes = base64.decode(normalized.padRight((normalized.length + 3) ~/ 4 * 4, '='));
+      if (base64Url.encode(bytes).replaceAll('=', '') != encoded) return null;
+      final decoded = utf8.decode(bytes, allowMalformed: false);
+      return decoded.isNotEmpty ? decoded : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  static Object? _freeze(Object? value, int depth, List<int> size) {
+    if (depth > 64) return null;
+    if (value == null || value is bool || value is num) {
+      size[0] += 8;
+      return size[0] <= 1024 * 1024 ? value : null;
+    }
+    if (value is String) {
+      if (value.length > 1024 * 1024) return null;
+      size[0] += value.length * 4 + 4;
+      return size[0] <= 1024 * 1024 ? value : null;
+    }
+    if (value is Map) {
+      if (value.length > 10000) return null;
+      size[0] += 8;
+      final result = <String, Object?>{};
+      for (final entry in value.entries) {
+        if (entry.key is! String) return null;
+        final item = _freeze(entry.value, depth + 1, size);
+        if (item == null && entry.value != null) return null;
+        result[entry.key as String] = item;
+      }
+      return size[0] <= 1024 * 1024 ? Map<String, Object?>.unmodifiable(result) : null;
+    }
+    if (value is Iterable) {
+      final result = <Object?>[];
+      for (final entry in value) {
+        size[0] += 4;
+        final item = _freeze(entry, depth + 1, size);
+        if (item == null && entry != null) return null;
+        result.add(item);
+      }
+      return size[0] <= 1024 * 1024 ? List<Object?>.unmodifiable(result) : null;
+    }
+    return null;
+  }
+}
+
+extension on List<Object?> {
+  bool lengthEquals(List<Object?> values) =>
+      length == values.length && List.generate(length, (index) => this[index] == values[index]).every((same) => same);
+}

@@ -39,8 +39,10 @@ final class SqlServerSessionRegistry {
     final binding = _sessions[session.value];
     if (binding == null) throw const HostTransportException('source_generation_changed');
     await _requireCurrent(binding, context);
-    final suppliedSessionId = payload['sessionId'];
-    if (suppliedSessionId != null && suppliedSessionId != binding.hostSessionId) {
+    // Every session-bound wire ID is connector-owned.  The in-process binder
+    // sends the R1 payload without sessionId; even a matching caller value is
+    // rejected so it can never become the source of the native identity.
+    if (payload.containsKey('sessionId')) {
       throw const HostTransportException('source_generation_changed');
     }
     late final Map<String, Object?> result;

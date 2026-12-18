@@ -8,6 +8,7 @@ import '../transport/framed_host_transport.dart';
 import 'sql_server_profile_generation_guard.dart';
 import 'sql_server_authenticated_identity.dart';
 import 'sql_server_session_registry.dart';
+import '../transport/sql_server_execute_transport.dart';
 
 const String sqlServerProviderId = 'sql_server';
 const String sqlPasswordAuthMode = 'sqlPassword';
@@ -20,18 +21,33 @@ final class SqlServerConnectionClient {
     required SqlServerSessionRegistry sessions,
     required ProviderHostProcessFactory hostFactory,
     TlsCertificateConsentPort? tlsCertificateConsent,
+    ResolveProviderExecuteFrame? resolveExecuteFrame,
     Random? random,
   }) : _generationGuard = generationGuard,
        _sessions = sessions,
        _hostFactory = hostFactory,
        _tlsCertificateConsent = tlsCertificateConsent,
-       _random = random ?? Random.secure();
+       _random = random ?? Random.secure() {
+    _executeTransport = SqlServerExecuteTransport(
+      sessions: sessions,
+      resolver: resolveExecuteFrame,
+    );
+  }
 
   final SqlServerProfileGenerationGuard _generationGuard;
   final SqlServerSessionRegistry _sessions;
   final ProviderHostProcessFactory _hostFactory;
   final TlsCertificateConsentPort? _tlsCertificateConsent;
+  late final SqlServerExecuteTransport _executeTransport;
   final Random _random;
+
+  /// Executes one bounded page from the current D03 registered plan.
+  Stream<EngineResult<QueryBatch>> execute(
+    SessionRef session,
+    AuthorizedPlan plan,
+    OperationContext context, {
+    PageRequest page = const PageRequest(limit: 100),
+  }) => _executeTransport.execute(session, plan, context, page: page);
 
   Future<EngineResult<SessionRef>> connect(
     ConnectionProfile profile,
@@ -195,83 +211,3 @@ final class SqlServerConnectionClient {
       return false;
     }
   }
-
-  void _validateProfile(ConnectionProfile profile, OperationContext context) {
-    if (context.projectId == null ||
-        context.projectId != profile.projectId ||
-        profile.providerId != sqlServerProviderId ||
-        profile.id.trim().isEmpty ||
-        !isValidProfileIncarnationId(profile.incarnationId) ||
-        profile.revision < 1 ||
-        profile.endpoint.scheme != 'sqlserver' ||
-        !profile.endpoint.hasAuthority ||
-        profile.endpoint.userInfo.isNotEmpty ||
-        profile.endpoint.query.isNotEmpty ||
-        profile.endpoint.fragment.isNotEmpty ||
-        profile.endpoint.host.isEmpty ||
-        profile.endpoint.host.length > 253 ||
-        profile.endpoint.host.contains(';') ||
-        profile.endpoint.host.contains(',') ||
-        profile.endpoint.host.contains('\\') ||
-        profile.endpoint.port < 1 ||
-        profile.endpoint.port > 65535 ||
-        (profile.database != null &&
-            (profile.database!.isEmpty || profile.database!.length > 128))) {
-      throw const HostTransportException('profile_invalid');
-    }
-  }
-
-  String _requiredText(ConnectionProfile profile, String key) {
-    final value = profile.parameters[key];
-    if (value is TextParameterValue && value.value.trim().isNotEmpty) {
-      return value.value.trim();
-    }
-    throw const HostTransportException('profile_invalid');
-  }
-
-  String? _optionalText(ConnectionProfile profile, String key) {
-    final value = profile.parameters[key];
-    if (value == null) return null;
-    if (value is TextParameterValue && value.value.length <= 256) return value.value;
-    throw const HostTransportException('profile_invalid');
-  }
-
-
-  SqlServerAuthenticatedIdentity? _parseIdentity(Object? value) {
-    if (value is! Map<String, Object?> || value['kind'] != 'sql_server_login') return null;
-    final principal = value['principal'];
-    if (principal is! String || principal.trim().isEmpty || principal.length > 256) return null;
-    return SqlServerAuthenticatedIdentity(
-      kind: 'sql_server_login',
-      principal: principal as String?,
-    );
-  }
-
-  String _sourceId(ConnectionProfile profile) =>
-      'sql_server:${profile.projectId}:${profile.id}:${profile.incarnationId}';
-
-  String _newRequestId() => '${DateTime.now().toUtc().microsecondsSinceEpoch}-${_random.nextInt(1 << 32)}';
-
-  Future<void> _closeHostSession(
-    FramedHostTransport transport,
-    Object? sessionId,
-    OperationContext context,
-    Map<String, Object?>? generation,
-  ) async {
-    if (sessionId is! String) return;
-    try {
-      await transport.request(
-        'close', {'sessionId': sessionId}, context,
-        generation: generation, requestId: _newRequestId());
-    } on Object {
-      // The host process is closed by the caller even if protocol cleanup fails.
-    }
-  }
-
-  EngineResult<SessionRef> _stale() => _failure(
-    'source_generation_changed', 'Connection profile changed; reconnect again.');
-
-  EngineResult<SessionRef> _failure(String code, String message) =>
-      EngineResult<SessionRef>.failure(
-        EngineFailure(code: code, message: message, retryable: true));
-}

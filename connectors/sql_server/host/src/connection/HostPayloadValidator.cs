@@ -113,11 +113,7 @@ internal static class HostPayloadValidator
                 _ = RequiredString(resource, "id", 4096);
                 break;
             case "execute":
-                RequireExactProperties(payload,
-                    "sessionId", "planVersion", "planId", "modelRevision", "schema", "ast",
-                    "parameters", "projection", "order", "limit", "budget", "deadlineUtc",
-                    "grantScopes", "page");
-                _ = RequiredString(payload, "sessionId", 128);
+                SqlServerExecuteRequestParser.ValidatePayload(payload);
                 break;
             default:
                 // The registry returns a typed unsupported-operation response.
