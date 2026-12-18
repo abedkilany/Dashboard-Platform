@@ -160,6 +160,7 @@ final class _VisualPayloadFreezer {
         case IntegerValue():
           return value;
         case DecimalValue(:final value):
+          _add(value.length * 3);
         case TextValue(:final value):
           _add(value.length * 3);
         case DateTimeValue():
@@ -169,13 +170,13 @@ final class _VisualPayloadFreezer {
       }
       return value;
     }
-    if (value is List) {
+    if (value is List<Object?>) {
       if (value.length > 20000) throw ArgumentError('Visual list too large.');
       return List<Object?>.unmodifiable(
         value.map((item) => _value(item, depth + 1)),
       );
     }
-    if (value is Map) {
+    if (value is Map<Object?, Object?>) {
       if (value.length > 256) throw ArgumentError('Visual map too large.');
       final copy = <String, Object?>{};
       for (final entry in value.entries) {
