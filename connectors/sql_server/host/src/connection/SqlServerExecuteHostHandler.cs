@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Data.SqlTypes;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Data.SqlClient;
+
+namespace DashboardPlatform.Connectors.SqlServer.Host;
+
+/// <summary>Executes the bounded SQL Server single-table scan/project subset.</summary>
+internal sealed class SqlServerExecuteHostHandler
+{
+    private const int MaximumPageBytes = 900 * 1024;
+    private const int MaximumTextChars = 64 * 1024;
+    private static readonly Regex OpaqueId = new("^[A-Za-z0-9_-]{1,128}$", RegexOptions.CultureInvariant);
+
+    internal async Task<object> ExecuteAsync(
+        string requestId,
+        JsonElement envelope,
+        CancellationToken cancellationToken)
+    {
+        SemaphoreSlim? operationGate = null;
+        try
+        {
+            var request = SqlServerExecuteRequestParser.ReadRequest(requestId, envelope);
+            if (request.Cursor is not null)
+                return Failure(requestId, "query_continuation_unavailable", false);
+            if (!SqlServerHostSessionRegistry.TryGet(
+                    request.SessionId, envelope.GetProperty("generation"), out var session))
+                return SqlServerConnectionHostHandler.Failure(requestId, "session_unknown", false);
+
+            await session.OperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            operationGate = session.OperationGate;
+            if (!SqlServerHostSessionRegistry.TryGet(
+                    request.SessionId, envelope.GetProperty("generation"), out var current)
+                || !ReferenceEquals(session, current))
+                return SqlServerConnectionHostHandler.Failure(requestId, "session_unknown", false);
+
+            var identity = SqlServerExecuteRequestParser.ParseObjectIdentity(request.TableId, session.Generation.SourceId);
+            if (!string.Equals(identity.DatabaseId, request.DatabaseId, StringComparison.Ordinal))
+                return Failure(requestId, "query_scope_invalid", false);
+
+            var database = identity.DatabaseName;
+            var quotedDatabase = SqlServerCatalogIdentity.QuoteIdentifier(database);
+            var catalog = await SqlServerCatalogReader.ReadAsync(
+                session.Connection, database, quotedDatabase, cancellationToken).ConfigureAwait(false);
+            if (catalog.Revision != request.SchemaRevision
+                || !string.Equals(catalog.Fingerprint, request.SchemaFingerprint, StringComparison.Ordinal))
+                return Failure(requestId, "schema_revision_changed", false);
+
+            var table = catalog.Objects.SingleOrDefault(item =>
+                string.Equals(item.Schema, identity.SchemaName, StringComparison.Ordinal)
+                && string.Equals(item.Name, identity.ObjectName, StringComparison.Ordinal));
+            if (table is null
+                || !string.Equals(
+                    SqlServerCatalogIdentity.ObjectId(
+                        session.Generation.SourceId, database, table.Schema, table.Name),
+                    request.TableId,
+                    StringComparison.Ordinal))
+                return Failure(requestId, "query_scope_invalid", false);
+
+            var selected = new List<SqlServerCatalogColumn>();
+            foreach (var columnId in request.Projection)
+            {
+                var name = SqlServerExecuteRequestParser.ParseColumnIdentity(columnId, request.TableId);
+                var column = table.Columns.SingleOrDefault(item =>
+                    string.Equals(item.Name, name, StringComparison.Ordinal));
+                if (column is null
+                    || !string.Equals(
+                        SqlServerCatalogIdentity.ColumnId(request.TableId, column.Name),
+                        columnId,
+                        StringComparison.Ordinal))
+                    return Failure(requestId, "query_projection_invalid", false);
+                var logicalType = SqlServerCatalogReader.LogicalType(column.TypeName);
+                if (logicalType is not ("boolean" or "integer" or "decimal" or "text" or "binary"))
+                    return Failure(requestId, "query_type_unsupported", false);
+                selected.Add(column);
+            }
+
+            if (!await HasSelectPermissionAsync(
+                    session.Connection, database, table.Schema, table.Name, cancellationToken)
+                .ConfigureAwait(false))
+                return Failure(requestId, "permission_denied", false);
+
+            var take = request.PageLimit + 1;
+            var commandText = BuildReadCommand(
+                quotedDatabase, table.Schema, table.Name, selected, take);
+            var rows = new List<IReadOnlyList<object?>>();
+            var estimatedBytes = 0;
+            await using (var command = session.Connection.CreateCommand())
+            {
+                command.CommandText = commandText;
+                command.CommandTimeout = Math.Clamp(request.TimeoutMilliseconds / 1000, 1, 30);
+                command.Parameters.Add("@take", SqlDbType.Int).Value = take;
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                deadline.CancelAfter(TimeSpan.FromMilliseconds(request.TimeoutMilliseconds));
+                await using var reader = await command.ExecuteReaderAsync(
+                    CommandBehavior.SequentialAccess, deadline.Token).ConfigureAwait(false);
+                while (await reader.ReadAsync(deadline.Token).ConfigureAwait(false))
+                {
+                    if (rows.Count >= take)
+                        return Failure(requestId, "query_page_overflow", false);
+                    var row = new List<object?>(selected.Count);
+                    for (var ordinal = 0; ordinal < selected.Count; ordinal++)
+                    {
+                        var value = await SqlServerExecuteResultCodec.ReadTypedValueAsync(
+                            reader, ordinal, SqlServerCatalogReader.LogicalType(selected[ordinal].TypeName),
+                            deadline.Token).ConfigureAwait(false);
+                        estimatedBytes = checked(estimatedBytes + SqlServerExecuteResultCodec.EstimateJsonBytes(value));
+                        if (estimatedBytes > request.MaximumBytes || estimatedBytes > MaximumPageBytes)
+                            return Failure(requestId, "query_byte_budget_exceeded", false);
+                        row.Add(value);
+                    }
+                    rows.Add(row);
+                }
+            }
+
+            var hasMore = rows.Count > request.PageLimit;
+            if (hasMore && request.PageLimit < request.PlanLimit)
+                return Failure(requestId, "query_continuation_unavailable", false);
+            if (hasMore) rows.RemoveAt(rows.Count - 1);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!SqlServerHostSessionRegistry.TryGet(
+                    request.SessionId, envelope.GetProperty("generation"), out var after)
+                || !ReferenceEquals(session, after))
+                return Failure(requestId, "session_unknown", false);
+            if (!await HasSelectPermissionAsync(
+                    session.Connection, database, table.Schema, table.Name, cancellationToken)
+                .ConfigureAwait(false))
+                return Failure(requestId, "permission_changed", false);
+
+            var columns = selected.Select((column, index) => new
+            {
+                id = request.Projection[index],
+                name = column.Name,
+                logicalType = SqlServerCatalogReader.LogicalType(column.TypeName),
+                nullable = column.Nullable,
+            }).ToArray();
+            var result = new
+            {
+                schemaVersion = 2,
+                columns,
+                rows,
+                continuation = (string?)null,
+                partial = hasMore,
+                warnings = hasMore ? new[] { "query_limit_reached" } : Array.Empty<string>(),
+            };
+            var encoded = JsonSerializer.SerializeToUtf8Bytes(result);
+            try
+            {
+                if (encoded.Length > request.MaximumBytes || encoded.Length > MaximumPageBytes)
+                    return Failure(requestId, "query_byte_budget_exceeded", false);
+            }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(encoded);
+            }
+            return SqlServerConnectionHostHandler.Success(requestId, result);
+        }
+        catch (OperationCanceledException)
+        {
+            return Failure(requestId, "operation_cancelled", true);
+        }
+        catch (SqlException)
+        {
+            return Failure(requestId, "query_provider_denied", false);
+        }
+        catch (Exception)
+        {
+            return Failure(requestId, "query_request_invalid", false);
+        }
+        finally
+        {
+            operationGate?.Release();
+        }
+    }
+
+    private static async Task<bool> HasSelectPermissionAsync(
+        SqlConnection connection,
+        string database,
+        string schema,
+        string table,
+        CancellationToken cancellationToken)
+    {
+        var qualified = SqlServerCatalogIdentity.QuoteIdentifier(schema) + "."
+            + SqlServerCatalogIdentity.QuoteIdentifier(table);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"USE {SqlServerCatalogIdentity.QuoteIdentifier(database)}; SELECT HAS_PERMS_BY_NAME(@objectName, 'OBJECT', 'SELECT');";
+        command.Parameters.Add("@objectName", SqlDbType.NVarChar, 776).Value = qualified;
+        var result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return result is not null && result is not DBNull
+            && Convert.ToInt32(result, CultureInfo.InvariantCulture) == 1;
+    }
+
+    private static string BuildReadCommand(
+        string database,
+        string schema,
+        string table,
+        IReadOnlyList<SqlServerCatalogColumn> columns,
+        int take)
+    {
+        _ = take;
+        var projection = string.Join(", ", columns.Select(column =>
+            SqlServerCatalogIdentity.QuoteIdentifier(column.Name)));
+        return $"SELECT TOP (@take) {projection} FROM {database}.{SqlServerCatalogIdentity.QuoteIdentifier(schema)}.{SqlServerCatalogIdentity.QuoteIdentifier(table)};";
+    }
+
+    private static object Failure(string requestId, string code, bool retryable) =>
+        SqlServerConnectionHostHandler.Failure(requestId, code, retryable);
+
+
+
+}
