@@ -2,15 +2,28 @@ part of 'permission_port_adapter.dart';
 
 /// Stable in-memory lookup key for [PermissionPort.recheck]. It is valid only
 /// for the same session and exact scope and is intentionally not persisted.
-String permissionReportIdFor(SessionRef session, RequiredScope required) {
+String permissionReportIdFor(
+  SessionRef session,
+  RequiredScope required,
+  OperationContext context,
+  SourceGenerationStamp generation,
+) {
   final operations = List<String>.of(required.operations)..sort();
-  return <String>[
+  return jsonEncode(<Object?>[
+    context.projectId,
+    context.principalId,
+    context.roleId,
     session.value,
     required.schemaVersion.toString(),
+    generation.projectId,
+    generation.profileId,
+    generation.incarnationId,
+    generation.profileRevision,
+    generation.sourceId,
     required.resource.kind,
     required.resource.id,
     ...operations,
-  ].join('\u001f');
+  ]);
 }
 
 extension on PermissionPortAdapter {
