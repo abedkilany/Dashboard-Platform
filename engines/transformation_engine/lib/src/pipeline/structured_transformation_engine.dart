@@ -26,7 +26,9 @@ typedef TransformPlanFoldDelegate = EngineResult<QueryPlan> Function(
 final class StructuredTransformationEngine
     implements StructuredTransformationPort, ErrorAwareTransformationPort {
   factory StructuredTransformationEngine.withDefaultHandlers() {
-    final handlers = BasicOperatorHandlerFactory.create();
+    final handlers = <String, TransformStepHandler>{
+      ...BasicOperatorHandlerFactory.create(),
+    };
     for (final operator in _advancedOperators) {
       handlers[operator] = _handleAdvanced;
     }
