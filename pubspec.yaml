@@ -31,3 +31,14 @@ workspace:
   - engines/export_engine
   - engines/localization_engine
   - engines/update_engine
+  - connectors/sql_server
+  - connectors/postgresql
+  - connectors/mysql
+  - connectors/mariadb
+  - connectors/oracle
+  - connectors/sqlite
+  - connectors/excel
+  - connectors/csv
+  - connectors/json
+  - connectors/web_api
+  - apps/dashboard
