@@ -45,9 +45,15 @@ final class VisualMatrixTable extends StatelessWidget {
   Widget _buildAuthorizedMatrix(VisualData visualData) {
     if (visualData.fields['state'] == 'partial' ||
         visualData.fields['complete'] == false) {
-      return const VisualStatePanel(
+      final rawIssues = visualData.fields['issues'];
+      final issueCount = rawIssues is List && rawIssues.length <= 4096
+          ? rawIssues.length
+          : 0;
+      return VisualStatePanel(
         state: VisualLoadState.partial,
-        message: 'Matrix totals are unavailable for partial data.',
+        message: issueCount > 0
+            ? '$issueCount matrix values could not be computed; totals are unavailable.'
+            : 'Matrix totals are unavailable for partial data.',
         child: SizedBox.shrink(),
       );
     }

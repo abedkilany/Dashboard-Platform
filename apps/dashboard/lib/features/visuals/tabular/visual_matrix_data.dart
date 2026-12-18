@@ -48,7 +48,11 @@ final class MatrixViewData {
     };
     final fields = data.fields;
     if (data.schemaVersion != 1 ||
-        fields.keys.toSet().difference(expectedFields).isNotEmpty ||
+        fields.keys.toSet().difference(<String>{
+          ...expectedFields,
+          'issues',
+          'sourcePageCount',
+        }).isNotEmpty ||
         expectedFields.difference(fields.keys.toSet()).isNotEmpty ||
         fields['visualSchema'] != 1 ||
         fields['kind'] != 'matrix' ||
@@ -56,6 +60,18 @@ final class MatrixViewData {
         (fields['state'] != 'ready' && fields['state'] != 'empty')) {
       throw const FormatException(
         'Unsupported or incomplete matrix visual data.',
+      );
+    }
+    final issues = fields['issues'] ?? const <Object?>[];
+    final sourcePageCount = fields['sourcePageCount'] ?? 1;
+    if (issues is! List ||
+        issues.isNotEmpty ||
+        issues.length > 4096 ||
+        sourcePageCount is! int ||
+        sourcePageCount < 1 ||
+        sourcePageCount > 256) {
+      throw const FormatException(
+        'Complete matrix cannot include errors or invalid page metadata.',
       );
     }
 

@@ -2,6 +2,7 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:flutter/material.dart';
 
 import 'visual_cell_style.dart';
+import 'visual_table_data.dart';
 import 'visual_table_sort.dart';
 
 typedef TableCellFormatter = String Function(
@@ -22,6 +23,7 @@ final class VisualTableDataSource extends DataTableSource {
     required this.onSelectionChanged,
     required this.approximate,
     required this.wasCapped,
+    required this.cellIssues,
     required this.failure,
   });
 
@@ -34,6 +36,7 @@ final class VisualTableDataSource extends DataTableSource {
     VisualCellStyleResolver resolveConditionalStyle,
     void Function(int resultRowIndex, bool selected)? onSelectionChanged, {
     bool wasCapped = false,
+    List<TableCellIssue> cellIssues = const <TableCellIssue>[],
   }) {
     final ids = batch.columns.map((column) => column.id).toList();
     if (ids.toSet().length != ids.length) {
@@ -66,6 +69,33 @@ final class VisualTableDataSource extends DataTableSource {
         batch.rows.length > maxRows ||
         visibleSlots.length > maxColumns;
     final rows = batch.rows.take(maxRows).toList(growable: false);
+    if (cellIssues.length > 4096) {
+      return VisualTableDataSource._failed('Cell issue limit exceeded.');
+    }
+    final issueMap = <(int, ColumnId), String>{};
+    for (final issue in cellIssues) {
+      if (issue.rowIndex < 0 ||
+          issue.rowIndex >= rows.length ||
+          !visible.any((slot) => batch.columns[slot].id == issue.columnId) ||
+          !const <String>{
+            'conversion.invalid',
+            'conversion.overflow',
+            'operator.domain',
+            'operator.error',
+          }.contains(issue.code) ||
+          issueMap.containsKey((issue.rowIndex, issue.columnId))) {
+        return VisualTableDataSource._failed('Cell issue is invalid.');
+      }
+      final slot = batch.columns.indexWhere(
+        (column) => column.id == issue.columnId,
+      );
+      if (rows[issue.rowIndex][slot] is! NullValue) {
+        return VisualTableDataSource._failed(
+          'Errored cells must remain masked.',
+        );
+      }
+      issueMap[(issue.rowIndex, issue.columnId)] = issue.code;
+    }
     return VisualTableDataSource._(
       columns: visible
           .map((index) => batch.columns[index])
@@ -79,6 +109,7 @@ final class VisualTableDataSource extends DataTableSource {
       onSelectionChanged: onSelectionChanged,
       approximate: batch.partial || batch.continuation != null || capped,
       wasCapped: capped,
+      cellIssues: Map<(int, ColumnId), String>.unmodifiable(issueMap),
       failure: null,
     );
   }
@@ -95,6 +126,7 @@ final class VisualTableDataSource extends DataTableSource {
         onSelectionChanged: null,
         approximate: false,
         wasCapped: false,
+        cellIssues: const <(int, ColumnId), String>{},
         failure: message,
       );
 
@@ -108,6 +140,7 @@ final class VisualTableDataSource extends DataTableSource {
   final void Function(int resultRowIndex, bool selected)? onSelectionChanged;
   final bool approximate;
   final bool wasCapped;
+  final Map<(int, ColumnId), String> cellIssues;
   final String? failure;
   final Set<int> _selected = <int>{};
   List<int> _order = <int>[];
@@ -157,15 +190,37 @@ final class VisualTableDataSource extends DataTableSource {
             },
       cells: <DataCell>[
         for (var index = 0; index < columns.length; index++)
-          _cell(row[columnSlots[index]], columns[index]),
+          _cell(sourceIndex, row[columnSlots[index]], columns[index]),
       ],
     );
   }
 
-  DataCell _cell(TypedValue value, QueryColumn column) {
+  DataCell _cell(int rowIndex, TypedValue value, QueryColumn column) {
     final style = resolveConditionalStyle(column.id, value);
     final foreground = _parseHexColor(style?.textColor);
     final background = _parseHexColor(style?.fillColor);
+    final issue = cellIssues[(rowIndex, column.id)];
+    final child = issue == null
+        ? Text(
+            _format(value, column.id),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: foreground),
+          )
+        : Tooltip(
+            message: 'Value not computed: $issue',
+            child: Semantics(
+              label: 'Value not computed: $issue',
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Icon(Icons.error_outline, size: 16),
+                  const SizedBox(width: 4),
+                  Text('Unavailable', style: TextStyle(color: foreground)),
+                ],
+              ),
+            ),
+          );
     return DataCell(
       Container(
         alignment: _isNumericType(column.logicalType)
@@ -173,12 +228,7 @@ final class VisualTableDataSource extends DataTableSource {
             : Alignment.centerLeft,
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         decoration: BoxDecoration(color: background),
-        child: Text(
-          _format(value, column.id),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: foreground),
-        ),
+        child: child,
       ),
     );
   }

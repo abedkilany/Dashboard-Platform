@@ -57,6 +57,8 @@ final class VisualTable extends StatelessWidget {
       return _VisualTableContent(
         batch: table.batch,
         wasCapped: table.wasCapped,
+        sourcePageCount: table.sourcePageCount,
+        cellIssues: table.issues,
         formats: formats,
         locale: locale,
         formatValue: formatValue,
@@ -72,6 +74,8 @@ final class _VisualTableContent extends StatefulWidget {
   const _VisualTableContent({
     required this.batch,
     required this.wasCapped,
+    required this.sourcePageCount,
+    required this.cellIssues,
     required this.formats,
     required this.locale,
     required this.formatValue,
@@ -82,6 +86,8 @@ final class _VisualTableContent extends StatefulWidget {
 
   final QueryBatch batch;
   final bool wasCapped;
+  final int sourcePageCount;
+  final List<TableCellIssue> cellIssues;
   final Map<ColumnId, FormatSpec> formats;
   final LocaleTag locale;
   final TableCellFormatter formatValue;
@@ -111,6 +117,7 @@ final class _VisualTableState extends State<_VisualTableContent> {
       widget.resolveConditionalStyle,
       widget.onRowSelectionChanged,
       wasCapped: widget.wasCapped,
+      cellIssues: widget.cellIssues,
     );
   }
 
@@ -119,6 +126,8 @@ final class _VisualTableState extends State<_VisualTableContent> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.batch != widget.batch ||
         oldWidget.wasCapped != widget.wasCapped ||
+        oldWidget.sourcePageCount != widget.sourcePageCount ||
+        oldWidget.cellIssues != widget.cellIssues ||
         oldWidget.formats != widget.formats ||
         oldWidget.locale != widget.locale ||
         oldWidget.resolveConditionalStyle != widget.resolveConditionalStyle ||
@@ -133,6 +142,7 @@ final class _VisualTableState extends State<_VisualTableContent> {
         widget.resolveConditionalStyle,
         widget.onRowSelectionChanged,
         wasCapped: widget.wasCapped,
+        cellIssues: widget.cellIssues,
       );
       _sortColumnIndex = null;
       _sortError = null;
@@ -197,6 +207,23 @@ final class _VisualTableState extends State<_VisualTableContent> {
           ),
         if (_source.wasCapped)
           const _TableNotice(text: 'Display capped at the first 1000 rows.'),
+        if (widget.sourcePageCount > 1)
+          Semantics(
+            label: 'Combined ${widget.sourcePageCount} authorized result pages.',
+            child: _TableNotice(
+              text: 'Combined ${widget.sourcePageCount} authorized result pages.',
+            ),
+          ),
+        if (widget.cellIssues.isNotEmpty)
+          Semantics(
+            liveRegion: true,
+            label:
+                '${widget.cellIssues.length} cell values could not be computed and are marked unavailable.',
+            child: _TableNotice(
+              text:
+                  '${widget.cellIssues.length} cell values could not be computed and are marked unavailable.',
+            ),
+          ),
         if (_sortError != null) _TableNotice(text: _sortError!),
         for (final warning in widget.batch.warnings)
           _TableNotice(text: warning),

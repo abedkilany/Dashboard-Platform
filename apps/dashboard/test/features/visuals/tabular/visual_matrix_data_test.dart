@@ -6,6 +6,7 @@ VisualData _matrixData({
   String state = 'ready',
   bool complete = true,
   bool includeTotals = true,
+  List<Object?> issues = const <Object?>[],
 }) => VisualData(
   schemaVersion: 1,
   fields: <String, Object?>{
@@ -22,6 +23,8 @@ VisualData _matrixData({
     if (includeTotals) 'columnTotals': const <TypedValue>[DecimalValue('12.5')],
     if (includeTotals) 'grandTotal': const DecimalValue('12.5'),
     'aggregation': 'sum',
+    'issues': issues,
+    'sourcePageCount': 1,
   },
 );
 
@@ -40,6 +43,23 @@ void main() {
       expect(
         () => MatrixViewData.fromVisualData(
           _matrixData(state: 'partial', complete: false, includeTotals: false),
+        ),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('complete matrix rejects masked error provenance', () {
+      expect(
+        () => MatrixViewData.fromVisualData(
+          _matrixData(
+            issues: const <Object?>[
+              <String, Object?>{
+                'rowIndex': 0,
+                'columnId': 'amount',
+                'code': 'operator.error',
+              },
+            ],
+          ),
         ),
         throwsA(isA<FormatException>()),
       );

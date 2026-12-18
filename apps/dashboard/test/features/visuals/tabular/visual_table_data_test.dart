@@ -6,6 +6,7 @@ VisualData _tableData({
   String state = 'ready',
   bool complete = true,
   List<List<TypedValue>>? rows,
+  List<Object?> issues = const <Object?>[],
 }) => VisualData(
   schemaVersion: 1,
   fields: <String, Object?>{
@@ -21,6 +22,8 @@ VisualData _tableData({
     ],
     'warnings': const <String>[],
     'wasCapped': state == 'partial',
+    'sourcePageCount': 1,
+    'issues': issues,
   },
 );
 
@@ -41,6 +44,27 @@ void main() {
 
       expect(result.batch.partial, isTrue);
       expect(result.wasCapped, isTrue);
+    });
+
+    test('retains safe masked cell issues for accessible rendering', () {
+      final result = TableViewData.fromVisualData(
+        _tableData(
+          rows: const <List<TypedValue>>[
+            <TypedValue>[NullValue()],
+          ],
+          issues: const <Object?>[
+            <String, Object?>{
+              'rowIndex': 0,
+              'columnId': 'amount',
+              'code': 'conversion.invalid',
+            },
+          ],
+        ),
+      );
+
+      expect(result.issues.single.rowIndex, 0);
+      expect(result.issues.single.columnId, 'amount');
+      expect(result.issues.single.code, 'conversion.invalid');
     });
 
     test('rejects unbounded, mismatched, and contradictory payloads', () {
@@ -77,6 +101,20 @@ void main() {
                 <TypedValue>[TextValue('too wide'), TextValue('extra')],
               ],
             },
+          ),
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        () => TableViewData.fromVisualData(
+          _tableData(
+            issues: const <Object?>[
+              <String, Object?>{
+                'rowIndex': 0,
+                'columnId': 'amount',
+                'code': 'conversion.invalid',
+              },
+            ],
           ),
         ),
         throwsA(isA<FormatException>()),

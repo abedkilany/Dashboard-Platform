@@ -4,10 +4,25 @@ import 'matrix_aggregation.dart';
 import 'matrix_projection.dart';
 import 'table_projection.dart';
 
+typedef TabularVisualProjector = EngineResult<VisualData> Function(
+  VisualSpec spec,
+  QueryBatch batch,
+);
+
 /// Converts authorized renderer specs and their shaped batches into tabular
 /// renderer DTOs. Query authorization and lease freshness remain the adapter's
 /// responsibility.
 abstract final class TabularVisualProjectors {
+  /// Default map for injection into the trusted registered-visual adapter.
+  /// The adapter still owns result resolution and pre-publication revalidation.
+  static Map<String, TabularVisualProjector> get defaultProjectors =>
+      Map<String, TabularVisualProjector>.unmodifiable(
+        <String, TabularVisualProjector>{
+          'table': table,
+          'matrix': matrix,
+        },
+      );
+
   static EngineResult<VisualData> table(VisualSpec spec, QueryBatch batch) {
     if (spec.type != 'table') {
       return _failure('invalid_visual_type', 'Expected a table visual.');
