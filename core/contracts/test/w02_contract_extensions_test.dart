@@ -76,18 +76,15 @@ void main() {
       () => TransformPlan(steps: [step], revision: 1, schemaVersion: 2),
       throwsArgumentError,
     );
-    expect(
-      () {
-        final binary = ScalarTransformArgument(BinaryValue([1]));
-        return TransformStep.structured(
-          id: 'binary',
-          operator: 'select',
-          structuredArgs: {'value': binary},
-          inputRefs: const [],
-        );
-      },
-      throwsArgumentError,
-    );
+    expect(() {
+      final binary = ScalarTransformArgument(BinaryValue([1]));
+      return TransformStep.structured(
+        id: 'binary',
+        operator: 'select',
+        structuredArgs: {'value': binary},
+        inputRefs: const [],
+      );
+    }, throwsArgumentError);
     TransformArgument deep = const ScalarTransformArgument(NullValue());
     for (var index = 0; index < 9; index++) {
       deep = ListTransformArgument([deep]);
