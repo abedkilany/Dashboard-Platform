@@ -1,0 +1,16 @@
+name: dashboard_app
+description: Dashboard Platform application feature package.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.3'
+dependencies:
+  flutter:
+    sdk: flutter
+  dashboard_contracts: {path: ../../core/contracts}
+  dashboard_design_system: {path: ../../packages/design_system}
+
+dev_dependencies:
+  test: 1.27.0
