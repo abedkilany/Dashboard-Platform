@@ -8,7 +8,7 @@ Status: **PARTIAL — source and test cases authored; static analysis pending.**
 - Pinned parent: `ff3bf2cee1e8372b636b23cce59f0f6f915b93c7`
 - Manifest commit: `515373a135e7b3690102d451f65442546b118ea7`
 - External manifest SHA-256: `d362a4c15dbca1a2cccc599bb074f0b017c6b02f1fe4000006f078187190cda5`
-- Trusted ownership guard: `OWNERSHIP OK stage=D02 session=S02 worker=W3 ... changed_paths=9` (run from approved-main `tools/check_ownership.py` before commit).
+- Trusted ownership guard: `OWNERSHIP OK stage=D02 session=S02 worker=W3 ... changed_paths=10` (run from approved-main `tools/check_ownership.py` after commit).
 
 ## Work mapping
 
