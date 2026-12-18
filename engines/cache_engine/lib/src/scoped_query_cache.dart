@@ -190,17 +190,19 @@ final class ScopedQueryCache {
   ) async {
     final port = authorization;
     context.checkActive();
+    final sourceScope = List<String>.unmodifiable(context.sourceScope);
+    final grantReferences = List<PermissionGrantRef>.unmodifiable(refs);
     if (port == null || context.projectId != scope.projectId ||
         context.principalId != scope.principalId ||
         context.roleId != scope.roleId ||
         context.modelRevision != scope.modelRevision ||
-        context.sourceScope.length != 1 || context.sourceScope.single != scope.sourceId ||
-        refs.length != scope.requiredTableIds.length) {
+        sourceScope.length != 1 || sourceScope.single != scope.sourceId ||
+        grantReferences.length != scope.requiredTableIds.length) {
       throw StateError('Current query authorization is unavailable.');
     }
     final now = (nowUtc ?? DateTime.now()).toUtc();
     final seenTables = <String>{};
-    for (final ref in refs) {
+    for (final ref in grantReferences) {
       context.checkActive();
       final result = await port.resolveCurrentGrant(ref, context);
       if (result is! EngineSuccess<PermissionGrantSnapshot>) {
