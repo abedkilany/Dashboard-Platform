@@ -82,9 +82,7 @@ void main() {
       () => TransformStep.structured(
         id: 'binary',
         operator: 'select',
-        structuredArgs: {
-          'value': ScalarTransformArgument(BinaryValue([1])),
-        },
+        structuredArgs: {'value': ScalarTransformArgument(BinaryValue([1]))},
         inputRefs: const [],
       ),
       throwsArgumentError,
@@ -106,35 +104,41 @@ void main() {
 
   test('W02-C04 legacy and structured plan versions cannot be mixed', () {
     final legacy = TransformStep(id: 'legacy', operator: 'select', args: {});
-    expect(
-      TransformPlan(steps: [legacy], revision: 1).schemaVersion,
-      1,
-    );
+    expect(TransformPlan(steps: [legacy], revision: 1).schemaVersion, 1);
     expect(
       () => TransformPlan(steps: [legacy], revision: 1, schemaVersion: 2),
       throwsArgumentError,
     );
   });
 
-  test('W02-C05 unknown/cross-label privacy and malformed refs fail closed', () {
-    expect(
-      privacyLabelsMayMix(SourcePrivacyLabel.unknown, SourcePrivacyLabel.unknown),
-      isFalse,
-    );
-    expect(
-      privacyLabelsMayMix(SourcePrivacyLabel.public, SourcePrivacyLabel.internal),
-      isFalse,
-    );
-    expect(
-      privacyLabelsMayMix(
-        SourcePrivacyLabel.confidential,
-        SourcePrivacyLabel.confidential,
-      ),
-      isTrue,
-    );
-    expect(() => PermissionGrantRef(''), throwsArgumentError);
-    expect(() => QueryResultRef('not-a-registered-format'), returnsNormally);
-    // Shape validity is not registry validity. D02/D03 must author tests
-    // rejecting a well-shaped but unregistered reference through the ports.
-  });
+  test(
+    'W02-C05 unknown/cross-label privacy and malformed refs fail closed',
+    () {
+      expect(
+        privacyLabelsMayMix(
+          SourcePrivacyLabel.unknown,
+          SourcePrivacyLabel.unknown,
+        ),
+        isFalse,
+      );
+      expect(
+        privacyLabelsMayMix(
+          SourcePrivacyLabel.public,
+          SourcePrivacyLabel.internal,
+        ),
+        isFalse,
+      );
+      expect(
+        privacyLabelsMayMix(
+          SourcePrivacyLabel.confidential,
+          SourcePrivacyLabel.confidential,
+        ),
+        isTrue,
+      );
+      expect(() => PermissionGrantRef(''), throwsArgumentError);
+      expect(() => QueryResultRef('not-a-registered-format'), returnsNormally);
+      // Shape validity is not registry validity. D02/D03 must author tests
+      // rejecting a well-shaped but unregistered reference through the ports.
+    },
+  );
 }

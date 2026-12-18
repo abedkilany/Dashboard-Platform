@@ -258,7 +258,9 @@ final class SchemaSnapshot {
     if (schemaVersion == 1 &&
         (visibility != SchemaVisibility.unknown ||
             cursor != null ||
-            tables.any((table) => table.objectKind != SchemaObjectKind.unknown))) {
+            tables.any(
+              (table) => table.objectKind != SchemaObjectKind.unknown,
+            ))) {
       throw ArgumentError('Catalog metadata requires schema snapshot V2.');
     }
   }

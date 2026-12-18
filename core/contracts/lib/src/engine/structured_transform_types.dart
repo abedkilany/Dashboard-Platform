@@ -13,9 +13,7 @@ final class ScalarTransformArgument extends TransformArgument {
 
 final class ListTransformArgument extends TransformArgument {
   ListTransformArgument(Iterable<TransformArgument> values)
-    : values = List<TransformArgument>.unmodifiable(
-        _boundedArguments(values),
-      );
+    : values = List<TransformArgument>.unmodifiable(_boundedArguments(values));
 
   final List<TransformArgument> values;
 }
@@ -105,7 +103,9 @@ final class _TransformArgumentBudget {
           case DateTimeValue(:final value):
             addText(value.toUtc().toIso8601String());
           case BinaryValue():
-            throw ArgumentError('Binary transform arguments are not supported.');
+            throw ArgumentError(
+              'Binary transform arguments are not supported.',
+            );
         }
       case ListTransformArgument(:final values):
         for (final value in values) {

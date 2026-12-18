@@ -20,9 +20,7 @@ final class QuerySourceProvenance {
     required this.schemaRevision,
     required this.privacy,
     required List<PermissionGrantRef> grants,
-  }) : grants = List<PermissionGrantRef>.unmodifiable(
-         grants.take(257),
-       ) {
+  }) : grants = List<PermissionGrantRef>.unmodifiable(grants.take(257)) {
     validateResolvedGeneration(generation);
     if (schemaRevision < 1 ||
         privacy.generation != generation ||
@@ -68,8 +66,13 @@ final class QueryResultLease {
         modelRevision < 0 ||
         this.sources.isEmpty ||
         this.sources.length > 64 ||
-        this.sources.any((source) => source.generation.projectId != projectId) ||
-        this.sources.map((source) => source.generation.sourceId).toSet().length !=
+        this.sources.any(
+          (source) => source.generation.projectId != projectId,
+        ) ||
+        this.sources
+                .map((source) => source.generation.sourceId)
+                .toSet()
+                .length !=
             this.sources.length ||
         this.authorizedColumnIds.isEmpty ||
         this.authorizedColumnIds.length > 256 ||
@@ -77,7 +80,9 @@ final class QueryResultLease {
         batch.columns.length > 256 ||
         batch.columns.map((column) => column.id).toSet().length !=
             batch.columns.length ||
-        batch.columns.any((column) => !this.authorizedColumnIds.contains(column.id)) ||
+        batch.columns.any(
+          (column) => !this.authorizedColumnIds.contains(column.id),
+        ) ||
         batch.rows.length > 1000 ||
         batch.rows.any((row) => row.length != batch.columns.length) ||
         measuredBytes < 0 ||
@@ -141,9 +146,7 @@ abstract interface class AuthorizedQueryResultsPort {
     OperationContext context,
   );
 
-  Stream<QueryResultRevocation> watchRevocations(
-    OperationContext context,
-  );
+  Stream<QueryResultRevocation> watchRevocations(OperationContext context);
 
   Future<EngineResult<void>> releaseResult(
     QueryResultRef ref,

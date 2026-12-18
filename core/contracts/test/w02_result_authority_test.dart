@@ -21,7 +21,10 @@ void main() {
           roleId: null,
           scope: RequiredScope(
             schemaVersion: 1,
-            resource: const SecurityResource(kind: 'table', id: 'fixture-table'),
+            resource: const SecurityResource(
+              kind: 'table',
+              id: 'fixture-table',
+            ),
             operations: const [ReadPermissionOperations.previewRead],
           ),
           policyRevision: 1,
@@ -30,10 +33,7 @@ void main() {
           expiresAt: checkedAt.add(lifetime),
         );
     expect(snapshot(const Duration(seconds: 30)).grantRevision, 1);
-    expect(
-      () => snapshot(const Duration(seconds: 31)),
-      throwsArgumentError,
-    );
+    expect(() => snapshot(const Duration(seconds: 31)), throwsArgumentError);
   });
 
   test('W02-C07 a continuation is incomplete, even without partial flag', () {
