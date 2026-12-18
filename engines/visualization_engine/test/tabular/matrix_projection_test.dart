@@ -6,6 +6,8 @@ import 'package:test/test.dart';
 
 QueryBatch batch({
   bool partial = false,
+  bool allNullAmounts = false,
+  String? continuation,
   String currency = 'USD',
   bool mixedCurrency = false,
 }) {
@@ -20,13 +22,13 @@ QueryBatch batch({
       <TypedValue>[
         const TextValue('North'),
         const TextValue('A'),
-        const DecimalValue('1.2'),
+        allNullAmounts ? const NullValue() : const DecimalValue('1.2'),
         TextValue(currency),
       ],
       <TypedValue>[
         const TextValue('North'),
         const TextValue('A'),
-        const DecimalValue('2.3'),
+        allNullAmounts ? const NullValue() : const DecimalValue('2.3'),
         TextValue(mixedCurrency ? 'EUR' : currency),
       ],
       const <TypedValue>[
@@ -38,11 +40,12 @@ QueryBatch batch({
       <TypedValue>[
         const TextValue('South'),
         const TextValue('A'),
-        const DecimalValue('4'),
+        allNullAmounts ? const NullValue() : const DecimalValue('4'),
         TextValue(currency),
       ],
     ],
     partial: partial,
+    continuation: continuation,
   );
 }
 
@@ -59,6 +62,37 @@ Set<ColumnId> get numericBindings => const <ColumnId>{
 
 void main() {
   group('matrix projection', () {
+    test('emits only complete matrix visual data', () {
+      final projection = MatrixProjection.fromBatch(
+        batch: batch(),
+        rowColumnId: 'region',
+        columnColumnId: 'period',
+        valueColumnId: 'amount',
+        authorizedBindingColumnIds: numericBindings,
+        aggregation: MatrixAggregation.sum,
+        valueFormat: numericFormat,
+      );
+      final visual = projection.toVisualData();
+      expect(visual.fields['visualSchema'], 1);
+      expect(visual.fields['kind'], 'matrix');
+      expect(visual.fields['state'], 'ready');
+      expect(visual.fields['complete'], isTrue);
+      expect(visual.fields['grandTotal'], const DecimalValue('7.5'));
+
+      expect(
+        () => MatrixProjection.fromBatch(
+          batch: batch(partial: true),
+          rowColumnId: 'region',
+          columnColumnId: 'period',
+          valueColumnId: 'amount',
+          authorizedBindingColumnIds: numericBindings,
+          aggregation: MatrixAggregation.sum,
+          valueFormat: numericFormat,
+        ),
+        throwsA(isA<MatrixProjectionException>()),
+      );
+    });
+
     test('groups exact decimals and emits row, column, and grand totals', () {
       final result = MatrixProjection.fromBatch(
         batch: batch(),
@@ -184,7 +218,131 @@ void main() {
           ),
           throwsA(isA<MatrixProjectionException>()),
         );
+        expect(
+          () => MatrixProjection.fromBatch(
+            batch: batch(),
+            rowColumnId: 'region',
+            columnColumnId: 'period',
+            valueColumnId: 'amount',
+            authorizedBindingColumnIds: numericBindings,
+            aggregation: MatrixAggregation.sum,
+            valueFormat: currencyFormat,
+            currencyCodeColumnId: 'currency',
+          ),
+          throwsA(isA<MatrixProjectionException>()),
+        );
       },
     );
+
+    test('all-null currency amounts produce null totals', () {
+      final currencyFormat = FormatSpec(
+        schemaVersion: 1,
+        fields: <String, Object?>{
+          'kind': 'currency',
+          'currency': <String, Object?>{'code': 'USD'},
+        },
+      );
+      final result = MatrixProjection.fromBatch(
+        batch: batch(allNullAmounts: true),
+        rowColumnId: 'region',
+        columnColumnId: 'period',
+        valueColumnId: 'amount',
+        authorizedBindingColumnIds: const <ColumnId>{
+          'region',
+          'period',
+          'amount',
+          'currency',
+        },
+        aggregation: MatrixAggregation.sum,
+        valueFormat: currencyFormat,
+        currencyCodeColumnId: 'currency',
+      );
+
+      expect(result.grandTotal, isA<NullValue>());
+      expect(result.rowTotals.values, everyElement(isA<NullValue>()));
+    });
+
+    test('rejects currency bindings supplied for non-currency sums', () {
+      expect(
+        () => MatrixProjection.fromBatch(
+          batch: batch(),
+          rowColumnId: 'region',
+          columnColumnId: 'period',
+          valueColumnId: 'amount',
+          authorizedBindingColumnIds: numericBindings,
+          aggregation: MatrixAggregation.sum,
+          valueFormat: numericFormat,
+          currencyCodeColumnId: 'currency',
+        ),
+        throwsA(isA<MatrixProjectionException>()),
+      );
+    });
+
+    test('rejects continuation pages before claiming exact matrix totals', () {
+      expect(
+        () => MatrixProjection.fromBatch(
+          batch: batch(continuation: 'next-page'),
+          rowColumnId: 'region',
+          columnColumnId: 'period',
+          valueColumnId: 'amount',
+          authorizedBindingColumnIds: numericBindings,
+          aggregation: MatrixAggregation.sum,
+          valueFormat: numericFormat,
+        ),
+        throwsA(isA<MatrixProjectionException>()),
+      );
+    });
+
+    test('bounds decimal inputs and aggregate totals', () {
+      final columns = const <QueryColumn>[
+        QueryColumn(id: 'row', name: 'Row', logicalType: 'text'),
+        QueryColumn(id: 'column', name: 'Column', logicalType: 'text'),
+        QueryColumn(id: 'value', name: 'Value', logicalType: 'decimal'),
+      ];
+      final inputBindings = const <ColumnId>{'row', 'column', 'value'};
+      QueryBatch inputBatch(List<List<TypedValue>> rows) => QueryBatch(
+        columns: columns,
+        rows: rows,
+        partial: false,
+      );
+      MatrixProjection project(QueryBatch queryBatch) =>
+          MatrixProjection.fromBatch(
+            batch: queryBatch,
+            rowColumnId: 'row',
+            columnColumnId: 'column',
+            valueColumnId: 'value',
+            authorizedBindingColumnIds: inputBindings,
+            aggregation: MatrixAggregation.sum,
+            valueFormat: numericFormat,
+          );
+
+      expect(
+        () => project(
+          inputBatch(<List<TypedValue>>[
+            <TypedValue>[
+              const TextValue('A'),
+              const TextValue('A'),
+              DecimalValue(List<String>.filled(513, '9').join()),
+            ],
+          ]),
+        ),
+        throwsA(isA<MatrixProjectionException>()),
+      );
+      expect(
+        () => project(
+          inputBatch(
+            List<List<TypedValue>>.generate(
+              1000,
+              (_) => <TypedValue>[
+                const TextValue('A'),
+                const TextValue('A'),
+                DecimalValue(List<String>.filled(512, '9').join()),
+              ],
+            ),
+          ),
+        ),
+        throwsA(isA<MatrixProjectionException>()),
+      );
+    });
   });
 }

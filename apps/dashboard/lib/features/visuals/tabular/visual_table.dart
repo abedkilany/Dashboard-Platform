@@ -1,7 +1,10 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:flutter/material.dart';
 
+import '../registry/authorized_visual_view.dart';
+import 'visual_cell_style.dart';
 import 'visual_state_panel.dart';
+import 'visual_table_data.dart';
 import 'visual_table_source.dart';
 
 typedef TableCellFormatter = String Function(
@@ -10,11 +13,12 @@ typedef TableCellFormatter = String Function(
   LocaleTag locale,
 );
 
-/// Accessible bounded page renderer for a D01-authorized QueryBatch.
-final class VisualTable extends StatefulWidget {
+/// Accessible bounded page renderer gated by current result authorization.
+final class VisualTable extends StatelessWidget {
   const VisualTable({
-    required this.batch,
-    required this.allowedColumnIds,
+    required this.data,
+    required this.resultsPort,
+    required this.context,
     required this.formats,
     required this.locale,
     required this.formatValue,
@@ -24,8 +28,9 @@ final class VisualTable extends StatefulWidget {
     super.key,
   });
 
-  final QueryBatch batch;
-  final Set<ColumnId> allowedColumnIds;
+  final AuthorizedVisualData data;
+  final AuthorizedQueryResultsPort resultsPort;
+  final OperationContext context;
   final Map<ColumnId, FormatSpec> formats;
   final LocaleTag locale;
   final TableCellFormatter formatValue;
@@ -34,10 +39,61 @@ final class VisualTable extends StatefulWidget {
   final int pageSize;
 
   @override
-  State<VisualTable> createState() => _VisualTableState();
+  Widget build(BuildContext context) => AuthorizedVisualView(
+    data: data,
+    resultsPort: resultsPort,
+    context: this.context,
+    builder: (context, visualData) {
+      late final TableViewData table;
+      try {
+        table = TableViewData.fromVisualData(visualData);
+      } on FormatException {
+        return const VisualStatePanel(
+          state: VisualLoadState.error,
+          message: 'Table data is invalid or incomplete.',
+          child: SizedBox.shrink(),
+        );
+      }
+      return _VisualTableContent(
+        batch: table.batch,
+        wasCapped: table.wasCapped,
+        formats: formats,
+        locale: locale,
+        formatValue: formatValue,
+        resolveConditionalStyle: resolveConditionalStyle,
+        onRowSelectionChanged: onRowSelectionChanged,
+        pageSize: pageSize,
+      );
+    },
+  );
 }
 
-final class _VisualTableState extends State<VisualTable> {
+final class _VisualTableContent extends StatefulWidget {
+  const _VisualTableContent({
+    required this.batch,
+    required this.wasCapped,
+    required this.formats,
+    required this.locale,
+    required this.formatValue,
+    required this.resolveConditionalStyle,
+    required this.onRowSelectionChanged,
+    required this.pageSize,
+  });
+
+  final QueryBatch batch;
+  final bool wasCapped;
+  final Map<ColumnId, FormatSpec> formats;
+  final LocaleTag locale;
+  final TableCellFormatter formatValue;
+  final VisualCellStyleResolver resolveConditionalStyle;
+  final void Function(int resultRowIndex, bool selected)? onRowSelectionChanged;
+  final int pageSize;
+
+  @override
+  State<_VisualTableContent> createState() => _VisualTableState();
+}
+
+final class _VisualTableState extends State<_VisualTableContent> {
   late VisualTableDataSource _source;
   int? _sortColumnIndex;
   bool _ascending = true;
@@ -48,20 +104,21 @@ final class _VisualTableState extends State<VisualTable> {
     super.initState();
     _source = VisualTableDataSource.fromBatch(
       widget.batch,
-      widget.allowedColumnIds,
+      _columnIds(widget.batch),
       widget.formats,
       widget.locale,
       widget.formatValue,
       widget.resolveConditionalStyle,
       widget.onRowSelectionChanged,
+      wasCapped: widget.wasCapped,
     );
   }
 
   @override
-  void didUpdateWidget(covariant VisualTable oldWidget) {
+  void didUpdateWidget(covariant _VisualTableContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.batch != widget.batch ||
-        oldWidget.allowedColumnIds != widget.allowedColumnIds ||
+        oldWidget.wasCapped != widget.wasCapped ||
         oldWidget.formats != widget.formats ||
         oldWidget.locale != widget.locale ||
         oldWidget.resolveConditionalStyle != widget.resolveConditionalStyle ||
@@ -69,12 +126,13 @@ final class _VisualTableState extends State<VisualTable> {
       _source.dispose();
       _source = VisualTableDataSource.fromBatch(
         widget.batch,
-        widget.allowedColumnIds,
+        _columnIds(widget.batch),
         widget.formats,
         widget.locale,
         widget.formatValue,
         widget.resolveConditionalStyle,
         widget.onRowSelectionChanged,
+        wasCapped: widget.wasCapped,
       );
       _sortColumnIndex = null;
       _sortError = null;
@@ -133,7 +191,8 @@ final class _VisualTableState extends State<VisualTable> {
             liveRegion: true,
             label: 'Showing a bounded partial result; sorting is disabled.',
             child: _TableNotice(
-              text: 'Showing a bounded partial result. Global sort and totals are unavailable.',
+              text:
+                  'Showing a bounded partial result. Global sort and totals are unavailable.',
             ),
           ),
         if (_source.wasCapped)
@@ -167,6 +226,9 @@ bool _isNumericType(String logicalType) {
       type.contains('currency') ||
       type.contains('float');
 }
+
+Set<ColumnId> _columnIds(QueryBatch batch) =>
+    batch.columns.map((column) => column.id).toSet();
 
 final class _TableNotice extends StatelessWidget {
   const _TableNotice({required this.text});

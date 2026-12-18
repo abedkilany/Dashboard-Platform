@@ -77,6 +77,34 @@ void main() {
       expect(capped.partial, isTrue);
     });
 
+    test('emits only bound columns and keeps partial state explicit', () {
+      final complete = TableProjection.fromBatch(
+        batch: sample(),
+        authorizedBindingColumnIds: const <ColumnId>{'value'},
+      ).toVisualData();
+      expect(complete.fields['visualSchema'], 1);
+      expect(complete.fields['kind'], 'table');
+      expect(complete.fields['state'], 'ready');
+      expect(complete.fields['complete'], isTrue);
+      expect(
+        (complete.fields['columns'] as List<QueryColumn>)
+            .map((column) => column.id),
+        <String>['value'],
+      );
+      expect(
+        (complete.fields['rows'] as List<List<TypedValue>>).single.length,
+        1,
+      );
+
+      final partial = TableProjection.fromBatch(
+        batch: sample(partial: true),
+        authorizedBindingColumnIds: const <ColumnId>{'value'},
+      ).toVisualData();
+      expect(partial.fields['state'], 'partial');
+      expect(partial.fields['complete'], isFalse);
+      expect(partial.fields.containsKey('totals'), isFalse);
+    });
+
     test(
       'rejects binding escalation, malformed row width, and unsafe limits',
       () {

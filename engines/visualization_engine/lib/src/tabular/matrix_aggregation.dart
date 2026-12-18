@@ -85,7 +85,7 @@ String _sumDecimals(List<TypedValue> values) {
   }
   final negative = total.isNegative;
   final digits = total.abs().toString().padLeft(scale + 1, '0');
-  if (scale == 0) return (negative ? '-' : '') + digits;
+  if (scale == 0) return _boundedDecimal(negative ? '-' + digits : digits);
   final split = digits.length - scale;
   var fraction = digits.substring(split);
   while (fraction.endsWith('0')) {
@@ -93,7 +93,20 @@ String _sumDecimals(List<TypedValue> values) {
   }
   final whole = digits.substring(0, split);
   final sign = negative && total != BigInt.zero ? '-' : '';
-  return sign + whole + (fraction.isEmpty ? '' : '.' + fraction);
+  return _boundedDecimal(
+    sign + whole + (fraction.isEmpty ? '' : '.' + fraction),
+  );
+}
+
+const _maxCanonicalDecimalCharacters = 512;
+
+String _boundedDecimal(String value) {
+  if (value.length > _maxCanonicalDecimalCharacters) {
+    throw const MatrixProjectionException(
+      'Matrix total exceeds the canonical decimal limit.',
+    );
+  }
+  return value;
 }
 
 ({String digits, int scale, bool negative}) _decimalParts(TypedValue value) {
@@ -104,6 +117,11 @@ String _sumDecimals(List<TypedValue> values) {
       'Aggregation values must be numeric.',
     ),
   };
+  if (text.length > _maxCanonicalDecimalCharacters) {
+    throw const MatrixProjectionException(
+      'Decimal value exceeds the canonical character limit.',
+    );
+  }
   if (!RegExp(r'^[+-]?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$').hasMatch(text)) {
     throw const MatrixProjectionException('Decimal value is not canonical.');
   }

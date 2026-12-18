@@ -1,6 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:flutter/material.dart';
 
+import '../registry/authorized_visual_view.dart';
 import 'visual_matrix_data.dart';
 import 'visual_state_panel.dart';
 
@@ -10,10 +11,12 @@ typedef MatrixCellFormatter = String Function(
   LocaleTag locale,
 );
 
-/// Renders a pre-aggregated bounded matrix; it does not query or recompute data.
+/// Renders only a visual DTO that has passed the live authorization gate.
 final class VisualMatrixTable extends StatelessWidget {
   const VisualMatrixTable({
     required this.data,
+    required this.resultsPort,
+    required this.context,
     required this.rowFormat,
     required this.columnFormat,
     required this.valueFormat,
@@ -22,7 +25,9 @@ final class VisualMatrixTable extends StatelessWidget {
     super.key,
   });
 
-  final MatrixViewData data;
+  final AuthorizedVisualData data;
+  final AuthorizedQueryResultsPort resultsPort;
+  final OperationContext context;
   final FormatSpec rowFormat;
   final FormatSpec columnFormat;
   final FormatSpec valueFormat;
@@ -30,21 +35,46 @@ final class VisualMatrixTable extends StatelessWidget {
   final MatrixCellFormatter formatValue;
 
   @override
-  Widget build(BuildContext context) {
-    if (!data.complete) {
+  Widget build(BuildContext context) => AuthorizedVisualView(
+    data: data,
+    resultsPort: resultsPort,
+    context: this.context,
+    builder: (context, visualData) => _buildAuthorizedMatrix(visualData),
+  );
+
+  Widget _buildAuthorizedMatrix(VisualData visualData) {
+    if (visualData.fields['state'] == 'partial' ||
+        visualData.fields['complete'] == false) {
       return const VisualStatePanel(
-        state: VisualLoadState.error,
-        message: 'Matrix totals are unavailable for a partial result',
+        state: VisualLoadState.partial,
+        message: 'Matrix totals are unavailable for partial data.',
         child: SizedBox.shrink(),
       );
     }
-    if (data.rowHeaders.isEmpty || data.columnHeaders.isEmpty) {
+
+    late final MatrixViewData matrix;
+    try {
+      matrix = MatrixViewData.fromVisualData(visualData);
+    } on FormatException {
+      return const VisualStatePanel(
+        state: VisualLoadState.error,
+        message: 'Matrix data is invalid or incomplete.',
+        child: SizedBox.shrink(),
+      );
+    }
+    if (visualData.fields['state'] == 'empty' ||
+        matrix.rowHeaders.isEmpty ||
+        matrix.columnHeaders.isEmpty) {
       return const VisualStatePanel(
         state: VisualLoadState.empty,
         message: 'No matrix groups',
         child: SizedBox.shrink(),
       );
     }
+    return _table(matrix);
+  }
+
+  Widget _table(MatrixViewData data) {
     final totalsLabel = const TextValue('Total');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

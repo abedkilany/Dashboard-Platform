@@ -152,7 +152,8 @@ TypedValue _typedValue(Object? raw) {
   return switch (type) {
     'boolean' when value is bool => BooleanValue(value),
     'integer' when value is int => IntegerValue(value),
-    'decimal' when value is String => DecimalValue(value),
+    'decimal' when value is String && value.length <= 512 =>
+      DecimalValue(value),
     'text' when value is String => TextValue(value),
     'dateTime' when value is String => DateTimeValue(_dateTime(value)),
     _ => throw const ConditionalRuleException(
