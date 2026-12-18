@@ -1,0 +1,12 @@
+name: dashboard_connector_oracle
+description: Dashboard Platform oracle connector development package.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+dependencies:
+  dashboard_contracts: {path: ../../core/contracts}
+
+dev_dependencies:
+  test: 1.27.0
