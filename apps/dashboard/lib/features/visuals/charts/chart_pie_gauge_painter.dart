@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'chart_geometry.dart';
+import 'chart_number_format.dart';
 import 'chart_visual_model.dart';
 
 void paintPieChart(
@@ -50,7 +52,12 @@ void paintPieChart(
   }
 }
 
-void paintGaugeChart(ChartVisualModel model, Canvas canvas, Size size) {
+void paintGaugeChart(
+  ChartVisualModel model,
+  Canvas canvas,
+  Size size,
+  Locale locale,
+) {
   final minimum = model.gaugeMinimum;
   final maximum = model.gaugeMaximum;
   final value = model.series.single.points.length == 1
@@ -69,7 +76,11 @@ void paintGaugeChart(ChartVisualModel model, Canvas canvas, Size size) {
     ..strokeWidth = diameter * 0.12
     ..strokeCap = StrokeCap.butt;
   canvas.drawArc(rect, math.pi, math.pi, false, track);
-  final fraction = ((value - minimum) / (maximum - minimum)).clamp(0.0, 1.0);
+  final fraction = chartUnitFraction(
+    value,
+    minimum: minimum,
+    maximum: maximum,
+  ).clamp(0.0, 1.0);
   canvas.drawArc(
     rect,
     math.pi,
@@ -83,7 +94,12 @@ void paintGaugeChart(ChartVisualModel model, Canvas canvas, Size size) {
   );
   final target = model.gaugeTarget;
   if (target != null) {
-    final angle = math.pi + math.pi * (target - minimum) / (maximum - minimum);
+    final targetFraction = chartUnitFraction(
+      target,
+      minimum: minimum,
+      maximum: maximum,
+    );
+    final angle = math.pi + math.pi * targetFraction;
     final center = rect.center;
     final inner = diameter * 0.37;
     final outer = diameter * 0.49;
@@ -98,7 +114,7 @@ void paintGaugeChart(ChartVisualModel model, Canvas canvas, Size size) {
   }
   final valueLabel =
       model.series.single.points.single.displayValue ??
-      value.toStringAsPrecision(4);
+      formatChartAxisNumber(value, locale.languageCode);
   _paintGaugeLabel(
     canvas,
     valueLabel,
@@ -107,19 +123,19 @@ void paintGaugeChart(ChartVisualModel model, Canvas canvas, Size size) {
   );
   _paintGaugeLabel(
     canvas,
-    'Min ' + minimum.toStringAsPrecision(4),
+    'Min ' + formatChartAxisNumber(minimum, locale.languageCode),
     Offset(rect.left, rect.center.dy + 18),
   );
   _paintGaugeLabel(
     canvas,
-    'Max ' + maximum.toStringAsPrecision(4),
+    'Max ' + formatChartAxisNumber(maximum, locale.languageCode),
     Offset(rect.right, rect.center.dy + 18),
     centered: true,
   );
   if (target != null) {
     _paintGaugeLabel(
       canvas,
-      'Target ' + target.toStringAsPrecision(4),
+      'Target ' + formatChartAxisNumber(target, locale.languageCode),
       Offset(size.width / 2, rect.center.dy + 34),
       centered: true,
     );

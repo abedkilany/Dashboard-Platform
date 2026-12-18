@@ -144,5 +144,64 @@ void main() {
       expect(result.warnings, contains('provider cap reached'));
       expect(result.toVisualData().fields['state'], 'partial');
     });
+
+    test('does not label a partial empty page as a complete empty chart', () {
+      final result = preparer.prepare(
+        _batch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+            QueryColumn(id: 'value', name: 'Value', logicalType: 'integer'),
+          ],
+          rows: const <List<TypedValue>>[],
+          partial: true,
+        ),
+        ChartSpec(
+          kind: ChartKind.column,
+          categoryColumnId: 'category',
+          series: const <ChartSeriesSpec>[
+            ChartSeriesSpec(
+              id: 'value',
+              label: 'Value',
+              valueColumnId: 'value',
+            ),
+          ],
+        ),
+      );
+
+      expect(result.state, ChartDataState.partial);
+      expect(result.toVisualData().fields['state'], 'partial');
+      expect(
+        result.warnings,
+        contains('Result is incomplete; more data may be available.'),
+      );
+    });
+
+    test('a continuation cursor makes even an empty page incomplete', () {
+      final result = preparer.prepare(
+        QueryBatch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+            QueryColumn(id: 'value', name: 'Value', logicalType: 'integer'),
+          ],
+          rows: const <List<TypedValue>>[],
+          continuation: 'opaque-next-page',
+          partial: false,
+        ),
+        ChartSpec(
+          kind: ChartKind.column,
+          categoryColumnId: 'category',
+          series: const <ChartSeriesSpec>[
+            ChartSeriesSpec(
+              id: 'value',
+              label: 'Value',
+              valueColumnId: 'value',
+            ),
+          ],
+        ),
+      );
+
+      expect(result.state, ChartDataState.partial);
+      expect(result.toVisualData().fields['state'], 'partial');
+    });
   });
 }

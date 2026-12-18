@@ -2,10 +2,26 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'chart_visual_model.dart';
 
+part 'chart_visual_payload_parser_helpers.dart';
+
 ChartVisualModel parseChartVisualData(VisualSpec spec, VisualData data) {
-  if (data.schemaVersion != 1 || data.fields['chartSchema'] != 1) {
+  if (data.schemaVersion != 1 ||
+      data.fields['chartSchema'] is! int ||
+      data.fields['chartSchema'] != 1) {
     throw const FormatException('unsupported chart schema');
   }
+  _expectKeys(
+    data.fields,
+    const <String>{
+      'chartSchema',
+      'kind',
+      'state',
+      'series',
+      'options',
+      'warnings',
+    },
+    'chart envelope',
+  );
   final kind = data.fields['kind'];
   final state = data.fields['state'];
   if (kind is! String ||
@@ -60,11 +76,33 @@ ChartVisualModel parseChartVisualData(VisualSpec spec, VisualData data) {
     }
   }
   final options = _map(data.fields['options']);
+  _expectKeys(
+    options,
+    const <String>{
+      'primaryRange',
+      'secondaryRange',
+      'gaugeMinimum',
+      'gaugeMaximum',
+      'gaugeTarget',
+    },
+    'chart options',
+  );
   final primaryRange = _parseRange(options['primaryRange']);
   final secondaryRange = _parseRange(options['secondaryRange']);
   final minimum = _optionalFinite(options['gaugeMinimum']);
   final maximum = _optionalFinite(options['gaugeMaximum']);
   final target = _optionalFinite(options['gaugeTarget']);
+  if (kind != 'combo' && secondaryRange != null) {
+    throw const FormatException('secondary range is valid only for combo');
+  }
+  if ((kind == 'pie' || kind == 'donut' || kind == 'gauge') &&
+      primaryRange != null) {
+    throw const FormatException('axis ranges are invalid for this chart kind');
+  }
+  if (kind != 'gauge' &&
+      (minimum != null || maximum != null || target != null)) {
+    throw const FormatException('gauge options are valid only for gauges');
+  }
   if (kind == 'gauge' &&
       (minimum == null ||
           maximum == null ||
@@ -87,6 +125,13 @@ ChartVisualModel parseChartVisualData(VisualSpec spec, VisualData data) {
     );
   }
   if (kind == 'combo' &&
+      series.every((item) => item.axis != 'secondary') &&
+      secondaryRange != null) {
+    throw const FormatException(
+      'secondary range requires a secondary combo series',
+    );
+  }
+  if (kind == 'combo' &&
       series.any(
         (item) =>
             item.renderKind == 'bar' ||
@@ -101,10 +146,15 @@ ChartVisualModel parseChartVisualData(VisualSpec spec, VisualData data) {
       !series.any((item) => item.points.any((point) => point.value != null))) {
     throw const FormatException('ready chart must contain a numeric point');
   }
+  if (state == 'empty' &&
+      series.any((item) => item.points.any((point) => point.value != null)) &&
+      !((kind == 'pie' || kind == 'donut') &&
+          !series.single.points.any((point) => (point.value ?? 0) > 0))) {
+    throw const FormatException('empty chart cannot contain plotted values');
+  }
   if (series.length > 1) {
-    final categories = series.first.points.map((point) => point.category);
     for (final item in series.skip(1)) {
-      if (!_sameCategories(categories, item.points)) {
+      if (!_sameCategoriesAndRows(series.first.points, item.points)) {
         throw const FormatException('series category bindings do not align');
       }
     }
@@ -112,7 +162,9 @@ ChartVisualModel parseChartVisualData(VisualSpec spec, VisualData data) {
   final warnings = data.fields['warnings'];
   if (warnings is! List<Object?> ||
       warnings.length > 32 ||
-      warnings.any((item) => item is! String || item.length > 512)) {
+      warnings.any(
+        (item) => item is! String || item.isEmpty || item.length > 256,
+      )) {
     throw const FormatException('invalid chart warnings');
   }
   return ChartVisualModel(
@@ -126,104 +178,4 @@ ChartVisualModel parseChartVisualData(VisualSpec spec, VisualData data) {
     gaugeTarget: target,
     warnings: warnings.cast<String>(),
   );
-}
-
-bool _sameCategories(Iterable<String> first, List<ChartVisualPoint> other) {
-  final values = first.toList(growable: false);
-  if (values.length != other.length) return false;
-  for (var index = 0; index < values.length; index++) {
-    if (values[index] != other[index].category) return false;
-  }
-  return true;
-}
-
-ChartVisualSeries _parseSeries(Object? raw, String chartKind) {
-  final fields = _map(raw);
-  final id = fields['id'];
-  final label = fields['label'];
-  final renderKind = fields['renderKind'];
-  final axis = fields['axis'];
-  final rawPoints = fields['points'];
-  if (id is! String ||
-      id.isEmpty ||
-      id.length > 128 ||
-      label is! String ||
-      label.length > 256 ||
-      renderKind is! String ||
-      axis is! String ||
-      !const <String>{'primary', 'secondary'}.contains(axis) ||
-      rawPoints is! List<Object?> ||
-      rawPoints.length > 2000) {
-    throw const FormatException('invalid chart series');
-  }
-  final allowedKinds = chartKind == 'combo'
-      ? const <String>{'column', 'bar', 'line', 'area'}
-      : <String>{chartKind};
-  if (!allowedKinds.contains(renderKind)) {
-    throw const FormatException('unsupported chart rendering kind');
-  }
-  final points = rawPoints
-      .map((point) => _parsePoint(point))
-      .toList(growable: false);
-  if (points.map((point) => point.sourceRow).toSet().length != points.length) {
-    throw const FormatException('duplicate chart source row');
-  }
-  return ChartVisualSeries(
-    id: id,
-    label: label,
-    renderKind: renderKind,
-    axis: axis,
-    points: points,
-  );
-}
-
-ChartVisualPoint _parsePoint(Object? raw) {
-  final fields = _map(raw);
-  final category = fields['category'];
-  final rawValue = fields['value'];
-  final displayValue = fields['displayValue'];
-  final sourceRow = fields['sourceRow'];
-  final value = rawValue == null ? null : _optionalFinite(rawValue);
-  if (category is! String ||
-      category.length > 512 ||
-      (displayValue != null &&
-          (displayValue is! String || displayValue.length > 512)) ||
-      sourceRow is! int ||
-      sourceRow < 0) {
-    throw const FormatException('invalid chart point');
-  }
-  return ChartVisualPoint(
-    category: category,
-    value: value,
-    displayValue: displayValue as String?,
-    sourceRow: sourceRow,
-  );
-}
-
-ChartVisualRange? _parseRange(Object? raw) {
-  if (raw == null) return null;
-  final fields = _map(raw);
-  final minimum = _optionalFinite(fields['minimum']);
-  final maximum = _optionalFinite(fields['maximum']);
-  if ((fields['minimum'] != null && minimum == null) ||
-      (fields['maximum'] != null && maximum == null) ||
-      (minimum != null && maximum != null && minimum >= maximum)) {
-    throw const FormatException('invalid chart range');
-  }
-  return ChartVisualRange(minimum, maximum);
-}
-
-double? _optionalFinite(Object? raw) {
-  if (raw == null) return null;
-  if (raw is! num || !raw.toDouble().isFinite) {
-    throw const FormatException('expected a finite number');
-  }
-  return raw.toDouble();
-}
-
-Map<String, Object?> _map(Object? raw) {
-  if (raw is! Map<Object?, Object?> || raw.keys.any((key) => key is! String)) {
-    throw const FormatException('expected a string-keyed object');
-  }
-  return raw.cast<String, Object?>();
 }

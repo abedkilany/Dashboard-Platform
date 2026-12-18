@@ -91,22 +91,29 @@ final class ChartDataPreparer {
     }
 
     validateChartKind(spec, preparedSeries);
+    final incomplete = batch.partial || batch.continuation != null;
     final hasPoint = preparedSeries.any(
       (series) => series.points.any((point) => point.value != null),
     );
     final isPie = spec.kind == ChartKind.pie || spec.kind == ChartKind.donut;
-    final state = !hasPoint || isPie && !pieHasPositiveValue(preparedSeries)
-        ? ChartDataState.empty
-        : batch.partial
+    final state = incomplete
         ? ChartDataState.partial
+        : !hasPoint || isPie && !pieHasPositiveValue(preparedSeries)
+        ? ChartDataState.empty
         : ChartDataState.ready;
+    final warnings = <String>[...batch.warnings];
+    if (incomplete &&
+        warnings.length < 32 &&
+        !warnings.contains(
+          'Result is incomplete; more data may be available.',
+        )) {
+      warnings.add('Result is incomplete; more data may be available.');
+    }
     return PreparedChart(
       spec: spec,
       series: preparedSeries,
       state: state,
-      warnings: batch.partial
-          ? const <String>['Result is partial; totals may be incomplete.']
-          : const <String>[],
+      warnings: warnings,
       sourceRows: batch.rows.length,
     );
   }

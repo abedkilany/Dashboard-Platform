@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'chart_geometry.dart';
 import 'chart_visual_model.dart';
 
 void paintChartShapes(
@@ -194,8 +195,18 @@ void _drawLine(
 
 double _x(double value, ({double minimum, double maximum}) range, Rect plot) =>
     plot.left +
-    (value - range.minimum) / (range.maximum - range.minimum) * plot.width;
+    chartUnitFraction(
+          value,
+          minimum: range.minimum,
+          maximum: range.maximum,
+        ) *
+        plot.width;
 
 double _y(double value, ({double minimum, double maximum}) range, Rect plot) =>
     plot.bottom -
-    (value - range.minimum) / (range.maximum - range.minimum) * plot.height;
+    chartUnitFraction(
+          value,
+          minimum: range.minimum,
+          maximum: range.maximum,
+        ) *
+        plot.height;

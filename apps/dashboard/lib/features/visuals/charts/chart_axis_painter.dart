@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'chart_geometry.dart';
+import 'chart_number_format.dart';
 import 'chart_visual_model.dart';
 
 ({double minimum, double maximum}) resolveAxisRange(
@@ -41,6 +43,7 @@ void paintChartAxes(
   ({double minimum, double maximum}) secondary,
   bool horizontalBars,
   TextDirection direction,
+  Locale locale,
 ) {
   final tickPaint = Paint()
     ..color = const Color(0xFFE5E7EB)
@@ -48,14 +51,17 @@ void paintChartAxes(
   final labelStyle = const TextStyle(color: Color(0xFF374151), fontSize: 10);
   for (var tick = 0; tick <= 4; tick++) {
     final fraction = tick / 4;
-    final value =
-        primary.minimum + (primary.maximum - primary.minimum) * fraction;
+    final value = interpolateChartNumber(
+      primary.minimum,
+      primary.maximum,
+      fraction,
+    );
     if (horizontalBars) {
       final x = plot.left + plot.width * fraction;
       canvas.drawLine(Offset(x, plot.top), Offset(x, plot.bottom), tickPaint);
       _paintLabel(
         canvas,
-        value.toStringAsPrecision(4),
+        formatChartAxisNumber(value, locale.languageCode),
         Offset(x, plot.bottom + 4),
         labelStyle,
         direction,
@@ -66,18 +72,20 @@ void paintChartAxes(
       canvas.drawLine(Offset(plot.left, y), Offset(plot.right, y), tickPaint);
       _paintLabel(
         canvas,
-        value.toStringAsPrecision(4),
+        formatChartAxisNumber(value, locale.languageCode),
         Offset(2, y - 7),
         labelStyle,
         direction,
       );
       if (model.series.any((series) => series.axis == 'secondary')) {
-        final rightValue =
-            secondary.minimum +
-            (secondary.maximum - secondary.minimum) * fraction;
+        final rightValue = interpolateChartNumber(
+          secondary.minimum,
+          secondary.maximum,
+          fraction,
+        );
         _paintLabel(
           canvas,
-          rightValue.toStringAsPrecision(4),
+          formatChartAxisNumber(rightValue, locale.languageCode),
           Offset(plot.right + 4, y - 7),
           labelStyle,
           direction,

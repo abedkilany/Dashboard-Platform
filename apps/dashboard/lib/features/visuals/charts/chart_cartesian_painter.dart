@@ -9,6 +9,7 @@ void paintCartesianChart(
   Canvas canvas,
   Size size,
   TextDirection direction,
+  Locale locale,
 ) {
   final hasSecondary = model.series.any((series) => series.axis == 'secondary');
   final isHorizontalBar = model.kind == 'bar';
@@ -38,6 +39,7 @@ void paintCartesianChart(
     secondary,
     isHorizontalBar,
     direction,
+    locale,
   );
   paintChartShapes(model, canvas, plot, primary, secondary);
 }

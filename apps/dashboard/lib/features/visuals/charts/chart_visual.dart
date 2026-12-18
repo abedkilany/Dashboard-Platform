@@ -5,10 +5,12 @@ import 'chart_painter.dart';
 import 'chart_visual_model.dart';
 import 'chart_visual_payload_parser.dart';
 
-/// Accessible renderer for an already-prepared D08 chart result.
+/// Accessible low-level renderer for an already-prepared D08 chart result.
 ///
 /// It accepts only the public D01 VisualSpec/VisualData envelope. It does not
 /// query, format, aggregate, or expose fields outside the prepared payload.
+/// Compose live results through `AuthorizedChartVisual`; a VisualData payload
+/// alone cannot establish current authorization.
 final class ChartVisual extends StatelessWidget {
   const ChartVisual({
     required this.spec,
@@ -51,10 +53,27 @@ final class ChartVisual extends StatelessWidget {
     }
 
     if (model.state == 'empty') {
-      return Semantics(
-        liveRegion: true,
-        label: model.kind + ' chart has no data.',
-        child: const Center(child: Text('No data')),
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          for (final warning in model.warnings)
+            Semantics(
+              liveRegion: true,
+              label: warning,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2,
+                ),
+                child: Text(warning),
+              ),
+            ),
+          Semantics(
+            liveRegion: true,
+            label: model.kind + ' chart has no data.',
+            child: const Text('No data'),
+          ),
+        ],
       );
     }
 
@@ -68,6 +87,23 @@ final class ChartVisual extends StatelessWidget {
             child: const Padding(
               padding: EdgeInsets.all(8),
               child: Text('Partial data'),
+            ),
+          ),
+        if (model.state == 'partial' &&
+            !model.series.any(
+              (series) => series.points.any((point) => point.value != null),
+            ))
+          const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text('No complete chart points are available yet.'),
+          ),
+        for (final warning in model.warnings)
+          Semantics(
+            liveRegion: true,
+            label: warning,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              child: Text(warning),
             ),
           ),
         Wrap(
@@ -106,7 +142,11 @@ final class ChartVisual extends StatelessWidget {
             container: true,
             label: model.accessibleSummary,
             child: CustomPaint(
-              painter: ChartPainter(model, Directionality.of(context)),
+              painter: ChartPainter(
+                model,
+                Directionality.of(context),
+                Localizations.localeOf(context),
+              ),
               child: const SizedBox.expand(),
             ),
           ),
