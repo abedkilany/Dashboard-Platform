@@ -22,20 +22,42 @@ final class MRuntimeRecord extends MRuntimeValue {
 }
 
 final class MRuntimeTable extends MRuntimeValue {
-  const MRuntimeTable(this.batch);
-  final QueryBatch batch;
+  const MRuntimeTable(this.page);
+  final TransformErrorPage page;
+  QueryBatch get batch => page.batch;
 }
 
-final class MRuntimePredicate extends MRuntimeValue {
-  const MRuntimePredicate({
+sealed class MRuntimePredicate extends MRuntimeValue {
+  const MRuntimePredicate();
+}
+
+final class MRuntimePredicateLeaf extends MRuntimePredicate {
+  const MRuntimePredicateLeaf({
     required this.columnName,
     required this.operator,
-    required this.value,
+    this.value,
   });
 
   final String columnName;
   final String operator;
-  final MRuntimeScalar value;
+  final MRuntimeScalar? value;
+}
+
+final class MRuntimePredicateAnd extends MRuntimePredicate {
+  MRuntimePredicateAnd(List<MRuntimePredicate> args)
+    : args = List<MRuntimePredicate>.unmodifiable(args);
+  final List<MRuntimePredicate> args;
+}
+
+final class MRuntimePredicateOr extends MRuntimePredicate {
+  MRuntimePredicateOr(List<MRuntimePredicate> args)
+    : args = List<MRuntimePredicate>.unmodifiable(args);
+  final List<MRuntimePredicate> args;
+}
+
+final class MRuntimePredicateNot extends MRuntimePredicate {
+  const MRuntimePredicateNot(this.arg);
+  final MRuntimePredicate arg;
 }
 
 final class MTableOperatorCall {
@@ -51,10 +73,11 @@ final class MTableOperatorCall {
 }
 
 /// A W3-local injection seam; concrete operator binding requires architect review.
-typedef MTableOperatorResolver = EngineResult<QueryBatch> Function(
-  MTableOperatorCall call,
-  OperationContext context,
-);
+typedef MTableOperatorResolver =
+    EngineResult<TransformErrorPageRecord> Function(
+      MTableOperatorCall call,
+      OperationContext context,
+    );
 
 /// Validates that the bounded input belongs to the caller's current source and
 /// model revision before any expression can invoke an operator.
@@ -64,15 +87,17 @@ typedef MInputBatchValidator = EngineResult<QueryBatch> Function(
 );
 
 final class MExecutionResult {
-  MExecutionResult._({this.batch, required this.diagnostics});
+  MExecutionResult._({this.page, required this.diagnostics});
 
-  factory MExecutionResult.success(QueryBatch batch) =>
-      MExecutionResult._(batch: batch, diagnostics: const []);
+  factory MExecutionResult.success(TransformErrorPage page) =>
+      MExecutionResult._(page: page, diagnostics: const []);
 
   factory MExecutionResult.failure(MParseDiagnostic diagnostic) =>
       MExecutionResult._(diagnostics: [diagnostic]);
 
-  final QueryBatch? batch;
+  final TransformErrorPage? page;
+  QueryBatch? get batch => page?.batch;
+  List<TransformCellIssue> get issues => page?.issues ?? const [];
   final List<MParseDiagnostic> diagnostics;
   bool get isSuccess => batch != null && diagnostics.isEmpty;
 }

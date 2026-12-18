@@ -2,12 +2,16 @@ import 'dart:convert';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+import '../operator_protocol.dart';
 import 'm_syntax.dart';
 part 'm_evaluator_runtime.dart';
 part 'm_evaluator_values.dart';
 
 abstract base class _MEvaluatorRuntimeHost {
-  QueryBatch _resolve(MTableOperatorCall call, OperationContext context);
+  TransformErrorPage _resolve(
+    MTableOperatorCall call,
+    OperationContext context,
+  );
   Never _fail(String code, String message, MSourceSpan span);
 }
 
@@ -32,7 +36,9 @@ final class MQueryEvaluator extends _MEvaluatorRuntimeHost
       _checkInputBudget(approvedInput, context);
       _preflight(query);
       final environment = <String, MRuntimeValue>{
-        'Source': MRuntimeTable(approvedInput),
+        'Source': MRuntimeTable(
+          TransformErrorPage(batch: approvedInput, issues: const []),
+        ),
       };
       for (final binding in query.bindings) {
         context.checkActive();
@@ -53,7 +59,7 @@ final class MQueryEvaluator extends _MEvaluatorRuntimeHost
         );
       }
       _checkInputBudget(result.batch, context);
-      return MExecutionResult.success(result.batch);
+      return MExecutionResult.success(result.page);
     } on _MEvaluationFailure catch (error) {
       return MExecutionResult.failure(error.diagnostic);
     } on OperationCancelled {
@@ -105,18 +111,23 @@ final class MQueryEvaluator extends _MEvaluatorRuntimeHost
     );
   }
 
-  QueryBatch _resolve(MTableOperatorCall call, OperationContext context) {
+  TransformErrorPage _resolve(
+    MTableOperatorCall call,
+    OperationContext context,
+  ) {
     try {
       final result = resolveTableCall(call, context);
       return switch (result) {
-        EngineSuccess<QueryBatch>(:final value) => value,
-        EngineFailed<QueryBatch>(:final failure) => throw _MEvaluationFailure(
-          MParseDiagnostic(
-            code: failure.code,
-            message: failure.message,
-            span: call.span,
+        EngineSuccess<TransformErrorPageRecord>(:final value) =>
+          TransformErrorPage.fromRecord(value),
+        EngineFailed<TransformErrorPageRecord>(:final failure) =>
+          throw _MEvaluationFailure(
+            MParseDiagnostic(
+              code: failure.code,
+              message: failure.message,
+              span: call.span,
+            ),
           ),
-        ),
       };
     } on _MEvaluationFailure {
       rethrow;

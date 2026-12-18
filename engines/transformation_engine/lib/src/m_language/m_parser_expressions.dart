@@ -173,7 +173,13 @@ mixin _MParserExpressions on _MParserStateBase {
     if (_matchSymbol('{')) return _parseList(_previous);
     if (_matchSymbol('[')) return _parseRecordOrField(_previous);
     if (_match(MTokenKind.identifier)) {
-      return MIdentifier(span: _previous.span, name: _previous.lexeme);
+      var name = _previous.lexeme;
+      if (_matchSymbol('.')) {
+        name = '$name.${_expectIdentifier().lexeme}';
+      } else if (name == 'type' && _peek().kind == MTokenKind.identifier) {
+        name = 'type ${_advance().lexeme}';
+      }
+      return MIdentifier(span: _previous.span, name: name);
     }
     _fail(
       'syntax.unexpectedToken',

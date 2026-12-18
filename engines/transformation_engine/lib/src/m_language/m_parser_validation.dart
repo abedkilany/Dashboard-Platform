@@ -32,7 +32,7 @@ mixin _MParserValidation on _MParserStateBase {
   ) {
     switch (expression) {
       case MIdentifier(:final name, :final span):
-        visit(name, span);
+        if (!_isBuiltInIdentifier(name)) visit(name, span);
         break;
       case MList(:final values):
         for (final value in values) {
@@ -64,21 +64,33 @@ mixin _MParserValidation on _MParserStateBase {
     }
   }
 
-  bool _isSupportedPredicate(MExpression expression) {
-    if (expression is! MBinary ||
-        expression.left is! MFieldReference ||
-        expression.right is! MLiteral) {
-      return false;
-    }
-    return const {
-      '=',
-      '<>',
-      '<',
-      '<=',
-      '>',
-      '>=',
-    }.contains(expression.operator);
-  }
+  bool _isBuiltInIdentifier(String name) => const {
+    'Order.Ascending',
+    'Order.Descending',
+    'Int64.Type',
+    'Decimal.Type',
+    'Text.Type',
+    'Logical.Type',
+    'DateTime.Type',
+    'type integer',
+    'type number',
+    'type text',
+    'type logical',
+    'type datetime',
+  }.contains(name);
+
+  bool _isSupportedPredicate(MExpression expression) => switch (expression) {
+    MBinary(:final operator, :final left, :final right) =>
+      operator == 'and' || operator == 'or'
+          ? _isSupportedPredicate(left) && _isSupportedPredicate(right)
+          : const {'=', '<>', '<', '<=', '>', '>='}.contains(operator) &&
+                left is MFieldReference &&
+                right is MLiteral,
+    MUnary(operator: 'not', operand: final operand) => _isSupportedPredicate(
+      operand,
+    ),
+    _ => false,
+  };
 
   void _validateExpressionShape(
     MExpression expression, {
