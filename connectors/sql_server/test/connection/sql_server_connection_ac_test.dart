@@ -12,6 +12,7 @@ import '../../lib/src/connection/sql_server_profile_generation_guard.dart';
 import '../../lib/src/connection/sql_server_session_registry.dart';
 import '../../lib/src/transport/framed_host_transport.dart';
 import '../../lib/src/transport/host_frame_codec.dart';
+import '../../lib/src/transport/sql_server_execute_transport.dart';
 
 part 'sql_server_connection_fixtures.dart';
 
@@ -191,6 +192,130 @@ void main() {
       );
       expect(host.channel.requests.length, sentBefore);
       await setup.sessions.close(connected.value, _context());
+    });
+
+    test('execute fails closed when no registered-plan resolver is injected', () async {
+      final host = _FixtureHostFactory();
+      final profile = _profile(host: 'localhost');
+      final setup = _FixtureSetup(profile, host);
+      final connected = await setup.client.connect(
+        profile,
+        SecretMaterial(utf8.encode('fixture-password')),
+        _context(),
+      ) as EngineSuccess<SessionRef>;
+      final context = _executeContext();
+      final result = await setup.client
+          .execute(connected.value, _authorizedPlan(), context)
+          .toList();
+      expect(result.single, isA<EngineFailed<QueryBatch>>());
+      expect(host.channel.requests.any((request) => request['operation'] == 'execute'), isFalse);
+    });
+
+    test('execute rejects a binder supplied native session ID before I/O', () async {
+      final host = _FixtureHostFactory();
+      final profile = _profile(host: 'localhost');
+      final setup = _FixtureSetup(
+        profile,
+        host,
+        resolveExecuteFrame: (session, plan, page, context) async =>
+            EngineResult<ContractPayload>.success(
+              _executeFrame(context, includeSessionId: true),
+            ),
+      );
+      final connected = await setup.client.connect(
+        profile,
+        SecretMaterial(utf8.encode('fixture-password')),
+        _context(),
+      ) as EngineSuccess<SessionRef>;
+      final result = await setup.client
+          .execute(connected.value, _authorizedPlan(), _executeContext())
+          .toList();
+      expect(result.single, isA<EngineFailed<QueryBatch>>());
+      expect(host.channel.requests.any((request) => request['operation'] == 'execute'), isFalse);
+    });
+
+    test('execute rejects forged table grant scope before native I/O', () async {
+      final host = _FixtureHostFactory();
+      final profile = _profile(host: 'localhost');
+      final setup = _FixtureSetup(
+        profile,
+        host,
+        resolveExecuteFrame: (session, plan, page, context) async =>
+            EngineResult<ContractPayload>.success(
+              _executeFrame(context, foreignGrant: true),
+            ),
+      );
+      final connected = await setup.client.connect(
+        profile,
+        SecretMaterial(utf8.encode('fixture-password')),
+        _context(),
+      ) as EngineSuccess<SessionRef>;
+      final result = await setup.client
+          .execute(connected.value, _authorizedPlan(), _executeContext())
+          .toList();
+      expect(result.single, isA<EngineFailed<QueryBatch>>());
+      expect(host.channel.requests.any((request) => request['operation'] == 'execute'), isFalse);
+    });
+
+    test('execute inserts connector-owned session and decodes a typed page', () async {
+      final host = _FixtureHostFactory(
+        executeResponse: _executeResponse(),
+      );
+      final profile = _profile(host: 'localhost');
+      final setup = _FixtureSetup(
+        profile,
+        host,
+        resolveExecuteFrame: (session, plan, page, context) async =>
+            EngineResult<ContractPayload>.success(_executeFrame(context)),
+      );
+      final connected = await setup.client.connect(
+        profile,
+        SecretMaterial(utf8.encode('fixture-password')),
+        _context(),
+      ) as EngineSuccess<SessionRef>;
+      final result = await setup.client
+          .execute(connected.value, _authorizedPlan(), _executeContext())
+          .toList();
+      expect(result.single, isA<EngineSuccess<QueryBatch>>());
+      final batch = (result.single as EngineSuccess<QueryBatch>).value;
+      expect(batch.rows.single.single, isA<IntegerValue>());
+      expect((batch.rows.single.single as IntegerValue).value, 42);
+      final request = host.channel.requests.singleWhere(
+        (item) => item['operation'] == 'execute',
+      );
+      expect(request['requestId'], 'fixture-request');
+      expect((request['payload']! as Map<String, Object?>)['sessionId'],
+          'fixture-host-session');
+    });
+
+    test('execute suppresses the page if authority changes after I/O', () async {
+      final host = _FixtureHostFactory(executeResponse: _executeResponse());
+      final profile = _profile(host: 'localhost');
+      var calls = 0;
+      final setup = _FixtureSetup(
+        profile,
+        host,
+        resolveExecuteFrame: (session, plan, page, context) async {
+          calls++;
+          if (calls == 3) {
+            return const EngineResult<ContractPayload>.failure(EngineFailure(
+              code: 'grant_changed',
+              message: 'Authorization changed.',
+            ));
+          }
+          return EngineResult<ContractPayload>.success(_executeFrame(context));
+        },
+      );
+      final connected = await setup.client.connect(
+        profile,
+        SecretMaterial(utf8.encode('fixture-password')),
+        _context(),
+      ) as EngineSuccess<SessionRef>;
+      final result = await setup.client
+          .execute(connected.value, _authorizedPlan(), _executeContext())
+          .toList();
+      expect(result.single, isA<EngineFailed<QueryBatch>>());
+      expect(host.channel.requests.any((request) => request['operation'] == 'execute'), isTrue);
     });
 
     test('stale profile generation fails result handoff', () async {

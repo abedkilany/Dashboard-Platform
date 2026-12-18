@@ -15,16 +15,144 @@ ConnectionProfile _profile({required String host, int revision = 1}) => Connecti
   revision: revision,
 );
 
-OperationContext _context({CancellationToken? cancellation, Duration timeout = const Duration(seconds: 10)}) => OperationContext(
+OperationContext _context({
+  CancellationToken? cancellation,
+  Duration timeout = const Duration(seconds: 10),
+  List<String> sourceScope = const <String>[],
+  String? principalId,
+  int? modelRevision,
+  ExecutionBudget? budget,
+}) => OperationContext(
   correlationId: 'fixture-request',
   cancellation: cancellation ?? CancellationToken(),
   deadline: DateTime.now().toUtc().add(timeout),
   projectId: 'fixture-project',
+  principalId: principalId,
+  sourceScope: sourceScope,
+  modelRevision: modelRevision,
+  budget: budget,
 );
+
+String _sourceId() =>
+    'sql_server:fixture-project:fixture-profile:0123456789abcdef0123456789abcdef';
+
+String _part(String value) => base64Url.encode(utf8.encode(value)).replaceAll('=', '');
+
+String _tableId() =>
+    'sqlserver:v1:object:${_part(_sourceId())}:${_part('FixtureDb')}:${_part('dbo')}:${_part('Orders')}';
+
+String _columnId() => 'sqlserver:v1:column:${_part(_tableId())}:${_part('Amount')}';
+
+String _databaseId() =>
+    'sqlserver:v1:database:${_part(_sourceId())}:${_part('FixtureDb')}';
+
+OperationContext _executeContext() => _context(
+      sourceScope: <String>[_sourceId()],
+      principalId: 'app-principal-fixture',
+      modelRevision: 1,
+      budget: const ExecutionBudget(
+        maxRows: 100,
+        maxBytes: 900000,
+        timeout: Duration(seconds: 10),
+        maxConcurrency: 1,
+      ),
+    );
+
+AuthorizedPlan _authorizedPlan() => AuthorizedPlan(
+      schemaVersion: 2,
+      fields: const <String, Object?>{'authorizationRef': 'opaque-plan-ref'},
+    );
+
+ContractPayload _executeFrame(
+  OperationContext context, {
+  bool includeSessionId = false,
+  bool foreignGrant = false,
+}) {
+  final payload = <String, Object?>{
+    'planVersion': 2,
+    'planId': 'plan-fixture',
+    'modelRevision': context.modelRevision,
+    'schema': <String, Object?>{
+      'databaseId': _databaseId(),
+      'revision': 1,
+      'fingerprint': 'sha256:${List<String>.filled(64, 'a').join()}',
+    },
+    'ast': <String, Object?>{
+      'schemaVersion': 2,
+      'fields': <String, Object?>{
+        'op': 'project',
+        'input': <String, Object?>{'op': 'scan', 'tableId': _tableId()},
+        'columns': <String>[_columnId()],
+      },
+    },
+    'parameters': <Object?>[],
+    'projection': <String>[_columnId()],
+    'order': <Object?>[],
+    'limit': 10,
+    'budget': <String, Object?>{
+      'maxRows': 10,
+      'maxBytes': 900000,
+      'timeoutMs': 10000,
+    },
+    'deadlineUtc': context.deadlineUtc.toIso8601String(),
+    'grantScopes': <Object?>[
+      <String, Object?>{
+        'resource': <String, Object?>{
+          'kind': 'table',
+          'id': foreignGrant ? _tableId() + '_forged' : _tableId(),
+        },
+        'operations': <String>['query.read'],
+        'policyRevision': 1,
+        'grantRevision': 1,
+      },
+    ],
+    'page': <String, Object?>{'limit': 10, 'cursor': null},
+  };
+  if (includeSessionId) payload['sessionId'] = 'caller-session';
+  return ContractPayload(
+    schemaVersion: 1,
+    fields: <String, Object?>{
+      'protocolVersion': 1,
+      'requestId': context.requestId,
+      'operation': 'execute',
+      'generation': <String, Object?>{
+        'projectId': 'fixture-project',
+        'profileId': 'fixture-profile',
+        'incarnationId': '0123456789abcdef0123456789abcdef',
+        'profileRevision': 1,
+        'sourceId': _sourceId(),
+      },
+      'payload': payload,
+    },
+  );
+}
+
+Map<String, Object?> _executeResponse() => <String, Object?>{
+      'schemaVersion': 2,
+      'columns': <Object?>[
+        <String, Object?>{
+          'id': _columnId(),
+          'name': 'Amount',
+          'logicalType': 'integer',
+          'nullable': false,
+        },
+      ],
+      'rows': <Object?>[
+        <Object?>[<String, Object?>{'kind': 'integer', 'value': '42'}],
+      ],
+      'continuation': null,
+      'partial': false,
+      'warnings': <Object?>[],
+    };
 
 
 final class _FixtureSetup {
-  _FixtureSetup(ConnectionProfile profile, this.host, {TlsCertificateConsentPort? tlsCertificateConsent}) {
+  _FixtureSetup(
+    ConnectionProfile profile,
+    this.host, {
+    TlsCertificateConsentPort? tlsCertificateConsent,
+    ResolveProviderExecuteFrame? resolveExecuteFrame,
+  }) {
     profiles = _FixtureProfiles(profile);
     generationGuard = SqlServerProfileGenerationGuard(profiles);
     sessions = SqlServerSessionRegistry(generationGuard: generationGuard);
@@ -33,6 +161,7 @@ final class _FixtureSetup {
       sessions: sessions,
       hostFactory: host,
       tlsCertificateConsent: tlsCertificateConsent,
+      resolveExecuteFrame: resolveExecuteFrame,
     );
   }
   final _FixtureHostFactory host;
@@ -98,14 +227,17 @@ final class _FixtureHostFactory implements ProviderHostProcessFactory {
     this.rejectCredentials = false,
     this.noConnectResponse = false,
     this.noResponseOperation,
+    this.executeResponse,
   }) : channel = _FixtureHostChannel(
          rejectCredentials: rejectCredentials,
          noConnectResponse: noConnectResponse,
          noResponseOperation: noResponseOperation,
+         executeResponse: executeResponse,
        );
   final bool rejectCredentials;
   final bool noConnectResponse;
   final String? noResponseOperation;
+  final Map<String, Object?>? executeResponse;
   final _FixtureHostChannel channel;
   int starts = 0;
   @override
@@ -117,6 +249,7 @@ final class _FixtureHostChannel implements ProviderHostChannel {
     required this.rejectCredentials,
     required this.noConnectResponse,
     required this.noResponseOperation,
+    required this.executeResponse,
   }) {
     stdin = IOSink(_input.sink);
     _input.stream.listen((bytes) {
@@ -135,6 +268,7 @@ final class _FixtureHostChannel implements ProviderHostChannel {
             'sessionId': 'fixture-host-session',
             'identityScope': {'kind': 'sql_server_login', 'principal': 'fixture-user'},
           },
+          'execute' => executeResponse ?? <String, Object?>{},
           _ => <String, Object?>{},
         };
         final failed = operation == 'connect' && rejectCredentials;
@@ -152,6 +286,7 @@ final class _FixtureHostChannel implements ProviderHostChannel {
   final bool rejectCredentials;
   final bool noConnectResponse;
   final String? noResponseOperation;
+  final Map<String, Object?>? executeResponse;
   final Completer<void> connectSeen = Completer<void>();
   final Completer<void> operationSeen = Completer<void>();
   bool killed = false;

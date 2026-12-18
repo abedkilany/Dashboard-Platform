@@ -7,6 +7,7 @@ namespace DashboardPlatform.Connectors.SqlServer.Host;
 internal sealed class HostRequestDispatcher
 {
     private readonly HostRegistry _registry = new();
+    private readonly SqlServerExecuteHostHandler _execute = new();
     private readonly ConcurrentDictionary<string, ActiveRequest> _active = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _seen = new(StringComparer.Ordinal);
     private readonly List<Task> _tasks = new();
@@ -106,11 +107,16 @@ internal sealed class HostRequestDispatcher
         object response;
         try
         {
-            response = await _registry.DispatchAsync(
-                request.RequestId,
-                operation,
-                document.RootElement,
-                request.Cancellation.Token).ConfigureAwait(false);
+            response = operation == "execute"
+                ? await _execute.ExecuteAsync(
+                    request.RequestId,
+                    document.RootElement,
+                    request.Cancellation.Token).ConfigureAwait(false)
+                : await _registry.DispatchAsync(
+                    request.RequestId,
+                    operation,
+                    document.RootElement,
+                    request.Cancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

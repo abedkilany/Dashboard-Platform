@@ -11,6 +11,48 @@ namespace DashboardPlatform.Connectors.SqlServer.HostTests.Cases.Connection;
 /// </summary>
 internal static class SqlServerConnectionAcceptanceCases
 {
+    internal static void ExecuteV2_ScanProject_FrameIsAcceptedBeforeProviderIo()
+    {
+        using var request = ExecuteRequest();
+        HostPayloadValidator.ValidateRequest(request.RootElement);
+    }
+
+    internal static void ExecuteV2_MissingConnectorSessionId_IsRejected()
+    {
+        using var request = ExecuteRequest(includeSessionId: false);
+        RequireThrows(() => HostPayloadValidator.ValidateRequest(request.RootElement));
+    }
+
+    internal static void ExecuteV2_UnsupportedFilter_IsRejectedBeforeProviderIo()
+    {
+        using var request = ExecuteRequest(filterAst: true);
+        RequireThrows(() => HostPayloadValidator.ValidateRequest(request.RootElement));
+    }
+
+    internal static void ExecuteV2_ProjectionMustMatchAst()
+    {
+        using var request = ExecuteRequest(mismatchProjection: true);
+        RequireThrows(() => HostPayloadValidator.ValidateRequest(request.RootElement));
+    }
+
+    internal static void ExecuteV2_RequestCorrelationMustMatchDispatcher()
+    {
+        using var request = ExecuteRequest();
+        RequireThrows(() => SqlServerExecuteRequestParser.ReadRequest(
+            "different-request", request.RootElement));
+    }
+
+    internal static async Task ExecuteV2_NonNullCursorGetsTypedFailure()
+    {
+        using var request = ExecuteRequest(cursor: "caller-cursor");
+        var result = await new SqlServerExecuteHostHandler().ExecuteAsync(
+            "execute-request", request.RootElement, CancellationToken.None);
+        using var response = JsonDocument.Parse(JsonSerializer.Serialize(result));
+        Require(!response.RootElement.GetProperty("ok").GetBoolean());
+        Require(response.RootElement.GetProperty("error").GetProperty("code").GetString()
+            == "query_continuation_unavailable");
+    }
+
     internal static async Task F001_LocalSqlPasswordValid_ReturnsScopedIdentity(
         SqlServerConnectionHostHandler handler,
         IControlledSqlServerFixture fixture,
@@ -138,6 +180,102 @@ internal static class SqlServerConnectionAcceptanceCases
     private static void Require(bool condition)
     {
         if (!condition) throw new InvalidOperationException("SQL Server connection acceptance assertion failed.");
+    }
+
+    private static JsonDocument ExecuteRequest(
+        bool includeSessionId = true,
+        bool filterAst = false,
+        bool mismatchProjection = false,
+        string? cursor = null)
+    {
+        const string sourceId = "sql_server:fixture-project:fixture-profile:0123456789abcdef0123456789abcdef";
+        var tableId = ObjectId(sourceId, "FixtureDb", "dbo", "Orders");
+        var columnId = ColumnId(tableId, "Amount");
+        var now = DateTimeOffset.UtcNow;
+        var fields = filterAst
+            ? new Dictionary<string, object?>
+            {
+                ["op"] = "filter",
+                ["input"] = new { op = "scan", tableId },
+                ["predicate"] = new { op = "isNull", columnId },
+            }
+            : new Dictionary<string, object?>
+            {
+                ["op"] = "project",
+                ["input"] = new { op = "scan", tableId },
+                ["columns"] = new[] { columnId },
+            };
+        var payload = new Dictionary<string, object?>
+        {
+            ["planVersion"] = 2,
+            ["planId"] = "fixture-plan",
+            ["modelRevision"] = 1,
+            ["schema"] = new
+            {
+                databaseId = DatabaseId(sourceId, "FixtureDb"),
+                revision = 1,
+                fingerprint = "sha256:" + new string('a', 64),
+            },
+            ["ast"] = new { schemaVersion = 2, fields },
+            ["parameters"] = Array.Empty<object>(),
+            ["projection"] = mismatchProjection ? new[] { ColumnId(tableId, "Other") } : new[] { columnId },
+            ["order"] = Array.Empty<object>(),
+            ["limit"] = 10,
+            ["budget"] = new { maxRows = 10, maxBytes = 900_000, timeoutMs = 30_000 },
+            ["deadlineUtc"] = now.AddSeconds(20).ToString("O"),
+            ["grantScopes"] = new[]
+            {
+                new
+                {
+                    resource = new { kind = "table", id = tableId },
+                    operations = new[] { "query.read" },
+                    policyRevision = 1,
+                    grantRevision = 1,
+                },
+            },
+            ["page"] = new { limit = 10, cursor },
+        };
+        if (includeSessionId) payload["sessionId"] = "fixture-session";
+        return JsonDocument.Parse(JsonSerializer.Serialize(new
+        {
+            protocolVersion = 1,
+            requestId = "execute-request",
+            operation = "execute",
+            generation = new
+            {
+                projectId = "fixture-project",
+                profileId = "fixture-profile",
+                incarnationId = "0123456789abcdef0123456789abcdef",
+                profileRevision = 1,
+                sourceId,
+            },
+            payload,
+        }));
+    }
+
+    private static string DatabaseId(string source, string database) =>
+        $"sqlserver:v1:database:{Part(source)}:{Part(database)}";
+
+    private static string ObjectId(string source, string database, string schema, string name) =>
+        $"sqlserver:v1:object:{Part(source)}:{Part(database)}:{Part(schema)}:{Part(name)}";
+
+    private static string ColumnId(string table, string name) =>
+        $"sqlserver:v1:column:{Part(table)}:{Part(name)}";
+
+    private static string Part(string value) =>
+        Convert.ToBase64String(Encoding.UTF8.GetBytes(value)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static void RequireThrows(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception)
+        {
+            return;
+        }
+        throw new InvalidOperationException("SQL Server execute validation assertion failed.");
     }
 }
 
