@@ -33,6 +33,14 @@ W3-owned paths and is based on reservation commit
   limited to 1,000 rows and 2 MiB, with a 128 MiB aggregate cache cap and a
   maximum five-minute TTL. Test sources cover grant revisions, byte bounds,
   incomplete pages and current grant resolution.
+- Execution mode gate (F122/F123):
+  `engines/connection_engine/lib/src/modes/query_mode_policy.dart` adds an
+  S02 path that resolves each exact table grant through D02 and checks its
+  operation, principal/role, session, source generation and expiry. It denies
+  the legacy boolean-only path and denies composite mode until an authoritative
+  current privacy lookup is available.
+  Source cases cover a current single-source grant and the fail-closed
+  composite gate.
 - Diagnostics (F125):
   `engines/diagnostics_engine/lib/src/query/query_diagnostic.dart` adds a
   monotonic stopwatch timer; existing event output keeps bounded labels and
