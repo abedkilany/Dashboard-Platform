@@ -12,11 +12,14 @@
 
 ## Authored changes
 
-- `StructuredTransformationEngine` now implements `ErrorAwareTransformationPort`, bridging R2 error-aware pages into the D04-local page type and preserving masked cells and issue codes on output.
-- Added a D04-owned folding delegate seam. It validates plan/schema bindings and returns `transform.foldingUnavailable` when no D03 adapter is supplied. No D03 folding implementation is claimed; bounded local execution remains the only available path at this checkpoint.
+- Added `ErrorAwareTransformationAdapter` to bridge R2 error-aware pages into the D04-local page type while preserving masked cells and issue codes on output.
+- Added `TransformPlanFoldingAdapter` as a D04-owned folding delegate seam. It validates plan/schema bindings and returns `transform.foldingUnavailable` when no D03 adapter is supplied. No D03 folding implementation is claimed; bounded local execution remains the only available path at this checkpoint.
 - Added exact source/step reference validation, including missing source IDs and forward/self step references.
 - Added cumulative retained-page byte accounting and last-use release of declared inputs and intermediate steps. Over-budget retained pipelines fail closed.
 - Added default composition for the nine W1 page-producing basic handlers plus the eight W2 advanced handlers. `profile` intentionally remains unbound because the current transform page output cannot represent the `BasicQualityReport` result; it fails closed pending a reviewed result contract.
+- Split the new guardrail test sources into `test/pipeline/structured_pipeline_guardrails_test.dart`; the pre-existing 460-line pipeline test file is restored unchanged to the M3 baseline.
+- Split source additions into focused pipeline adapter, folding, retention, schema-validation, and default-handler files. The original executor file is now 337 lines.
+- Exported the error-aware adapter, folding adapter, executor, and handler typedefs through the transformation engine's public barrel.
 - Added authored test sources for error-aware issue preservation, cumulative peak memory rejection, dead-intermediate release, default handler registration, unavailable folding, and malformed references.
 
 ## Gaps and evidence status

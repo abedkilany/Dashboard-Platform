@@ -1,38 +1,20 @@
-import 'dart:convert';
-
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import '../operator_protocol.dart';
-import '../advanced/advanced_structured_operator_adapter.dart';
-import '../basic/basic_operator_handler_factory.dart';
-
-typedef TransformStepHandler = EngineResult<TransformErrorPageRecord> Function(
-  TransformStep step,
-  List<TransformErrorPageRecord> inputs,
-  OperationContext context,
-);
-
-/// Injection seam for a future D03 query-plan folding adapter. This D04-owned
-/// engine does not import D03 internals or invent a provider query grammar.
-typedef TransformPlanFoldDelegate = EngineResult<QueryPlan> Function(
-  TransformPlan plan,
-  Map<String, SchemaSnapshot> declaredInputSchemas,
-  OperationContext context,
-);
+import 'transform_pipeline_retention.dart';
+import 'transform_schema_bindings.dart';
+import 'transform_step_handler.dart';
+import 'default_transform_step_handlers.dart';
 
 /// Bounded local TransformPlan V2 executor. Implementations for every source
 /// operator are injected from their exclusive W1/W2 ownership lanes; a
 /// missing handler is an explicit blocker, never an identity/fake success.
 final class StructuredTransformationEngine
-    implements StructuredTransformationPort, ErrorAwareTransformationPort {
+    implements StructuredTransformationPort {
   factory StructuredTransformationEngine.withDefaultHandlers() {
-    final handlers = <String, TransformStepHandler>{
-      ...BasicOperatorHandlerFactory.create(),
-    };
-    for (final operator in _advancedOperators) {
-      handlers[operator] = _handleAdvanced;
-    }
-    return StructuredTransformationEngine(handlers: handlers);
+    return StructuredTransformationEngine(
+      handlers: DefaultTransformStepHandlers.create(),
+    );
   }
 
   StructuredTransformationEngine({
@@ -42,143 +24,6 @@ final class StructuredTransformationEngine
 
   final Map<String, TransformStepHandler> handlers;
   final TransformPlanFoldDelegate? foldPlan;
-
-  /// Attempts to lower a validated structured plan through an injected
-  /// contract adapter. Without a D03 adapter, callers receive an explicit
-  /// unavailable result and may choose the bounded local executor.
-  EngineResult<QueryPlan> foldStructured(
-    TransformPlan plan,
-    Map<String, SchemaSnapshot> declaredInputSchemas,
-    OperationContext context,
-  ) {
-    try {
-      context.checkActive();
-      final invalid = _validatePlan(plan, context);
-      if (invalid != null) return _failed<QueryPlan>(invalid);
-      final schemaFailure = _validateSchemaBindings(
-        plan,
-        declaredInputSchemas,
-        context,
-      );
-      if (schemaFailure != null) return _failed<QueryPlan>(schemaFailure);
-      final fold = foldPlan;
-      if (fold == null) {
-        return _failed<QueryPlan>('transform.foldingUnavailable');
-      }
-      return fold(plan, Map.unmodifiable(declaredInputSchemas), context);
-    } on OperationCancelled {
-      return _failed<QueryPlan>('transform.cancelled');
-    } on OperationDeadlineExceeded {
-      return _failed<QueryPlan>('transform.deadlineExceeded');
-    } on Object {
-      return _failed<QueryPlan>('transform.foldingFailed');
-    }
-  }
-
-  static const Set<String> _advancedOperators = <String>{
-    'splitColumn',
-    'combineColumns',
-    'replaceValue',
-    'group',
-    'nestedJoin',
-    'append',
-    'pivot',
-    'unpivot',
-  };
-
-  static EngineResult<TransformErrorPageRecord> _handleAdvanced(
-    TransformStep step,
-    List<TransformErrorPageRecord> inputs,
-    OperationContext context,
-  ) {
-    final result = AdvancedStructuredOperatorAdapter.handle(
-      step,
-      <AdvancedErrorPage>[
-        for (final input in inputs)
-          (
-            batch: input.batch,
-            issues: <AdvancedCellIssue>[
-              for (final issue in input.issues)
-                (
-                  rowIndex: issue.rowIndex,
-                  columnId: issue.columnId,
-                  code: issue.code,
-                ),
-            ],
-          ),
-      ],
-      context,
-    );
-    return switch (result) {
-      EngineFailed<AdvancedErrorPage>(:final failure) =>
-        EngineResult<TransformErrorPageRecord>.failure(failure),
-      EngineSuccess<AdvancedErrorPage>(:final value) =>
-        EngineResult<TransformErrorPageRecord>.success((
-          batch: value.batch,
-          issues: <TransformCellIssueRecord>[
-            for (final issue in value.issues)
-              (
-                rowIndex: issue.rowIndex,
-                columnId: issue.columnId,
-                code: issue.code,
-              ),
-          ],
-        )),
-    };
-  }
-
-  @override
-  Stream<EngineResult<ErrorAwareResultPage>> evaluateErrorAware(
-    TransformPlan plan,
-    Map<String, ErrorAwareResultPage> declaredInputs,
-    OperationContext context,
-  ) async* {
-    final pages = <String, TransformErrorPage>{};
-    for (final entry in declaredInputs.entries) {
-      final input = entry.value;
-      pages[entry.key] = TransformErrorPage(
-        batch: input.maskedBatchForErrorAwareProcessing,
-        issues: <TransformCellIssue>[
-          for (final issue in input.issues)
-            TransformCellIssue(
-              rowIndex: issue.rowIndex,
-              columnId: issue.columnId,
-              code: issue.code,
-            ),
-        ],
-      );
-    }
-    await for (final result in evaluateStructuredWithErrors(
-      plan,
-      pages,
-      context,
-    )) {
-      switch (result) {
-        case EngineFailed<TransformErrorPage>(:final failure):
-          yield EngineResult<ErrorAwareResultPage>.failure(failure);
-        case EngineSuccess<TransformErrorPage>(:final value):
-          try {
-            yield EngineResult<ErrorAwareResultPage>.success(
-              ErrorAwareResultPage(
-                maskedBatch: value.batch,
-                issues: <ResultCellIssue>[
-                  for (final issue in value.issues)
-                    ResultCellIssue(
-                      rowIndex: issue.rowIndex,
-                      columnId: issue.columnId,
-                      code: issue.code,
-                    ),
-                ],
-              ),
-            );
-          } on ArgumentError {
-            yield _failed<ErrorAwareResultPage>(
-              'transform.errorPageInvalid',
-            );
-          }
-      }
-    }
-  }
 
   @override
   Future<EngineResult<TransformValidation>> validateStructured(
@@ -190,7 +35,7 @@ final class StructuredTransformationEngine
       context.checkActive();
       final validation = _validatePlan(plan, context);
       if (validation != null) return _failed<TransformValidation>(validation);
-      final schemaFailure = _validateSchemaBindings(
+      final schemaFailure = TransformSchemaBindings.validate(
         plan,
         declaredInputSchemas,
         context,
@@ -274,7 +119,7 @@ final class StructuredTransformationEngine
         }
       }
 
-      final remainingUses = _referenceUseCounts(plan);
+      final remainingUses = TransformPipelineRetention.referenceUseCounts(plan);
       final sourcePages = <String, TransformErrorPage>{
         for (final entry in declaredInputs.entries)
           if ((remainingUses['source:${entry.key}'] ?? 0) > 0)
@@ -283,7 +128,7 @@ final class StructuredTransformationEngine
       final outputs = <String, TransformErrorPage>{};
       var retainedBytes = 0;
       for (final page in sourcePages.values) {
-        retainedBytes += _estimateRetainedBytes(page);
+        retainedBytes += TransformPipelineRetention.estimatePageBytes(page);
         if (retainedBytes > context.budget!.maxBytes) {
           yield _failed<TransformErrorPage>(
             'transform.retainedBudgetExceeded',
@@ -341,7 +186,9 @@ final class StructuredTransformationEngine
               return;
             }
             final bounded = _retainIncomplete(inputs, page);
-            final pageBytes = _estimateRetainedBytes(bounded);
+            final pageBytes = TransformPipelineRetention.estimatePageBytes(
+              bounded,
+            );
             if (retainedBytes + pageBytes > context.budget!.maxBytes) {
               yield _failed<TransformErrorPage>(
                 'transform.retainedBudgetExceeded',
@@ -368,7 +215,9 @@ final class StructuredTransformationEngine
               TransformInputKind.step => outputs.remove(ref.id),
             };
             if (released != null) {
-              retainedBytes -= _estimateRetainedBytes(released);
+              retainedBytes -= TransformPipelineRetention.estimatePageBytes(
+                released,
+              );
             }
           }
         }
@@ -428,31 +277,6 @@ final class StructuredTransformationEngine
     return null;
   }
 
-  static String? _validateSchemaBindings(
-    TransformPlan plan,
-    Map<String, SchemaSnapshot> declaredInputSchemas,
-    OperationContext context,
-  ) {
-    if (!_sameKeys(plan.declaredInputs, declaredInputSchemas.keys)) {
-      return 'transform.inputSchemaMismatch';
-    }
-    for (final entry in declaredInputSchemas.entries) {
-      context.checkActive();
-      if (entry.value.columns.length > 10000 ||
-          entry.value.tables.length > 10000 ||
-          entry.value.nextCursor != null) {
-        return 'transform.schemaIncomplete';
-      }
-      final seen = <String>{};
-      for (final column in entry.value.columns) {
-        if (column.id.isEmpty || !seen.add(column.id)) {
-          return 'transform.schemaInvalid';
-        }
-      }
-    }
-    return null;
-  }
-
   static bool _sameKeys(Iterable<String> expected, Iterable<String> actual) {
     final expectedSet = expected.toSet();
     final actualSet = actual.toSet();
@@ -471,57 +295,14 @@ final class StructuredTransformationEngine
       return 'transform.budgetRequired';
     }
     if (batch.rows.length > budget.maxRows ||
-        _estimateBytes(batch) > budget.maxBytes) {
+        TransformPipelineRetention.estimateBatchBytes(batch) >
+            budget.maxBytes) {
       return 'transform.budgetExceeded';
     }
     if (batch.rows.any((row) => row.length != batch.columns.length)) {
       return 'transform.rowShapeInvalid';
     }
     return null;
-  }
-
-  static int _estimateBytes(QueryBatch batch) {
-    var bytes = 0;
-    for (final column in batch.columns) {
-      bytes += utf8.encode(column.id).length;
-      bytes += utf8.encode(column.name).length;
-      bytes += utf8.encode(column.logicalType).length;
-    }
-    for (final row in batch.rows) {
-      for (final value in row) {
-        bytes += switch (value) {
-          NullValue() => 1,
-          BooleanValue() => 1,
-          IntegerValue(:final value) => value.toString().length,
-          DecimalValue(:final value) => utf8.encode(value).length,
-          TextValue(:final value) => utf8.encode(value).length,
-          DateTimeValue(:final value) =>
-            utf8.encode(value.toUtc().toIso8601String()).length,
-          BinaryValue(:final value) => value.length,
-        };
-      }
-    }
-    return bytes;
-  }
-
-  static int _estimateRetainedBytes(TransformErrorPage page) {
-    var bytes = _estimateBytes(page.batch);
-    for (final issue in page.issues) {
-      bytes += 24 + utf8.encode(issue.columnId).length;
-      bytes += utf8.encode(issue.code).length;
-    }
-    return bytes;
-  }
-
-  static Map<String, int> _referenceUseCounts(TransformPlan plan) {
-    final counts = <String, int>{};
-    for (final step in plan.steps) {
-      for (final ref in step.inputRefs) {
-        final key = '${ref.kind.name}:${ref.id}';
-        counts.update(key, (count) => count + 1, ifAbsent: () => 1);
-      }
-    }
-    return counts;
   }
 
   static TransformErrorPage _retainIncomplete(
