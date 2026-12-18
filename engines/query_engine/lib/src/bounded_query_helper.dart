@@ -6,10 +6,12 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 /// Helper-only result collection; it does not authorize or execute providers.
 final class BoundedQueryCollector {
   const BoundedQueryCollector({this.defaultTimeout = const Duration(seconds: 30),
-    this.defaultRows = 1000, this.defaultBytes = 2 * 1024 * 1024});
+    this.defaultRows = 1000, this.defaultBytes = 2 * 1024 * 1024,
+    this.cancelWait = const Duration(milliseconds: 250)});
 
   final Duration defaultTimeout;
   final int defaultRows, defaultBytes;
+  final Duration cancelWait;
 
   Future<QueryBatch> collect(Stream<QueryBatch> batches, OperationContext context) async {
     final budget = context.budget;
@@ -64,13 +66,25 @@ final class BoundedQueryCollector {
         partial = partial || batch.partial;
       }
     } finally {
-      await iterator.cancel();
+      await _cancelWithinBound(iterator);
     }
     context.checkActive();
     if (watch.elapsed > timeout) throw const QueryBoundExceeded('Query time budget exceeded.');
     final resultColumns = columns ?? const <QueryColumn>[];
     return QueryBatch(columns: resultColumns, rows: rows, continuation: continuation,
       partial: partial, warnings: warnings);
+  }
+
+  Future<void> _cancelWithinBound(StreamIterator<QueryBatch> iterator) async {
+    final boundedWait = cancelWait > const Duration(seconds: 1)
+        ? const Duration(seconds: 1)
+        : cancelWait;
+    try {
+      await iterator.cancel().timeout(boundedWait);
+    } on TimeoutException {
+      // The adapter is responsible for closing its provider request. Do not
+      // let a stalled stream's cancellation future hold the caller forever.
+    }
   }
 
   int _schemaSize(List<QueryColumn> columns) => columns.fold(0, (sum, column) =>
@@ -169,11 +183,18 @@ final class PerSourceConcurrencyLimiter {
     }
     final waiter = _Waiter(capacity);
     state.waiters.add(waiter);
-    void cancel() => waiter.completer.completeError(const OperationCancelled());
+    void cancel() {
+      if (!waiter.completer.isCompleted) {
+        waiter.completer.completeError(const OperationCancelled());
+      }
+    }
     context.cancellation.addListener(cancel);
     final remaining = context.deadlineUtc.difference(DateTime.now().toUtc());
-    final timer = Timer(remaining.isNegative ? Duration.zero : remaining,
-      () => waiter.completer.completeError(const OperationDeadlineExceeded()));
+    final timer = Timer(remaining.isNegative ? Duration.zero : remaining, () {
+      if (!waiter.completer.isCompleted) {
+        waiter.completer.completeError(const OperationDeadlineExceeded());
+      }
+    });
     try {
       await waiter.completer.future;
       context.checkActive();

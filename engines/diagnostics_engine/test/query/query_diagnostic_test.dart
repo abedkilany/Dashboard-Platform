@@ -1,5 +1,5 @@
 import 'package:dashboard_diagnostics_engine/src/query/query_diagnostic.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:test/test.dart';
 
 void main() {
   test('safe event omits SQL and replaces unsafe content', () {
@@ -34,6 +34,13 @@ void main() {
     expect(event.fields['correlationId'], 'redacted');
     expect(event.fields['dialect'], 'unknown');
     expect(event.fields['outcome'], 'failed');
+  });
+
+  test('monotonic timer returns a stable nonnegative duration when stopped', () {
+    final timer = MonotonicQueryTimer();
+    final elapsed = timer.stop();
+    expect(elapsed, greaterThanOrEqualTo(Duration.zero));
+    expect(timer.stop(), elapsed);
   });
 
 }

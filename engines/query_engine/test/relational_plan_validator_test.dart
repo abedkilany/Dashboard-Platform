@@ -1,6 +1,6 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/src/relational_plan_validator.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:test/test.dart';
 
 void main() {
   final schema = QuerySchemaSnapshot(sourceId: 'src', revision: 4,
