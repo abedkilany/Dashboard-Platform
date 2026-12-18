@@ -91,6 +91,22 @@ scientific notation.
   doubles would violate the reviewed contract. W3 confirmed this schema remains
   unchanged, with D09 responsible for revalidation if a future authorized
   selection binding is approved.
+- A `ChartVisualProjectors` adapter from `VisualSpec` to the in-memory
+  `ChartSpec` is blocked pending an exact persisted chart-spec grammar. Pinned
+  R1 defines `VisualSpec` as `id`, `type`, role-to-`ColumnId` `bindings`,
+  versioned `format`, `style`, `interaction`, and `revision`. It requires the
+  chart `VisualData` V1 output fields and limits, but does not define how a
+  chart's kind maps from `type`, how multiple value-series IDs/labels/kinds/axes
+  are represented in bindings, or where primary/secondary ranges, gauge
+  minimum/maximum/target, and point budget are stored. `VisualStyle.fields` and
+  `VisualInteraction.fields` are generic `ContractPayload` maps; using them as
+  chart options without a versioned chart-specific key schema would invent a
+  contract. The S01 W2 `chart-schema-v1.md` explicitly labels its input spec a
+  worker draft, not a frozen shared contract. Until R1/architect supplies the
+  exact type/role/options mapping and unknown-key/version behavior, W2 cannot
+  safely provide a `VisualDataProjector` for W3's `additionalProjectors` seam.
+  Existing `ChartDataPreparer` remains a pure transformer of an explicit
+  `ChartSpec` and caller-provided `QueryBatch`.
 - No Flutter/Dart SDK is installed in this Cloud instance. Dart formatting and
   analyzers are **NOT RUN**; no SDK bypass or dependency/lock changes were made.
 - No test, build, app, database, or Actions command was run. `git diff --check`
