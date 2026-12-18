@@ -13,7 +13,14 @@ import 'decomposition_visual_projector.dart';
 abstract final class AdvancedVisualFixtureProjector {
   static const pointBudget = 2000;
 
-  static EngineResult<VisualData> prepare(VisualSpec spec, QueryBatch batch) {
+  static EngineResult<VisualData> prepare(VisualSpec spec, QueryBatch batch) =>
+      _project(spec, batch, state: 'fixture');
+
+  static EngineResult<VisualData> _project(
+    VisualSpec spec,
+    QueryBatch batch, {
+    required String state,
+  }) {
     final validation = AdvancedVisualRegistry.validateShape(spec, batch);
     if (!validation.isValid) return _failure(validation.issues.first);
     if (batch.rows.length > pointBudget) {
@@ -28,7 +35,8 @@ abstract final class AdvancedVisualFixtureProjector {
     };
     final warnings = <String>[];
     Object? customVisual;
-    if (batch.partial) warnings.add('Input batch is partial.');
+    final incomplete = batch.partial || batch.continuation != null;
+    if (incomplete) warnings.add('Input result is incomplete.');
     final AdvancedProjectionResult projected;
 
     switch (spec.type) {
@@ -124,9 +132,8 @@ abstract final class AdvancedVisualFixtureProjector {
         fields: <String, Object?>{
           'chartSchema': 1,
           'kind': spec.type,
-          'state': 'fixture',
-          'sourceProvenance': 'unverified-query-batch',
-          'partial': batch.partial,
+          'state': state,
+          'partial': incomplete,
           if (customVisual != null) 'customVisual': customVisual,
           'series': <Map<String, Object?>>[
             <String, Object?>{
@@ -150,4 +157,23 @@ abstract final class AdvancedVisualFixtureProjector {
       EngineResult<VisualData>.failure(
         EngineFailure(code: code, message: message),
       );
+}
+
+/// Production projection path. Only the D03-backed visualization adapter uses
+/// this internal class after resolving a registered result lease.
+abstract final class AdvancedVisualProjector {
+  static EngineResult<VisualData> prepareAuthorizedBatch(
+    VisualSpec spec,
+    QueryBatch batch,
+  ) {
+    final incomplete = batch.partial || batch.continuation != null;
+    final state = incomplete
+        ? 'partial'
+        : (batch.rows.isEmpty ? 'empty' : 'ready');
+    return AdvancedVisualFixtureProjector._project(
+      spec,
+      batch,
+      state: state,
+    );
+  }
 }

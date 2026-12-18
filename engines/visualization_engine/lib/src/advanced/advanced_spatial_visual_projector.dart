@@ -104,10 +104,17 @@ abstract final class AdvancedSpatialVisualProjector {
     Map<String, int> roles,
     List<String> warnings,
   ) {
-    if (spec.style.fields['mapMode'] == 'regions') {
+    final mapMode = spec.style.fields['mapMode'];
+    if (mapMode != null && mapMode != 'coordinates' && mapMode != 'regions') {
+      return const AdvancedProjectionFailure(
+        'invalidConfiguration',
+        'Map mode must be coordinates or regions.',
+      );
+    }
+    if (mapMode == 'regions' || roles.containsKey('region')) {
       return const AdvancedProjectionFailure(
         'offlineGeometryUnavailable',
-        'No licensed offline region geometry is bundled.',
+        'Region maps are blocked until verified offline geometry and attribution are available.',
       );
     }
     final points = <Map<String, Object?>>[];

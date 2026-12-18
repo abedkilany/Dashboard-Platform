@@ -44,6 +44,34 @@ void main() {
         AdvancedVisualFixtureProjector.prepare(regionSpec, input),
         isA<EngineFailed<VisualData>>(),
       );
+
+      final unverifiedRegionSpec = visual(
+        type: 'map',
+        bindings: const <VisualBinding>[
+          VisualBinding(role: 'latitude', columnId: 'lat'),
+          VisualBinding(role: 'longitude', columnId: 'lon'),
+          VisualBinding(role: 'region', columnId: 'region'),
+        ],
+      );
+      final unknownRegion = batch(
+        <QueryColumn>[
+          column('lat', 'decimal'),
+          column('lon', 'decimal'),
+          column('region', 'text'),
+        ],
+        const <List<TypedValue>>[
+          <TypedValue>[
+            DecimalValue('0'),
+            DecimalValue('0'),
+            TextValue('Atlantis'),
+          ],
+        ],
+      );
+      final rejected = AdvancedVisualFixtureProjector.prepare(
+        unverifiedRegionSpec,
+        unknownRegion,
+      ) as EngineFailed<VisualData>;
+      expect(rejected.failure.code, 'offlineGeometryUnavailable');
     },
   );
 

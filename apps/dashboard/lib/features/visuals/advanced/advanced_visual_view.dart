@@ -1,22 +1,58 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:flutter/material.dart';
 
+import '../registry/authorized_visual_view.dart';
 import 'advanced_decomposition_tree.dart';
 import 'advanced_visual_painter.dart';
 import 'advanced_visual_tooltip.dart';
 
-/// Feature-level renderer for D08 advanced VisualData.
-///
-/// Only a verified D03 handoff may produce ready/partial VisualData. W3 fixture
-/// projections carry state=fixture and are deliberately not rendered as live.
+/// Advanced visual renderer. The shared view gate revalidates D03 references
+/// before paint and blanks the visual on revocation or expiry.
 final class AdvancedVisualView extends StatelessWidget {
   const AdvancedVisualView({
     super.key,
+    required this.resultsPort,
+    required this.operationContext,
+    required this.spec,
+    required this.authorizedData,
+    this.isLoading = false,
+    this.hasError = false,
+    this.onFilterIntent,
+  });
+
+  final AuthorizedQueryResultsPort resultsPort;
+  final OperationContext operationContext;
+  final VisualSpec spec;
+  final AuthorizedVisualData? authorizedData;
+  final bool isLoading;
+  final bool hasError;
+  final ValueChanged<FilterIntent>? onFilterIntent;
+
+  @override
+  Widget build(BuildContext context) => AuthorizedVisualView(
+    resultsPort: resultsPort,
+    context: operationContext,
+    data: authorizedData,
+    isLoading: isLoading,
+    hasError: hasError,
+    builder: (context, data) => _AdvancedVisualContent(
+      data: data,
+      spec: spec,
+      onFilterIntent: onFilterIntent,
+    ),
+  );
+}
+
+/// Stateless paint layer. It is private so callers cannot bypass the D03 gate.
+final class _AdvancedVisualContent extends StatelessWidget {
+  const _AdvancedVisualContent({
     required this.data,
+    required this.spec,
     this.onFilterIntent,
   });
 
   final VisualData data;
+  final VisualSpec spec;
   final ValueChanged<FilterIntent>? onFilterIntent;
 
   @override
@@ -24,18 +60,11 @@ final class AdvancedVisualView extends StatelessWidget {
     final fields = data.fields;
     final state = fields['state'];
     final kind = fields['kind'];
-    final rawCustomForPreview = fields['customVisual'];
-    final fixtureCustomPreview =
-        kind == 'custom_declarative' &&
-        state == 'fixture' &&
-        rawCustomForPreview is Map &&
-        fields['sourceProvenance'] == 'unverified-query-batch';
     if (data.schemaVersion != 1 ||
         fields['chartSchema'] != 1 ||
         (state != 'ready' &&
             state != 'partial' &&
-            state != 'empty' &&
-            !fixtureCustomPreview)) {
+            state != 'empty')) {
       return const _StatusState(
         icon: Icons.lock_outline,
         message: 'Visual data is unverified or unsupported.',
@@ -44,6 +73,7 @@ final class AdvancedVisualView extends StatelessWidget {
 
     final rawSeries = fields['series'];
     if (kind is! String ||
+        kind != spec.type ||
         rawSeries is! List ||
         (rawSeries.isEmpty && kind != 'custom_declarative')) {
       return const _StatusState(
@@ -63,17 +93,16 @@ final class AdvancedVisualView extends StatelessWidget {
         message: 'Visual data has an invalid series.',
       );
     }
+    if (series['id'] != spec.id) {
+      return const _StatusState(
+        icon: Icons.error_outline,
+        message: 'Visual identity does not match its authorized specification.',
+      );
+    }
     if (kind == 'decomposition_tree') {
-      final visualId = series['id'];
-      if (visualId is! String) {
-        return const _StatusState(
-          icon: Icons.error_outline,
-          message: 'Decomposition visual identity is missing.',
-        );
-      }
       return AdvancedDecompositionTree(
         data: data,
-        visualId: visualId,
+        spec: spec,
         onFilterIntent: onFilterIntent,
       );
     }
@@ -132,12 +161,6 @@ final class AdvancedVisualView extends StatelessWidget {
             const ListTile(
               leading: Icon(Icons.warning_amber_outlined),
               title: Text('Partial result'),
-              dense: true,
-            ),
-          if (fixtureCustomPreview)
-            const ListTile(
-              leading: Icon(Icons.preview_outlined),
-              title: Text('Fixture preview — not production'),
               dense: true,
             ),
           if (kind == 'map')

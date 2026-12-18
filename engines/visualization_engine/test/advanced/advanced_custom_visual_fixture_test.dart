@@ -40,7 +40,7 @@ void main() {
       final result = AdvancedVisualFixtureProjector.prepare(spec, input);
       final data = (result as EngineSuccess<VisualData>).value;
       expect(data.fields['state'], 'fixture');
-      expect(data.fields['sourceProvenance'], 'unverified-query-batch');
+      expect(data.fields['state'], 'fixture');
       expect(data.fields['customVisual'], spec.style.fields['customVisual']);
       expect(data.fields['state'], isNot('ready'));
     },

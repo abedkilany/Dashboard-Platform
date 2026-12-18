@@ -28,7 +28,7 @@ void main() {
         final result = AdvancedVisualFixtureProjector.prepare(spec, input);
         final data = (result as EngineSuccess<VisualData>).value;
         expect(data.fields['state'], 'fixture');
-        expect(data.fields['sourceProvenance'], 'unverified-query-batch');
+    expect(data.fields['state'], 'fixture');
         final series = data.fields['series']! as List<Map<String, Object?>>;
         final points = series.single['points']! as List<Map<String, Object?>>;
         expect(points[1]['runningTotal'], '0.3');
