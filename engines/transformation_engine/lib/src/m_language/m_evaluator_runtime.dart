@@ -18,10 +18,7 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
         }
         break;
       case MEach(:final body, :final span):
-        if (!allowEach ||
-            body is! MBinary ||
-            body.left is! MFieldReference ||
-            body.right is! MLiteral) {
+        if (!allowEach || !_isExecutablePredicate(body)) {
           _fail(
             'runtime.predicateUnsupported',
             'M predicate is outside the executable subset.',
@@ -77,6 +74,9 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
       case MIdentifier(:final name, :final span):
         final value = environment[name];
         if (value == null) {
+          if (_isBuiltInIdentifier(name)) {
+            return MRuntimeScalar(MLiteralKind.text, name);
+          }
           _fail('runtime.unknownBinding', 'M binding is unavailable.', span);
         }
         return value;
@@ -115,32 +115,17 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
         );
         final response = _resolve(call, context);
         context.checkActive();
-        _checkInputBudget(response, context);
+        _checkInputBudget(response.batch, context);
         return MRuntimeTable(response);
       case MEach(:final body, :final span):
-        if (body is! MBinary ||
-            body.left is! MFieldReference ||
-            body.right is! MLiteral) {
+        if (!_isExecutablePredicate(body)) {
           _fail(
             'runtime.predicateUnsupported',
             'M predicate is outside the supported subset.',
             span,
           );
         }
-        final column = body.left as MFieldReference;
-        final literal = body.right as MLiteral;
-        if (literal.kind == MLiteralKind.nullValue) {
-          _fail(
-            'runtime.nullPredicateUnresolved',
-            'Null comparison requires an architect-approved M predicate mapping.',
-            body.span,
-          );
-        }
-        return MRuntimePredicate(
-          columnName: column.name,
-          operator: _comparisonOperator(body.operator, body.span),
-          value: MRuntimeScalar(literal.kind, literal.value),
-        );
+        return _evaluatePredicate(body);
       case MFieldReference(:final span):
         _fail(
           'runtime.fieldOutsidePredicate',
@@ -218,4 +203,82 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
           span,
         ),
       };
+
+  bool _isExecutablePredicate(MExpression expression) => switch (expression) {
+    MBinary(:final operator, :final left, :final right) =>
+      operator == 'and' || operator == 'or'
+          ? _isExecutablePredicate(left) && _isExecutablePredicate(right)
+          : const {'=', '<>', '<', '<=', '>', '>='}.contains(operator) &&
+                left is MFieldReference &&
+                right is MLiteral,
+    MUnary(operator: 'not', operand: final operand) => _isExecutablePredicate(
+      operand,
+    ),
+    _ => false,
+  };
+
+  bool _isBuiltInIdentifier(String name) => const {
+    'Order.Ascending',
+    'Order.Descending',
+    'Int64.Type',
+    'Decimal.Type',
+    'Text.Type',
+    'Logical.Type',
+    'DateTime.Type',
+    'type integer',
+    'type number',
+    'type text',
+    'type logical',
+    'type datetime',
+  }.contains(name);
+
+  MRuntimePredicate _evaluatePredicate(MExpression expression) {
+    switch (expression) {
+      case MBinary(operator: 'and', :final left, :final right):
+        return MRuntimePredicateAnd(<MRuntimePredicate>[
+          _evaluatePredicate(left),
+          _evaluatePredicate(right),
+        ]);
+      case MBinary(operator: 'or', :final left, :final right):
+        return MRuntimePredicateOr(<MRuntimePredicate>[
+          _evaluatePredicate(left),
+          _evaluatePredicate(right),
+        ]);
+      case MUnary(operator: 'not', :final operand):
+        return MRuntimePredicateNot(_evaluatePredicate(operand));
+      case MBinary(
+        :final operator,
+        left: MFieldReference(:final name),
+        right: MLiteral(:final kind, :final value),
+        :final span,
+      ):
+        if (kind == MLiteralKind.nullValue) {
+          if (operator == '=') {
+            return MRuntimePredicateLeaf(columnName: name, operator: 'isNull');
+          }
+          if (operator == '<>') {
+            return MRuntimePredicateLeaf(
+              columnName: name,
+              operator: 'isNotNull',
+            );
+          }
+          _fail(
+            'runtime.nullPredicateUnsupported',
+            'Null supports equality predicates only.',
+            span,
+          );
+        }
+        return MRuntimePredicateLeaf(
+          columnName: name,
+          operator: _comparisonOperator(operator, span),
+          value: MRuntimeScalar(kind, value),
+        );
+      default:
+        _fail(
+          'runtime.predicateUnsupported',
+          'M predicate is outside the supported typed subset.',
+          expression.span,
+        );
+    }
+  }
 }

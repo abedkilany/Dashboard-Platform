@@ -29,6 +29,8 @@ final class MParser {
     'SelectColumns',
     'RenameColumns',
     'SelectRows',
+    'SelectRowsWithErrors',
+    'Profile',
     'Sort',
     'ReplaceValue',
     'TransformColumnTypes',

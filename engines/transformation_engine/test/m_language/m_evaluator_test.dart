@@ -2,6 +2,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_evaluator.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_parser.dart';
+import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -23,7 +24,10 @@ void main() {
             expect(call.arguments.first, isA<MRuntimeTable>());
             final columns = call.arguments[1] as MRuntimeList;
             expect((columns.values.single as MRuntimeScalar).value, 'col-id');
-            return EngineResult<QueryBatch>.success(input);
+            return EngineResult<TransformErrorPageRecord>.success((
+              batch: input,
+              issues: const [],
+            ));
           },
         );
 
@@ -50,7 +54,10 @@ void main() {
             validateInput: _approveInput,
             resolveTableCall: (call, context) {
               called = true;
-              return EngineResult<QueryBatch>.success(_batch());
+              return EngineResult<TransformErrorPageRecord>.success((
+                batch: _batch(),
+                issues: const [],
+              ));
             },
           ).evaluate(
             query: parsed.query!,
@@ -71,7 +78,7 @@ void main() {
           MQueryEvaluator(
             validateInput: _approveInput,
             resolveTableCall: (call, context) =>
-                EngineResult<QueryBatch>.failure(
+                EngineResult<TransformErrorPageRecord>.failure(
                   const EngineFailure(
                     code: 'unknown_column',
                     message: 'Column is not available.',
@@ -99,7 +106,10 @@ void main() {
             validateInput: _approveInput,
             resolveTableCall: (call, context) {
               called = true;
-              return EngineResult<QueryBatch>.success(_batch());
+              return EngineResult<TransformErrorPageRecord>.success((
+                batch: _batch(),
+                issues: const [],
+              ));
             },
           ).evaluate(
             query: parsed.query!,
@@ -126,7 +136,10 @@ void main() {
             ),
             resolveTableCall: (call, context) {
               called = true;
-              return EngineResult<QueryBatch>.success(_batch());
+              return EngineResult<TransformErrorPageRecord>.success((
+                batch: _batch(),
+                issues: const [],
+              ));
             },
           ).evaluate(
             query: parsed.query!,
