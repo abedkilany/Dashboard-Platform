@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:test/test.dart';
 
@@ -77,5 +79,33 @@ void main() {
     );
     expect((retried as EngineSuccess<PermissionReport>).value.revision, 2);
     expect(harness.invalidator.calls, hasLength(2));
+  });
+
+  test('concurrent evaluations serialize evidence revisions for one scoped key', () async {
+    final harness = await PermissionAdapterHarness.create(scope: scope);
+    final enteredProvider = Completer<void>();
+    final releaseProvider = Completer<void>();
+    var firstCall = true;
+    harness.connector.beforeGrant = () async {
+      if (!firstCall) return;
+      firstCall = false;
+      enteredProvider.complete();
+      await releaseProvider.future;
+    };
+    harness.connector.observed = permissionTestGrants(PermissionState.granted);
+    final first = harness.adapter.evaluate(
+      const SessionRef('session-1'), scope, permissionTestContext());
+    await enteredProvider.future;
+
+    harness.connector.observed = permissionTestGrants(PermissionState.denied);
+    final second = harness.adapter.evaluate(
+      const SessionRef('session-1'), scope, permissionTestContext());
+    releaseProvider.complete();
+
+    await first;
+    final latest = (await second as EngineSuccess<PermissionReport>).value;
+    expect(latest.revision, 2);
+    expect(latest.required.single.state, PermissionState.denied);
+    expect(harness.invalidator.calls.single.currentRevision, 2);
   });
 }

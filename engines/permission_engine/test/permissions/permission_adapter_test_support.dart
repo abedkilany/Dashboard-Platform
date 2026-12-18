@@ -73,6 +73,7 @@ ObservedGrants permissionTestGrants(PermissionState state) => ObservedGrants(
 final class PermissionTestConnector implements ConnectorPort {
   ObservedGrants? observed;
   void Function()? afterGrant;
+  Future<void> Function()? beforeGrant;
   int grantCalls = 0;
 
   @override
@@ -82,8 +83,10 @@ final class PermissionTestConnector implements ConnectorPort {
     OperationContext context,
   ) async {
     grantCalls++;
+    final result = observed!;
+    await beforeGrant?.call();
     afterGrant?.call();
-    return EngineResult<ObservedGrants>.success(observed!);
+    return EngineResult<ObservedGrants>.success(result);
   }
 
   @override

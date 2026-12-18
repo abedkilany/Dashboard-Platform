@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'permission_policy_repository.dart';
@@ -51,9 +54,17 @@ final class PermissionPortAdapter implements PermissionPort {
   final PermissionStateInvalidator _invalidator;
   final DateTime Function() _clock;
   final Map<String, _TrackedScope> _scopes = <String, _TrackedScope>{};
+  final Map<String, Future<void>> _locks = <String, Future<void>>{};
 
   @override
   Future<EngineResult<PermissionReport>> evaluate(
+    SessionRef session,
+    RequiredScope required,
+    OperationContext context,
+  ) => _serialized(_evaluationKey(session, required, context),
+      () => _evaluate(session, required, context));
+
+  Future<EngineResult<PermissionReport>> _evaluate(
     SessionRef session,
     RequiredScope required,
     OperationContext context,
@@ -94,7 +105,17 @@ final class PermissionPortAdapter implements PermissionPort {
       if (!await _isCurrentGeneration(generation, context)) {
         return _failure('permission.generation_changed_during_check');
       }
-      final reportKey = permissionReportIdFor(session, required);
+      final latestPolicy = await _policies.read(
+        profileId: generation.profileId,
+        resource: required.resource,
+        context: context,
+      );
+      if (latestPolicy == null || latestPolicy.generation != generation ||
+          latestPolicy.revision != policy.revision ||
+          !_sameRequiredScope(latestPolicy.scope, required)) {
+        return _failure('permission.policy_changed_during_check');
+      }
+      final reportKey = permissionReportIdFor(session, required, context, generation);
       final tracked = _scopes[reportKey];
       final previous = tracked?.report;
       final candidate = comparePermissionScope(
@@ -146,6 +167,16 @@ final class PermissionPortAdapter implements PermissionPort {
       context.checkActive();
       if (!await _isCurrentGeneration(generation, context)) {
         return _failure('permission.generation_changed_before_handoff');
+      }
+      final handoffPolicy = await _policies.read(
+        profileId: generation.profileId,
+        resource: required.resource,
+        context: context,
+      );
+      if (handoffPolicy == null || handoffPolicy.generation != generation ||
+          handoffPolicy.revision != policy.revision ||
+          !_sameRequiredScope(handoffPolicy.scope, required)) {
+        return _failure('permission.policy_changed_before_handoff');
       }
       if (next.invalidatedRevision < next.revision) {
         return _failure('permission.invalidation_pending');
@@ -214,4 +245,36 @@ final class PermissionPortAdapter implements PermissionPort {
       EngineResult<PermissionReport>.failure(
         EngineFailure(code: code, message: 'Permission check unavailable.', retryable: retryable),
       );
+
+  String _evaluationKey(
+    SessionRef session,
+    RequiredScope scope,
+    OperationContext context,
+  ) {
+    final operations = List<String>.of(scope.operations)..sort();
+    return jsonEncode(<Object?>[
+      context.projectId,
+      context.principalId,
+      context.roleId,
+      session.value,
+      scope.schemaVersion,
+      scope.resource.kind,
+      scope.resource.id,
+      operations,
+    ]);
+  }
+
+  Future<T> _serialized<T>(String key, Future<T> Function() action) async {
+    final previous = _locks[key] ?? Future<void>.value();
+    final release = Completer<void>();
+    final tail = previous.then((_) => release.future);
+    _locks[key] = tail;
+    await previous;
+    try {
+      return await action();
+    } finally {
+      release.complete();
+      if (identical(_locks[key], tail)) _locks.remove(key);
+    }
+  }
 }
