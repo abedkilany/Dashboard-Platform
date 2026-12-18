@@ -56,7 +56,7 @@ void main() {
       expect(failure.message, isNot(contains('never-log-this')));
     });
 
-    test('TLS exception stays disabled pending shared consent audit hook', () async {
+    test('TLS exception stays disabled without a trusted consent port', () async {
       final host = _FixtureHostFactory();
       final profile = _profile(host: 'localhost');
       final setup = _FixtureSetup(profile, host);
@@ -64,18 +64,36 @@ void main() {
         profile,
         SecretMaterial(utf8.encode('fixture-password')),
         _context(),
-        tlsConsent: SqlServerTlsExceptionConsent(
-          projectId: profile.projectId,
-          profileId: profile.id,
-          incarnationId: profile.incarnationId,
-          profileRevision: profile.revision,
-          reason: 'fixture certificate exception',
-          expiresAtUtc: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-        ),
+        requestCertificatePin: true,
       );
       expect(result, isA<EngineFailed<SessionRef>>());
       expect((result as EngineFailed<SessionRef>).failure.code, 'tls_consent_unavailable');
       expect(host.starts, 0);
+    });
+
+    test('trusted scoped consent supplies one certificate pin without trust bypass', () async {
+      final host = _FixtureHostFactory();
+      final profile = _profile(host: 'localhost');
+      final setup = _FixtureSetup(
+        profile,
+        host,
+        tlsCertificateConsent: _FixtureTlsCertificateConsent(profile),
+      );
+      final result = await setup.client.connect(
+        profile,
+        SecretMaterial(utf8.encode('fixture-password')),
+        _context(),
+        requestCertificatePin: true,
+      );
+      expect(result, isA<EngineSuccess<SessionRef>>());
+      final payload = host.channel.requests
+          .singleWhere((r) => r['operation'] == 'connect')['payload']!
+          as Map<String, Object?>;
+      expect(payload['trustServerCertificate'], isFalse);
+      expect(payload['certificatePin'], isA<Map<String, Object?>>());
+      final pin = payload['certificatePin']! as Map<String, Object?>;
+      expect(pin.keys.toSet(), {'consentId', 'sha256', 'certificateDerBase64', 'expiresAt'});
+      await setup.sessions.close((result as EngineSuccess<SessionRef>).value, _context());
     });
 
     test('cancellation during connect closes the private host', () async {
@@ -107,6 +125,32 @@ void main() {
       );
       expect(result, isA<EngineFailed<SessionRef>>());
       expect((result as EngineFailed<SessionRef>).failure.code, 'operation_timeout');
+      expect(host.channel.killed, isTrue);
+    });
+
+    test('cancellation sends a request-scoped host cancel before closing', () async {
+      final host = _FixtureHostFactory(noResponseOperation: 'listDatabases');
+      final profile = _profile(host: 'localhost');
+      final setup = _FixtureSetup(profile, host);
+      final connected = await setup.client.connect(
+        profile,
+        SecretMaterial(utf8.encode('fixture-password')),
+        _context(),
+      ) as EngineSuccess<SessionRef>;
+      final cancellation = CancellationToken();
+      final pending = setup.sessions.request(
+        connected.value,
+        'listDatabases',
+        const {'page': {'limit': 10, 'cursor': null}},
+        _context(cancellation: cancellation),
+      );
+      await host.channel.operationSeen.future;
+      cancellation.cancel();
+      await expectLater(pending, throwsA(isA<OperationCancelled>()));
+      final cancel = host.channel.requests.singleWhere((r) => r['operation'] == 'cancel');
+      final payload = cancel['payload']! as Map<String, Object?>;
+      expect(payload['sessionId'], 'fixture-host-session');
+      expect(payload['targetRequestId'], isA<String>());
       expect(host.channel.killed, isTrue);
     });
 

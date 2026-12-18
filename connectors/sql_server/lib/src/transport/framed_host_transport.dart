@@ -136,13 +136,13 @@ final class FramedHostTransport {
             ? responsePayload
             : const <String, Object?>{};
       } on OperationCancelled {
-        await close();
+        await _cancelAndClose(id, payload, generation);
         rethrow;
       } on OperationDeadlineExceeded {
-        await close();
+        await _cancelAndClose(id, payload, generation);
         rethrow;
       } on TimeoutException {
-        await close();
+        await _cancelAndClose(id, payload, generation);
         throw const OperationDeadlineExceeded();
       } finally {
         context.cancellation.removeListener(onCancel);
@@ -156,12 +156,50 @@ final class FramedHostTransport {
   Future<void> _writeFrame(Map<String, Object?> envelope) {
     final frame = HostFrameCodec.encode(envelope);
     final next = _writeTail.then((_) async {
-      if (_closed) throw const HostTransportException('host_closed');
-      _process.stdin.add(frame);
-      await _process.stdin.flush();
+      try {
+        if (_closed) throw const HostTransportException('host_closed');
+        _process.stdin.add(frame);
+        await _process.stdin.flush();
+      } finally {
+        // Do not retain request bytes (including an encoded password) after
+        // the child pipe has accepted the frame or writing has failed.
+        frame.fillRange(0, frame.length, 0);
+      }
     });
     _writeTail = next.catchError((Object _) {});
     return next;
+  }
+
+  Future<void> _cancelAndClose(
+    String targetRequestId,
+    Map<String, Object?> payload,
+    Map<String, Object?>? generation,
+  ) async {
+    final sessionId = payload['sessionId'];
+    if (!_closed && sessionId is String && generation != null) {
+      final cancelId = _requestId();
+      final response = Completer<Map<String, Object?>>();
+      _pending[cancelId] = response;
+      try {
+        await _writeFrame(<String, Object?>{
+          'protocolVersion': 1,
+          'requestId': cancelId,
+          'operation': 'cancel',
+          'generation': generation,
+          'payload': <String, Object?>{
+            'sessionId': sessionId,
+            'targetRequestId': targetRequestId,
+          },
+        }).timeout(const Duration(milliseconds: 250));
+        await response.future.timeout(const Duration(milliseconds: 250));
+      } on Object {
+        // Cancellation acknowledgement is bounded and best effort. Closing the
+        // private child below still prevents work from outliving its owner.
+      } finally {
+        _pending.remove(cancelId);
+      }
+    }
+    await close();
   }
 
   void _onStdout(List<int> bytes) {

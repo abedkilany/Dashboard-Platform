@@ -24,7 +24,7 @@ OperationContext _context({CancellationToken? cancellation, Duration timeout = c
 
 
 final class _FixtureSetup {
-  _FixtureSetup(ConnectionProfile profile, this.host) {
+  _FixtureSetup(ConnectionProfile profile, this.host, {TlsCertificateConsentPort? tlsCertificateConsent}) {
     profiles = _FixtureProfiles(profile);
     generationGuard = SqlServerProfileGenerationGuard(profiles);
     sessions = SqlServerSessionRegistry(generationGuard: generationGuard);
@@ -32,6 +32,7 @@ final class _FixtureSetup {
       generationGuard: generationGuard,
       sessions: sessions,
       hostFactory: host,
+      tlsCertificateConsent: tlsCertificateConsent,
     );
   }
   final _FixtureHostFactory host;
@@ -39,6 +40,42 @@ final class _FixtureSetup {
   late final SqlServerProfileGenerationGuard generationGuard;
   late final SqlServerSessionRegistry sessions;
   late final SqlServerConnectionClient client;
+}
+
+final class _FixtureTlsCertificateConsent implements TlsCertificateConsentPort {
+  _FixtureTlsCertificateConsent(this.profile);
+  final ConnectionProfile profile;
+
+  @override
+  Future<EngineResult<TlsCertificatePin>> consumeApprovedPin(
+    ConnectionProfile requested,
+    OperationContext context,
+  ) async {
+    if (requested.id != profile.id || requested.revision != profile.revision) {
+      return const EngineResult<TlsCertificatePin>.failure(EngineFailure(
+        code: 'tls_consent_scope_mismatch',
+        message: 'Certificate consent is unavailable.',
+      ));
+    }
+    final approvedAt = DateTime.now().toUtc();
+    return EngineResult<TlsCertificatePin>.success(TlsCertificatePin(
+      consentId: 'fixture-consent',
+      generation: SourceGenerationStamp(
+        projectId: profile.projectId,
+        profileId: profile.id,
+        incarnationId: profile.incarnationId,
+        profileRevision: profile.revision,
+        sourceId: 'sql_server:${profile.projectId}:${profile.id}:${profile.incarnationId}',
+      ),
+      principalId: 'fixture-user',
+      host: profile.endpoint.host,
+      port: profile.endpoint.port,
+      sha256: List<String>.filled(64, '0').join(),
+      certificateDer: const [0x30, 0x00],
+      approvedAt: approvedAt,
+      expiresAt: approvedAt.add(const Duration(minutes: 1)),
+    ));
+  }
 }
 
 final class _FixtureProfiles implements ConnectionProfilePort {
@@ -57,10 +94,18 @@ final class _FixtureProfiles implements ConnectionProfilePort {
 }
 
 final class _FixtureHostFactory implements ProviderHostProcessFactory {
-  _FixtureHostFactory({this.rejectCredentials = false, this.noConnectResponse = false})
-      : channel = _FixtureHostChannel(rejectCredentials: rejectCredentials, noConnectResponse: noConnectResponse);
+  _FixtureHostFactory({
+    this.rejectCredentials = false,
+    this.noConnectResponse = false,
+    this.noResponseOperation,
+  }) : channel = _FixtureHostChannel(
+         rejectCredentials: rejectCredentials,
+         noConnectResponse: noConnectResponse,
+         noResponseOperation: noResponseOperation,
+       );
   final bool rejectCredentials;
   final bool noConnectResponse;
+  final String? noResponseOperation;
   final _FixtureHostChannel channel;
   int starts = 0;
   @override
@@ -68,12 +113,19 @@ final class _FixtureHostFactory implements ProviderHostProcessFactory {
 }
 
 final class _FixtureHostChannel implements ProviderHostChannel {
-  _FixtureHostChannel({required this.rejectCredentials, required this.noConnectResponse}) {
+  _FixtureHostChannel({
+    required this.rejectCredentials,
+    required this.noConnectResponse,
+    required this.noResponseOperation,
+  }) {
     stdin = IOSink(_input.sink);
     _input.stream.listen((bytes) {
       for (final request in _decoder.add(bytes)) {
         requests.add(request);
         if (request['operation'] == 'connect' && !connectSeen.isCompleted) connectSeen.complete();
+        if (request['operation'] == noResponseOperation && !operationSeen.isCompleted) {
+          operationSeen.complete();
+        }
         final operation = request['operation'];
         final id = request['requestId']! as String;
         final Object? payload = switch (operation) {
@@ -86,7 +138,7 @@ final class _FixtureHostChannel implements ProviderHostChannel {
           _ => <String, Object?>{},
         };
         final failed = operation == 'connect' && rejectCredentials;
-        if (operation == 'connect' && noConnectResponse && !failed) continue;
+        if ((operation == 'connect' && noConnectResponse || operation == noResponseOperation) && !failed) continue;
         _output.add(HostFrameCodec.encode({
           'protocolVersion': 1,
           'requestId': id,
@@ -99,7 +151,9 @@ final class _FixtureHostChannel implements ProviderHostChannel {
   }
   final bool rejectCredentials;
   final bool noConnectResponse;
+  final String? noResponseOperation;
   final Completer<void> connectSeen = Completer<void>();
+  final Completer<void> operationSeen = Completer<void>();
   bool killed = false;
   final StreamController<List<int>> _output = StreamController<List<int>>();
   final StreamController<List<int>> _errors = StreamController<List<int>>();
