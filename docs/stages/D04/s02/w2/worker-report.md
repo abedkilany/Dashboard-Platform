@@ -16,6 +16,16 @@ Status: **PARTIAL worker delivery; tests NOT RUN; no stage acceptance claimed.**
 
 Common limits/checks are in `advanced_budget_support.dart`, `advanced_batch_validation_support.dart`, and `advanced_operator_support.dart`: conservative no-copy byte estimates, pre-append row/cell/byte checks, bounded join-index/group/pivot working state, typed budget failures, and no conversion of partial inputs to complete outputs. The old full-join low-level operator remains for S01 compatibility; the S02 structured protocol consumer must reject `kind: full` because the approved D03 V2 AST allows only inner/left joins. W3 received the concrete operator IDs, ordered `inputRefs` use, strict structured argument schemas, public spec classes and function signatures. `AppendSpec` stays runtime-only and no `QueryBatch` is persisted.
 
+## B05 error-envelope adapter
+
+`advanced_error_page_support.dart` and `advanced_structured_operator_adapter.dart` implement a structural record adapter matching W3's injection signature without importing W3's stage-local DTO. It validates the exact allowed safe-code set, row/column coordinates, unique coordinates, masked `NullValue` placeholders, 4,096 issue cap, and existing row/byte bounds. The `handle(TransformStep, List<AdvancedErrorPage>, OperationContext)` dispatcher strictly decodes the eight W2 structured operators.
+
+- Append remaps each issue by cumulative row offset, applies a common nullable mask schema across inputs, preserves partial state, and fails typed if total issues exceed the cap.
+- Inner/left join rejects issues in join keys, maps retained left issues to every fanout output row, maps right issues through the deterministic `join:right:<columnId>` output ID, and fails typed if output issue expansion exceeds 4,096 or mapping memory exceeds budget. Full join is rejected by the S02 adapter while the legacy low-level operation remains unchanged.
+- Split/combine/replace fail typed if an issue affects a selected source/target, while retaining safe same-row issues in unaffected columns. Group/pivot/unpivot fail typed whenever issue remapping would cross row-changing semantics.
+- Every successful result remasks issue cells and returns its issue list in the record envelope. No error-bearing page is handed to the evaluator as a bare batch.
+- Authored envelope cases are in `advanced_error_page_adapter_test.dart`: append row offsets and partial propagation, join fanout/right-column remap, issue-bearing key denial, actual null vs masked error, duplicate/overflow rejection. Tests remain NOT RUN.
+
 ## Static evidence
 
 - Toolchain: official Flutter 3.50.3 / Dart 3.14.3 at `/workspace/work/sdk/extracted/flutter/bin`.
