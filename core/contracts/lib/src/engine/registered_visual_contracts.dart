@@ -53,7 +53,9 @@ final class RegisteredVisualLease {
     required this.expiresAt,
   }) : results = List<QueryResultRef>.unmodifiable(results.take(257)),
        data = _VisualPayloadFreezer().freeze(data),
-       selections = List<VisualSelectionHandle>.unmodifiable(selections.take(2001)) {
+       selections = List<VisualSelectionHandle>.unmodifiable(
+         selections.take(2001),
+       ) {
     if (visualId.isEmpty ||
         visualRevision < 1 ||
         projectId.isEmpty ||
