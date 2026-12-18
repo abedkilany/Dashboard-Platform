@@ -102,6 +102,39 @@ final class TableProjection {
     ]);
   }
 
+  /// Emits only the authorized, bounded table projection for visual rendering.
+  VisualData toVisualData() {
+    final rows = List<List<TypedValue>>.unmodifiable(
+      List<List<TypedValue>>.generate(
+        rowCount,
+        (row) => List<TypedValue>.unmodifiable(
+          List<TypedValue>.generate(
+            columns.length,
+            (column) => cell(row, column),
+          ),
+        ),
+      ),
+    );
+    final state = partial
+        ? 'partial'
+        : rowCount == 0
+        ? 'empty'
+        : 'ready';
+    return VisualData(
+      schemaVersion: 1,
+      fields: Map<String, Object?>.unmodifiable(<String, Object?>{
+        'visualSchema': 1,
+        'kind': 'table',
+        'state': state,
+        'complete': !partial,
+        'columns': columns,
+        'rows': rows,
+        'warnings': batch.warnings,
+        'wasCapped': wasCapped,
+      }),
+    );
+  }
+
   TableProjection sortRowsBy(ColumnId columnId, {required bool ascending}) {
     if (!sortingAvailable) {
       throw const TableProjectionException(

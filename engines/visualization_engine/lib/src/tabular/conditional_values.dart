@@ -54,6 +54,11 @@ int _compareDecimal(String left, String right) {
 }
 
 ({String whole, String fraction, bool negative}) _parseDecimal(String value) {
+  if (value.length > 512) {
+    throw const ConditionalRuleException(
+      'Decimal value exceeds 512 characters.',
+    );
+  }
   if (!RegExp(r'^[+-]?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$').hasMatch(value)) {
     throw const ConditionalRuleException('Decimal value is not canonical.');
   }

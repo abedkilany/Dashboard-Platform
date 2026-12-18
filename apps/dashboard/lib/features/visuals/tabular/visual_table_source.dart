@@ -1,6 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:flutter/material.dart';
 
+import 'visual_cell_style.dart';
 import 'visual_table_sort.dart';
 
 typedef TableCellFormatter = String Function(
@@ -8,18 +9,6 @@ typedef TableCellFormatter = String Function(
   FormatSpec format,
   LocaleTag locale,
 );
-
-typedef VisualCellStyleResolver = VisualCellStyle? Function(
-  ColumnId columnId,
-  TypedValue value,
-);
-
-final class VisualCellStyle {
-  const VisualCellStyle({this.textColor, this.fillColor});
-
-  final String? textColor;
-  final String? fillColor;
-}
 
 final class VisualTableDataSource extends DataTableSource {
   VisualTableDataSource._({
@@ -43,8 +32,9 @@ final class VisualTableDataSource extends DataTableSource {
     LocaleTag locale,
     TableCellFormatter formatValue,
     VisualCellStyleResolver resolveConditionalStyle,
-    void Function(int resultRowIndex, bool selected)? onSelectionChanged,
-  ) {
+    void Function(int resultRowIndex, bool selected)? onSelectionChanged, {
+    bool wasCapped = false,
+  }) {
     final ids = batch.columns.map((column) => column.id).toList();
     if (ids.toSet().length != ids.length) {
       return VisualTableDataSource._failed(
@@ -72,7 +62,9 @@ final class VisualTableDataSource extends DataTableSource {
     }
     final visible = visibleSlots.take(maxColumns).toList();
     final capped =
-        batch.rows.length > maxRows || visibleSlots.length > maxColumns;
+        wasCapped ||
+        batch.rows.length > maxRows ||
+        visibleSlots.length > maxColumns;
     final rows = batch.rows.take(maxRows).toList(growable: false);
     return VisualTableDataSource._(
       columns: visible

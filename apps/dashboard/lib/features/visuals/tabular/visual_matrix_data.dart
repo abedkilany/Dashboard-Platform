@@ -32,6 +32,88 @@ final class MatrixViewData {
     }
   }
 
+  factory MatrixViewData.fromVisualData(VisualData data) {
+    const expectedFields = <String>{
+      'visualSchema',
+      'kind',
+      'state',
+      'complete',
+      'rowHeaders',
+      'columnHeaders',
+      'cells',
+      'rowTotals',
+      'columnTotals',
+      'grandTotal',
+      'aggregation',
+    };
+    final fields = data.fields;
+    if (data.schemaVersion != 1 ||
+        fields.keys.toSet().difference(expectedFields).isNotEmpty ||
+        expectedFields.difference(fields.keys.toSet()).isNotEmpty ||
+        fields['visualSchema'] != 1 ||
+        fields['kind'] != 'matrix' ||
+        fields['complete'] != true ||
+        (fields['state'] != 'ready' && fields['state'] != 'empty')) {
+      throw const FormatException(
+        'Unsupported or incomplete matrix visual data.',
+      );
+    }
+
+    final rowHeaders = _typedValues(fields['rowHeaders'], 'rowHeaders');
+    final columnHeaders = _typedValues(
+      fields['columnHeaders'],
+      'columnHeaders',
+    );
+    final rawCells = fields['cells'];
+    if (rawCells is! List) {
+      throw const FormatException('Matrix cells must be a list.');
+    }
+    final cells = <List<TypedValue>>[];
+    for (final rawRow in rawCells) {
+      cells.add(_typedValues(rawRow, 'cells row'));
+    }
+    final rowTotals = _typedValues(fields['rowTotals'], 'rowTotals');
+    final columnTotals = _typedValues(fields['columnTotals'], 'columnTotals');
+    final grandTotal = fields['grandTotal'];
+    final aggregation = fields['aggregation'];
+    if (grandTotal is! TypedValue ||
+        aggregation is! String ||
+        !const <String>{'sum', 'count', 'minimum', 'maximum'}.contains(
+          aggregation,
+        )) {
+      throw const FormatException('Matrix total or aggregation is invalid.');
+    }
+    if ((fields['state'] == 'ready' &&
+            (rowHeaders.isEmpty || columnHeaders.isEmpty)) ||
+        (fields['state'] == 'empty' &&
+            rowHeaders.isNotEmpty &&
+            columnHeaders.isNotEmpty)) {
+      throw const FormatException(
+        'Matrix empty/ready state does not match its axes.',
+      );
+    }
+    if (rowHeaders.length > 30 ||
+        columnHeaders.length > 30 ||
+        cells.length != rowHeaders.length ||
+        cells.any((row) => row.length != columnHeaders.length) ||
+        rowTotals.length != rowHeaders.length ||
+        columnTotals.length != columnHeaders.length) {
+      throw const FormatException(
+        'Matrix cells and totals do not match the axes.',
+      );
+    }
+    return MatrixViewData(
+      rowHeaders: rowHeaders,
+      columnHeaders: columnHeaders,
+      cells: cells,
+      rowTotals: rowTotals,
+      columnTotals: columnTotals,
+      grandTotal: grandTotal,
+      aggregation: aggregation,
+      complete: true,
+    );
+  }
+
   final List<TypedValue> rowHeaders;
   final List<TypedValue> columnHeaders;
   final List<List<TypedValue>> cells;
@@ -40,4 +122,11 @@ final class MatrixViewData {
   final TypedValue grandTotal;
   final String aggregation;
   final bool complete;
+}
+
+List<TypedValue> _typedValues(Object? raw, String label) {
+  if (raw is! List || raw.any((value) => value is! TypedValue)) {
+    throw FormatException('Matrix $label must contain typed values.');
+  }
+  return raw.cast<TypedValue>();
 }

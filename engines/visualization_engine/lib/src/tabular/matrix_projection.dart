@@ -4,7 +4,7 @@ import '../format/format_configuration.dart';
 import 'matrix_aggregation.dart';
 import 'matrix_projection_exception.dart';
 
-/// Grouped bounded matrix with declared aggregation and exact presentation totals.
+/// Grouped bounded matrix with exact presentation totals.
 final class MatrixProjection {
   MatrixProjection._({
     required this.rowHeaders,
@@ -41,14 +41,20 @@ final class MatrixProjection {
     }
     final boundIds = <ColumnId>{rowColumnId, columnColumnId, valueColumnId};
     final format = FormatConfiguration.fromSpec(valueFormat);
-    if (aggregation == MatrixAggregation.sum &&
-        format.kind == FieldFormatKind.currency) {
+    final requiresCurrencyCode =
+        aggregation == MatrixAggregation.sum &&
+        format.kind == FieldFormatKind.currency;
+    if (requiresCurrencyCode) {
       if (currencyCodeColumnId == null) {
         throw const MatrixProjectionException(
           'Currency totals need a bound currency-code column.',
         );
       }
       boundIds.add(currencyCodeColumnId);
+    } else if (currencyCodeColumnId != null) {
+      throw const MatrixProjectionException(
+        'Currency-code bindings are only valid for currency sum totals.',
+      );
     }
     if (boundIds.any((id) => !authorizedBindingColumnIds.contains(id))) {
       throw const MatrixProjectionException(
@@ -78,9 +84,15 @@ final class MatrixProjection {
     final rowIndex = indices[rowColumnId]!;
     final columnIndex = indices[columnColumnId]!;
     final valueIndex = indices[valueColumnId]!;
-    final currencyIndex = currencyCodeColumnId == null
-        ? null
-        : indices[currencyCodeColumnId];
+    final currencyIndex = requiresCurrencyCode
+        ? indices[currencyCodeColumnId!]!
+        : null;
+    if (currencyIndex != null &&
+        batch.columns[currencyIndex].logicalType.toLowerCase() != 'text') {
+      throw const MatrixProjectionException(
+        'Currency-code binding must be a text column.',
+      );
+    }
     final rowHeaders = <TypedValue>[];
     final columnHeaders = <TypedValue>[];
     final rowKeys = <String, int>{};
@@ -118,8 +130,7 @@ final class MatrixProjection {
       }
     }
 
-    if (aggregation == MatrixAggregation.sum &&
-        format.kind == FieldFormatKind.currency &&
+    if (currencyCodes.isNotEmpty &&
         (currencyCodes.length != 1 ||
             currencyCodes.single != format.currencyCode)) {
       throw const MatrixProjectionException(
@@ -180,6 +191,51 @@ final class MatrixProjection {
 
   TypedValue cellAt(int row, int column) =>
       _cells[_CellKey(row, column)] ?? const NullValue();
+
+  /// Emits the bounded, complete visual DTO consumed by authorized rendering.
+  /// A partial/continued QueryBatch cannot reach this projection.
+  VisualData toVisualData() {
+    final cells = List<List<TypedValue>>.unmodifiable(
+      List<List<TypedValue>>.generate(
+        rowHeaders.length,
+        (row) => List<TypedValue>.unmodifiable(
+          List<TypedValue>.generate(columnHeaders.length, (column) {
+            return cellAt(row, column);
+          }),
+        ),
+      ),
+    );
+    final rowTotals = List<TypedValue>.unmodifiable(
+      List<TypedValue>.generate(
+        rowHeaders.length,
+        (index) => this.rowTotals[index]!,
+      ),
+    );
+    final columnTotals = List<TypedValue>.unmodifiable(
+      List<TypedValue>.generate(
+        columnHeaders.length,
+        (index) => this.columnTotals[index]!,
+      ),
+    );
+    final state =
+        rowHeaders.isEmpty || columnHeaders.isEmpty ? 'empty' : 'ready';
+    return VisualData(
+      schemaVersion: 1,
+      fields: Map<String, Object?>.unmodifiable(<String, Object?>{
+        'visualSchema': 1,
+        'kind': 'matrix',
+        'state': state,
+        'complete': true,
+        'rowHeaders': rowHeaders,
+        'columnHeaders': columnHeaders,
+        'cells': cells,
+        'rowTotals': rowTotals,
+        'columnTotals': columnTotals,
+        'grandTotal': grandTotal,
+        'aggregation': aggregation.name,
+      }),
+    );
+  }
 }
 
 final class _CellKey {
