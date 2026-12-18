@@ -6,6 +6,7 @@ export 'src/engine/engine_port_types.dart';
 export 'src/engine/engine_ports.dart';
 export 'src/engine/read_authority_contracts.dart';
 export 'src/engine/structured_transformation_ports.dart';
+export 'src/engine/tls_certificate_consent.dart';
 export 'src/operation/cancellation_token.dart';
 export 'src/operation/operation_context.dart';
 export 'src/profiles/connection_parameter_value.dart';
