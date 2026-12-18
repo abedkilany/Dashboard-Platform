@@ -92,7 +92,10 @@ void main() {
     );
     expect(page.hasErrors, isTrue);
     expect(page.issues.single.columnId, 'a');
-    expect(page.maskedBatchForErrorAwareProcessing.rows.single[1], isA<NullValue>());
+    expect(
+      page.maskedBatchForErrorAwareProcessing.rows.single[1],
+      isA<NullValue>(),
+    );
     expect(page.requireCleanBatch, throwsStateError);
     final clean = ErrorAwareResultPage(maskedBatch: _batch(), issues: []);
     expect(clean.requireCleanBatch().rows.single.first, isA<NullValue>());
@@ -102,9 +105,19 @@ void main() {
   test('R2 duplicate, unknown, out-of-range and unmasked issues reject', () {
     for (final issues in [
       const [_issue, _issue],
-      const [ResultCellIssue(rowIndex: 0, columnId: 'missing', code: 'operator.error')],
-      const [ResultCellIssue(rowIndex: 1, columnId: 'a', code: 'operator.error')],
-      const [ResultCellIssue(rowIndex: 0, columnId: 'a', code: 'raw.provider.error')],
+      const [
+        ResultCellIssue(
+          rowIndex: 0,
+          columnId: 'missing',
+          code: 'operator.error',
+        ),
+      ],
+      const [
+        ResultCellIssue(rowIndex: 1, columnId: 'a', code: 'operator.error'),
+      ],
+      const [
+        ResultCellIssue(rowIndex: 0, columnId: 'a', code: 'raw.provider.error'),
+      ],
     ]) {
       expect(
         () => ErrorAwareResultPage(maskedBatch: _batch(), issues: issues),
@@ -137,45 +150,56 @@ void main() {
     );
   });
 
-  test('R2 page continuation is incomplete and lease keeps database tuples', () {
-    final page = ErrorAwareResultPage(
-      maskedBatch: _batch(cursor: 'next-page'),
-      issues: [],
-    );
-    expect(page.complete, isFalse);
-    expect(
-      _lease(page, schemas: [_schema('database-a'), _schema('database-b')])
-          .schemas,
-      hasLength(2),
-    );
-    expect(
-      () => _lease(page, schemas: [_schema('database-a'), _schema('database-a')]),
-      throwsArgumentError,
-    );
-  });
+  test(
+    'R2 page continuation is incomplete and lease keeps database tuples',
+    () {
+      final page = ErrorAwareResultPage(
+        maskedBatch: _batch(cursor: 'next-page'),
+        issues: [],
+      );
+      expect(page.complete, isFalse);
+      expect(
+        _lease(
+          page,
+          schemas: [_schema('database-a'), _schema('database-b')],
+        ).schemas,
+        hasLength(2),
+      );
+      expect(
+        () => _lease(
+          page,
+          schemas: [_schema('database-a'), _schema('database-a')],
+        ),
+        throwsArgumentError,
+      );
+    },
+  );
 
-  test('R2 derived error and column scope require lineage; preview cannot derive', () {
-    final page = ErrorAwareResultPage(
-      maskedBatch: _batch(),
-      issues: const [_issue],
-    );
-    expect(_lease(page).parentResults, hasLength(1));
-    expect(() => _lease(page, parents: []), throwsArgumentError);
-    expect(() => _lease(page, columns: {'b'}), throwsArgumentError);
-    expect(
-      () => _lease(page, intent: ResultReadIntent.preview),
-      throwsArgumentError,
-    );
-    final clean = ErrorAwareResultPage(maskedBatch: _batch(), issues: []);
-    expect(
-      () => _lease(clean, intent: ResultReadIntent.preview),
-      throwsArgumentError,
-    );
-    expect(
-      _lease(clean, intent: ResultReadIntent.preview, parents: []).intent,
-      ResultReadIntent.preview,
-    );
-  });
+  test(
+    'R2 derived error and column scope require lineage; preview cannot derive',
+    () {
+      final page = ErrorAwareResultPage(
+        maskedBatch: _batch(),
+        issues: const [_issue],
+      );
+      expect(_lease(page).parentResults, hasLength(1));
+      expect(() => _lease(page, parents: []), throwsArgumentError);
+      expect(() => _lease(page, columns: {'b'}), throwsArgumentError);
+      expect(
+        () => _lease(page, intent: ResultReadIntent.preview),
+        throwsArgumentError,
+      );
+      final clean = ErrorAwareResultPage(maskedBatch: _batch(), issues: []);
+      expect(
+        () => _lease(clean, intent: ResultReadIntent.preview),
+        throwsArgumentError,
+      );
+      expect(
+        _lease(clean, intent: ResultReadIntent.preview, parents: []).intent,
+        ResultReadIntent.preview,
+      );
+    },
+  );
 
   test('R2 visual snapshot recursively copies mutable nested payload', () {
     final point = <String, Object?>{'value': 5};
@@ -194,25 +218,31 @@ void main() {
     expect(() => storedPoint['value'] = 8, throwsUnsupportedError);
   });
 
-  test('R2 visual shape rejects fixture, nonfinite and duplicate selections', () {
-    VisualData data(Object? value, String state) => VisualData(
-      schemaVersion: 1,
-      fields: {'state': state, 'kind': 'line', 'value': value},
-    );
-    expect(() => _visual(data(1, 'fixture')), throwsArgumentError);
-    expect(() => _visual(data(double.nan, 'ready')), throwsArgumentError);
-    final selection = VisualSelectionHandle(
-      elementKey: '["chart","revenue",0]',
-      ref: VisualSelectionRef('fixture_selection_001'),
-    );
-    expect(
-      () => _visual(data(1, 'ready'), selections: [selection, selection]),
-      throwsArgumentError,
-    );
-    expect(
-      _visual(data(1, 'ready'), selections: [selection]).selections.single.ref.value,
-      'fixture_selection_001',
-    );
-    expect(() => RegisteredVisualRef('bad'), throwsArgumentError);
-  });
+  test(
+    'R2 visual shape rejects fixture, nonfinite and duplicate selections',
+    () {
+      VisualData data(Object? value, String state) => VisualData(
+        schemaVersion: 1,
+        fields: {'state': state, 'kind': 'line', 'value': value},
+      );
+      expect(() => _visual(data(1, 'fixture')), throwsArgumentError);
+      expect(() => _visual(data(double.nan, 'ready')), throwsArgumentError);
+      final selection = VisualSelectionHandle(
+        elementKey: '["chart","revenue",0]',
+        ref: VisualSelectionRef('fixture_selection_001'),
+      );
+      expect(
+        () => _visual(data(1, 'ready'), selections: [selection, selection]),
+        throwsArgumentError,
+      );
+      expect(
+        _visual(
+          data(1, 'ready'),
+          selections: [selection],
+        ).selections.single.ref.value,
+        'fixture_selection_001',
+      );
+      expect(() => RegisteredVisualRef('bad'), throwsArgumentError);
+    },
+  );
 }
