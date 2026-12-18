@@ -94,6 +94,7 @@ List<String>? _safePathSegments(String path) {
       final value = Uri.decodeComponent(part);
       if (value.isEmpty || value == '.' || value == '..' ||
           value.contains('/') || value.contains('\\') ||
+          value.contains('%') ||
           value.contains(RegExp(r'[\r\n\x00]'))) return null;
       decoded.add(value);
     }
@@ -101,6 +102,58 @@ List<String>? _safePathSegments(String path) {
     return null;
   }
   return decoded;
+}
+
+/// Stateful response accounting for one authenticated pagination operation.
+/// The caller must resolve auth afresh for the profile generation and must
+/// disable automatic redirects so every hop can pass [isAllowedApiRedirect].
+final class ApiPaginationGuard {
+  ApiPaginationGuard({
+    this.maxPages = 100,
+    this.maxRows = 100000,
+    this.maxTotalBytes = 64 * 1024 * 1024,
+  }) {
+    if (maxPages < 1 || maxRows < 1 || maxTotalBytes < 1) {
+      throw const ApiPolicyException('invalid_pagination_budget');
+    }
+  }
+
+  final int maxPages;
+  final int maxRows;
+  final int maxTotalBytes;
+  final Set<String> _seenNextTokens = <String>{};
+  int _pages = 0;
+  int _rows = 0;
+  int _bytes = 0;
+
+  int get pagesRead => _pages;
+  int get rowsRead => _rows;
+  int get bytesRead => _bytes;
+
+  /// Returns true when the source has another page. Repeated opaque cursors
+  /// fail closed instead of looping or accidentally replaying cached rows.
+  bool recordPage({
+    required int responseBytes,
+    required int rowCount,
+    required String? nextToken,
+  }) {
+    if (_pages >= maxPages || responseBytes < 0 || rowCount < 0 ||
+        responseBytes > maxTotalBytes - _bytes ||
+        rowCount > maxRows - _rows) {
+      throw const ApiPolicyException('pagination_budget');
+    }
+    enforceApiResponseLimit(responseBytes);
+    _pages++;
+    _bytes += responseBytes;
+    _rows += rowCount;
+    if (nextToken == null) return false;
+    if (nextToken.isEmpty || nextToken.length > maxApiPageTokenChars ||
+        nextToken.contains(RegExp(r'[\r\n\x00]')) ||
+        !_seenNextTokens.add(nextToken)) {
+      throw const ApiPolicyException('invalid_or_repeated_page_token');
+    }
+    return true;
+  }
 }
 
 /// Enforces a byte ceiling before a transport or decoder retains a body.

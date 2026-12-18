@@ -53,6 +53,22 @@ void main() {
     expect(isAllowedApiRedirect(base, Uri.parse('https://evil.test/v1/next')), isFalse);
     expect(isAllowedApiRedirect(base, Uri.parse('https://api.example.test/v10/next')), isFalse);
     expect(isAllowedApiRedirect(base, Uri.parse('https://api.example.test/v1/%2e%2e/admin')), isFalse);
+    expect(isAllowedApiRedirect(base, Uri.parse('https://api.example.test/v1/%252e%252e/admin')), isFalse);
+  });
+
+  test('pagination guard bounds aggregate pages, rows, bytes, and repeated cursors', () {
+    final guard = ApiPaginationGuard(maxPages: 2, maxRows: 3, maxTotalBytes: 12);
+    expect(guard.recordPage(responseBytes: 5, rowCount: 2, nextToken: 'opaque-1'), isTrue);
+    expect(guard.pagesRead, 1);
+    expect(guard.rowsRead, 2);
+    expect(guard.bytesRead, 5);
+    expect(() => guard.recordPage(responseBytes: 5, rowCount: 1, nextToken: 'opaque-1'),
+        throwsA(isA<ApiPolicyException>()));
+
+    final rowLimit = ApiPaginationGuard(maxPages: 2, maxRows: 2, maxTotalBytes: 12);
+    rowLimit.recordPage(responseBytes: 4, rowCount: 2, nextToken: 'next');
+    expect(() => rowLimit.recordPage(responseBytes: 4, rowCount: 1, nextToken: null),
+        throwsA(isA<ApiPolicyException>()));
   });
 
   test('bounds responses and diagnostics contain no request data', () {
