@@ -60,6 +60,35 @@ void main() {
       expect(result.toVisualData().fields['chartSchema'], 1);
     });
 
+    test('projects an area series while preserving explicit null gaps', () {
+      final result = preparer.prepare(
+        _batch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+            QueryColumn(id: 'value', name: 'Value', logicalType: 'decimal'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[TextValue('A'), DecimalValue('2.5')],
+            <TypedValue>[TextValue('B'), NullValue()],
+          ],
+        ),
+        ChartSpec(
+          kind: ChartKind.area,
+          categoryColumnId: 'category',
+          series: const <ChartSeriesSpec>[
+            ChartSeriesSpec(
+              id: 'value',
+              label: 'Value',
+              valueColumnId: 'value',
+            ),
+          ],
+        ),
+      );
+
+      expect(result.series.single.points.map((point) => point.value), [2.5, null]);
+      expect(result.state, ChartDataState.ready);
+    });
+
     test('rejects a missing bound column instead of widening the result', () {
       final data = _batch(
         columns: const <QueryColumn>[
@@ -92,6 +121,38 @@ void main() {
             ChartErrorCode.missingColumn,
           ),
         ),
+      );
+    });
+
+    test('projects column values without changing signed source values', () {
+      final result = preparer.prepare(
+        _batch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+            QueryColumn(id: 'value', name: 'Value', logicalType: 'integer'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[TextValue('Loss'), IntegerValue(-2)],
+            <TypedValue>[TextValue('Zero'), IntegerValue(0)],
+            <TypedValue>[TextValue('Gain'), IntegerValue(3)],
+          ],
+        ),
+        ChartSpec(
+          kind: ChartKind.column,
+          categoryColumnId: 'category',
+          series: const <ChartSeriesSpec>[
+            ChartSeriesSpec(
+              id: 'value',
+              label: 'Value',
+              valueColumnId: 'value',
+            ),
+          ],
+        ),
+      );
+
+      expect(
+        result.series.single.points.map((point) => point.value),
+        <double?>[-2, 0, 3],
       );
     });
 
@@ -143,6 +204,54 @@ void main() {
       );
       expect(zero.state, ChartDataState.empty);
       expect(zero.series.single.points, hasLength(2));
+    });
+
+    test('applies pie value rules to donut charts', () {
+      final spec = ChartSpec(
+        kind: ChartKind.donut,
+        categoryColumnId: 'category',
+        series: const <ChartSeriesSpec>[
+          ChartSeriesSpec(
+            id: 'amount',
+            label: 'Amount',
+            valueColumnId: 'value',
+          ),
+        ],
+      );
+      const columns = <QueryColumn>[
+        QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+        QueryColumn(id: 'value', name: 'Value', logicalType: 'integer'),
+      ];
+
+      final zero = preparer.prepare(
+        _batch(
+          columns: columns,
+          rows: const <List<TypedValue>>[
+            <TypedValue>[TextValue('A'), IntegerValue(0)],
+          ],
+        ),
+        spec,
+      );
+      expect(zero.state, ChartDataState.empty);
+
+      expect(
+        () => preparer.prepare(
+          _batch(
+            columns: columns,
+            rows: const <List<TypedValue>>[
+              <TypedValue>[TextValue('A'), IntegerValue(-1)],
+            ],
+          ),
+          spec,
+        ),
+        throwsA(
+          isA<ChartDataException>().having(
+            (error) => error.code,
+            'code',
+            ChartErrorCode.invalidPieValue,
+          ),
+        ),
+      );
     });
 
     test('rejects point-budget overflow without sampling or truncation', () {
