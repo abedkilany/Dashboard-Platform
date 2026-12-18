@@ -13,6 +13,7 @@ export 'src/format/locale_profile.dart';
 export 'src/format/typed_value_formatter.dart';
 export 'src/registry/advanced_visual_registry.dart';
 export 'src/registry/authorized_visualization_adapter.dart';
+export 'src/registry/registered_visual_registry.dart';
 export 'src/registry/declarative_visual_validator.dart';
 export 'src/registry/declarative_visual_types.dart';
 export 'src/registry/visual_generation_gate.dart';
