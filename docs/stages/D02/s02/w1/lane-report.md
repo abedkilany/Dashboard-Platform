@@ -15,7 +15,7 @@ Status: **PARTIAL**. This checkpoint reuses the completed S01 connection work an
 - F112: the host validates canonical Base64 DER, SHA-256, certificate validity and one-attempt expiry; applies the verified certificate through `SqlConnectionStringBuilder.ServerCertificate`; and removes its per-user temporary certificate file immediately after TLS open. The actual principal must be known and match before a session is registered. `TrustServerCertificate=true` is rejected.
 - F001/F002: connect frames are limited to the exact R1 fields. Mutable Dart credential/frame buffers and host DER/password byte buffers are cleared promptly. Immutable JSON/base64/password strings cannot be guaranteed zeroized; references are dropped after send/open.
 - F001/F002: added a bounded fixed dispatcher with strict UTF-8 framing, duplicate/unknown-key rejection, unique request correlation, typed failures, a 32-request cap, and a per-session `OperationGate`. Cancellation is scoped to the exact active request, host session and generation; `close` serializes disposal with in-flight catalog/grant operations.
-- The host dispatcher, frame codec, payload validator and request lifecycle are separate W1-granted files (currently 39, 38, 106, 167 and 169 lines respectively); no file exceeds the governance 250-line review target, so no size exception is needed.
+- The host dispatcher, frame codec, payload validator and request lifecycle are separate W1-granted files (39, 38, 106, 178 and 169 lines respectively); the final tip `81cccf904eaa890d2f437ba5e34d063cd0e4cecf` passed the approved-main ownership guard with 16 changed paths and `git diff --check`; no file exceeds the governance 250-line review target.
 - F001/F002: added the Windows self-contained .NET 10 project with Microsoft.Data.SqlClient `8.0.0` as the owner-directed source candidate. The `ServerCertificate` API was verified from the official `dotnet/SqlClient` `v8.0.0` source (`SqlConnectionStringBuilder.cs`, blob `60e437bbc69678966f23054ebdbcc9e88a0c1f34`). Package restore, license/advisory closure and RID evidence remain pending.
 - F112: authored Dart trusted-port serialization/default-deny cases and a native malformed-pin case. These are source only; they were not run.
 
@@ -29,5 +29,5 @@ Status: **PARTIAL**. This checkpoint reuses the completed S01 connection work an
 ## Verification evidence
 
 - Required ownership guard was run with the trusted script matching approved main and the anchored digest against M before dispatch; it reported `OWNERSHIP OK` with zero worker changes.
-- For the final worker tip, the manager must run the approved-main guard over the full range `M..tip`, independently review changed paths/symlinks and ancestry, and record `git diff --check`.
+- The manager independently reviewed the final range's changed paths, symlinks and ancestry; the guard and `git diff --check` results are recorded above.
 - Tests, static analysis, builds, app launch, DB access and Actions are **NOT RUN**. No PASS or stage acceptance is claimed.
