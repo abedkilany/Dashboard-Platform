@@ -63,20 +63,20 @@ final class PermissionAuthorizationAdapter implements PermissionAuthorizationPor
   ) async {
     try {
       context.checkActive();
-      _validateInput(session, scope, context);
+      this._validateInput(session, scope, context);
       final candidate = await _readCandidate(session, scope, context);
       if (candidate == null) return _refFailure('permission.authority_unavailable');
-      return _serialized(candidate.key, () async {
+      return this._serialized(candidate.key, () async {
         final current = await _readCandidate(session, scope, context);
         if (current == null || current.key != candidate.key ||
             current.policy.revision != candidate.policy.revision ||
             current.generation != candidate.generation ||
             current.identity.principalId != candidate.identity.principalId ||
             current.identity.roleId != candidate.identity.roleId) {
-          _revokeKey(candidate.key);
+          this._revokeKey(candidate.key);
           return _refFailure('permission.authority_changed');
         }
-        if (!_authorizes(current.observed, scope)) {
+        if (!this._authorizes(current.observed, scope)) {
           await _recordRevocation(current, context);
           return _refFailure('permission.grant_unknown_or_denied');
         }
@@ -126,10 +126,10 @@ final class PermissionAuthorizationAdapter implements PermissionAuthorizationPor
     try {
       context.checkActive();
       final registered = _grants[grant.value];
-      if (registered == null || !_sameContext(registered, context)) {
+      if (registered == null || !this._sameContext(registered, context)) {
         return _snapshotFailure('permission.grant_unknown');
       }
-      return _serialized(registered.key, () async {
+      return this._serialized(registered.key, () async {
         final current = await _readCandidate(registered.session, registered.scope, context);
         if (current == null) {
           await _revokeRegistered(registered, context);
@@ -138,18 +138,18 @@ final class PermissionAuthorizationAdapter implements PermissionAuthorizationPor
         if (current.key != registered.key ||
             current.identity.principalId != registered.snapshot.principalId ||
             current.identity.roleId != registered.snapshot.roleId ||
-            !_sameScope(current.policy.scope, registered.scope) ||
+            !this._sameScope(current.policy.scope, registered.scope) ||
             current.policy.revision != registered.snapshot.policyRevision ||
             current.generation != registered.snapshot.generation ||
-            !_authorizes(current.observed, registered.scope)) {
-          _revokeKey(registered.key);
+            !this._authorizes(current.observed, registered.scope)) {
+          this._revokeKey(registered.key);
           if (current != null) await _recordRevocation(current, context);
           return _snapshotFailure('permission.grant_stale_or_revoked');
         }
         final state = await _advance(current, context);
         if (state == null || state.revision != registered.snapshot.grantRevision ||
-            !_sameObservation(current.observed, registered.observation)) {
-          _revokeKey(registered.key);
+            !this._sameObservation(current.observed, registered.observation)) {
+          this._revokeKey(registered.key);
           return _snapshotFailure('permission.grant_revision_changed');
         }
         final now = _clock().toUtc();
@@ -161,9 +161,9 @@ final class PermissionAuthorizationAdapter implements PermissionAuthorizationPor
         if (latest == null || latest.key != registered.key ||
             latest.policy.revision != registered.snapshot.policyRevision ||
             latest.generation != registered.snapshot.generation ||
-            !_sameObservation(latest.observed, registered.observation) ||
-            !_authorizes(latest.observed, registered.scope)) {
-          _revokeKey(registered.key);
+            !this._sameObservation(latest.observed, registered.observation) ||
+            !this._authorizes(latest.observed, registered.scope)) {
+          this._revokeKey(registered.key);
           if (latest != null) await _recordRevocation(latest, context);
           return _snapshotFailure('permission.grant_changed_before_handoff');
         }
@@ -187,36 +187,36 @@ final class PermissionAuthorizationAdapter implements PermissionAuthorizationPor
     final generation = await _generationForSession(session, context);
     final identity = await _identityForSession(session, context);
     if (generation == null || identity == null ||
-        !_knownGeneration(generation, context) ||
+        !this._knownGeneration(generation, context) ||
         identity.principalId.isEmpty ||
         context.principalId == null ||
         context.principalId != identity.principalId ||
         context.roleId != identity.roleId ||
-        !await _isCurrentGeneration(generation, context)) return null;
+        !await this._isCurrentGeneration(generation, context)) return null;
     final policy = await _policies.read(
       profileId: generation.profileId,
       resource: scope.resource,
       context: context,
     );
     if (policy == null || policy.generation != generation ||
-        !_sameScope(policy.scope, scope)) return null;
+        !this._sameScope(policy.scope, scope)) return null;
     final result = await _connector.grants(session, scope.resource, context);
     context.checkActive();
     if (result is EngineFailed<ObservedGrants>) return null;
     final observed = (result as EngineSuccess<ObservedGrants>).value;
-    if (!_sameResource(observed.resource, scope.resource) ||
+    if (!this._sameResource(observed.resource, scope.resource) ||
         observed.schemaVersion != scope.schemaVersion) return null;
-    if (!await _isCurrentGeneration(generation, context)) return null;
+    if (!await this._isCurrentGeneration(generation, context)) return null;
     final latestPolicy = await _policies.read(
       profileId: generation.profileId,
       resource: scope.resource,
       context: context,
     );
     if (latestPolicy == null || latestPolicy.revision != policy.revision ||
-        latestPolicy.generation != generation || !_sameScope(latestPolicy.scope, scope)) {
+        latestPolicy.generation != generation || !this._sameScope(latestPolicy.scope, scope)) {
       return null;
     }
-    final key = _scopeKey(context, session, generation, identity, scope);
+    final key = this._scopeKey(context, session, generation, identity, scope);
     return _Candidate(
       key: key,
       session: session,
@@ -236,11 +236,11 @@ final class PermissionAuthorizationAdapter implements PermissionAuthorizationPor
     final changed = previous != null &&
         (previous.policyRevision != candidate.policy.revision ||
          previous.generation != candidate.generation ||
-         !_sameObservation(previous.observation, candidate.observed));
+         !this._sameObservation(previous.observation, candidate.observed));
     final nextRevision = previous == null ? 1 :
         changed ? previous.revision + 1 : previous.revision;
     if (previous != null && changed) {
-      _revokeKey(candidate.key);
+      this._revokeKey(candidate.key);
       try {
         await _invalidator.invalidate(
           session: candidate.session,
@@ -259,8 +259,8 @@ final class PermissionAuthorizationAdapter implements PermissionAuthorizationPor
     if (reread == null || reread.key != candidate.key ||
         reread.policy.revision != candidate.policy.revision ||
         reread.generation != candidate.generation ||
-        !_sameObservation(reread.observed, candidate.observed) ||
-        !_authorizes(reread.observed, candidate.scope)) return null;
+        !this._sameObservation(reread.observed, candidate.observed) ||
+        !this._authorizes(reread.observed, candidate.scope)) return null;
     final next = _AuthorizationState(
       generation: candidate.generation,
       policyRevision: candidate.policy.revision,
@@ -280,7 +280,7 @@ final class PermissionAuthorizationAdapter implements PermissionAuthorizationPor
       observation: current.observed,
       revision: (previous?.revision ?? 0) + 1,
     );
-    _revokeKey(current.key);
+    this._revokeKey(current.key);
     if (previous != null) {
       try {
         await _invalidator.invalidate(
@@ -304,7 +304,7 @@ final class PermissionAuthorizationAdapter implements PermissionAuthorizationPor
     OperationContext context,
   ) async {
     final previous = _states[registered.key];
-    _revokeKey(registered.key);
+    this._revokeKey(registered.key);
     if (previous == null) return;
     final nextRevision = previous.revision + 1;
     try {

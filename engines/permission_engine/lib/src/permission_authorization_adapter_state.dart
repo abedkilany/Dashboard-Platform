@@ -29,14 +29,14 @@ extension _PermissionAuthorizationAdapterHelpers on PermissionAuthorizationAdapt
 
   bool _sameObservation(ObservedGrants left, ObservedGrants right) {
     if (left.schemaVersion != right.schemaVersion ||
-        !_sameResource(left.resource, right.resource) ||
+        !this._sameResource(left.resource, right.resource) ||
         left.operations.length != right.operations.length ||
         left.evidence.length != right.evidence.length) return false;
     final a = left.operations.map((item) => '${item.operation}:${item.state.name}').toList()..sort();
     final b = right.operations.map((item) => '${item.operation}:${item.state.name}').toList()..sort();
     final ae = left.evidence.map((item) => '${item.kind}:${item.reference}').toList()..sort();
     final be = right.evidence.map((item) => '${item.kind}:${item.reference}').toList()..sort();
-    return _sameStrings(a, b) && _sameStrings(ae, be);
+    return this._sameStrings(a, b) && this._sameStrings(ae, be);
   }
 
   bool _sameStrings(List<String> a, List<String> b) {
@@ -78,7 +78,7 @@ extension _PermissionAuthorizationAdapterHelpers on PermissionAuthorizationAdapt
   }
 
   bool _sameScope(RequiredScope left, RequiredScope right) =>
-      left.schemaVersion == right.schemaVersion && _sameResource(left.resource, right.resource) &&
+      left.schemaVersion == right.schemaVersion && this._sameResource(left.resource, right.resource) &&
       left.operations.length == right.operations.length &&
       (List<String>.of(left.operations)..sort()).join('\u0000') ==
           (List<String>.of(right.operations)..sort()).join('\u0000');
