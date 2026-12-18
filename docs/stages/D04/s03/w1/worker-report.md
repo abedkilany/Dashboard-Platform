@@ -8,6 +8,7 @@
 - Ownership manifest: `docs/ownership/D04-S03.json`, SHA-256 `590f09cad7c4dfa14a78e9eb370e9de33aa955d720f62e62c0e5cac1ccf8487c`; expiry `2026-12-18T18:24:04Z`.
 - Assignment: W1, F018–F025 and F033; basic operator source, tests and this report only.
 - Model: `gpt-6-luna` / high worker override.
+- Source/test commit: `8522dbc3ac6a460574fa9592023e51679817db30` (report recorded in a following docs-only commit).
 
 ## Changes
 
