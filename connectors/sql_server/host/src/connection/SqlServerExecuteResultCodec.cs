@@ -13,7 +13,7 @@ internal static class SqlServerExecuteResultCodec
 {
     private const int MaximumTextChars = 64 * 1024;
 
-    private static async Task<object?> ReadTypedValueAsync(
+    internal static async Task<object?> ReadTypedValueAsync(
         SqlDataReader reader,
         int ordinal,
         string logicalType,
@@ -62,7 +62,7 @@ internal static class SqlServerExecuteResultCodec
         return buffer;
     }
 
-    private static int EstimateJsonBytes(object? value)
+    internal static int EstimateJsonBytes(object? value)
     {
         if (value is not Dictionary<string, object?> item) return 16;
         var raw = item.TryGetValue("value", out var field) ? field : null;

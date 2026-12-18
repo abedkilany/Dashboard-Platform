@@ -67,6 +67,7 @@ ContractPayload _executeFrame(
   OperationContext context, {
   bool includeSessionId = false,
   bool foreignGrant = false,
+  int pageLimit = 10,
 }) {
   final payload = <String, Object?>{
     'planVersion': 2,
@@ -106,7 +107,7 @@ ContractPayload _executeFrame(
         'grantRevision': 1,
       },
     ],
-    'page': <String, Object?>{'limit': 10, 'cursor': null},
+    'page': <String, Object?>{'limit': pageLimit, 'cursor': null},
   };
   if (includeSessionId) payload['sessionId'] = 'caller-session';
   return ContractPayload(
@@ -127,21 +128,29 @@ ContractPayload _executeFrame(
   );
 }
 
-Map<String, Object?> _executeResponse() => <String, Object?>{
+Map<String, Object?> _executeResponse({
+  String? columnId,
+  int rowCount = 1,
+  bool partial = false,
+  String? continuation,
+}) => <String, Object?>{
       'schemaVersion': 2,
       'columns': <Object?>[
         <String, Object?>{
-          'id': _columnId(),
+          'id': columnId ?? _columnId(),
           'name': 'Amount',
           'logicalType': 'integer',
           'nullable': false,
         },
       ],
-      'rows': <Object?>[
-        <Object?>[<String, Object?>{'kind': 'integer', 'value': '42'}],
-      ],
-      'continuation': null,
-      'partial': false,
+      'rows': List<Object?>.generate(
+        rowCount,
+        (index) => <Object?>[
+          <String, Object?>{'kind': 'integer', 'value': '${42 + index}'},
+        ],
+      ),
+      'continuation': continuation,
+      'partial': partial,
       'warnings': <Object?>[],
     };
 

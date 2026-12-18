@@ -288,6 +288,40 @@ void main() {
           'fixture-host-session');
     });
 
+    test('execute rejects oversized or mismatched host pages', () async {
+      for (final response in <Map<String, Object?>>[
+        _executeResponse(rowCount: 2),
+        _executeResponse(columnId: '${_columnId()}_forged'),
+        _executeResponse(partial: true, continuation: 'unsupported-cursor'),
+      ]) {
+        final host = _FixtureHostFactory(executeResponse: response);
+        final profile = _profile(host: 'localhost');
+        final setup = _FixtureSetup(
+          profile,
+          host,
+          resolveExecuteFrame: (session, plan, page, context) async =>
+              EngineResult<ContractPayload>.success(
+            _executeFrame(context, pageLimit: page.limit),
+          ),
+        );
+        final connected = await setup.client.connect(
+          profile,
+          SecretMaterial(utf8.encode('fixture-password')),
+          _context(),
+        ) as EngineSuccess<SessionRef>;
+        final result = await setup.client
+            .execute(
+              connected.value,
+              _authorizedPlan(),
+              _executeContext(),
+              page: const PageRequest(limit: 1),
+            )
+            .toList();
+        expect(result.single, isA<EngineFailed<QueryBatch>>());
+        expect(host.channel.requests.any((request) => request['operation'] == 'execute'), isTrue);
+      }
+    });
+
     test('execute suppresses the page if authority changes after I/O', () async {
       final host = _FixtureHostFactory(executeResponse: _executeResponse());
       final profile = _profile(host: 'localhost');
