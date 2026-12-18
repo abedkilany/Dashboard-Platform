@@ -10,6 +10,23 @@ void main() {
     expect(result, isA<EngineFailed<QueryResultRef>>());
   });
 
+  test('bounds retained result entries and bytes', () async {
+    final registry = RegisteredQueryResults(
+      maxEntries: 1,
+      maxBytes: 4096,
+      reauthorize: (page, context) async => const EngineResult.success(null),
+    );
+    final context = _context();
+    await registry.registerCurrentPage(
+      _page('opaque_result_first_001'), context);
+    final second = await registry.registerCurrentPage(
+      _page('opaque_result_second_001'), context);
+    expect(second, isA<EngineFailed<QueryResultRef>>());
+    expect((second as EngineFailed<QueryResultRef>).failure.code,
+        'result.registry_capacity_exceeded');
+    expect(registry.retainedBytes, lessThanOrEqualTo(4096));
+  });
+
   test('resolves a registered R2 page and refuses lossy R1 lineage downgrade', () async {
     final registry = RegisteredQueryResults(
       reauthorize: (page, context) async => const EngineResult.success(null),

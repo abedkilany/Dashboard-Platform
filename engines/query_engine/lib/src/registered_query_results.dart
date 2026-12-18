@@ -20,13 +20,23 @@ typedef ReauthorizeResultPage = Future<EngineResult<void>> Function(
 final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   RegisteredQueryResults({
     this.reauthorize,
-  });
+    this.maxEntries = 128,
+    this.maxBytes = 128 * 1024 * 1024,
+  }) {
+    if (maxEntries < 1 || maxBytes < 1) {
+      throw ArgumentError('Result registry bounds must be positive.');
+    }
+  }
 
   final ReauthorizeResultPage? reauthorize;
+  final int maxEntries;
+  final int maxBytes;
   final Map<String, _StoredPage> _pages = {};
   final Map<String, (String, String, String?)> _revocationOwners = {};
   final StreamController<QueryResultRevocation> _revocations =
       StreamController<QueryResultRevocation>.broadcast(sync: true);
+  int _retainedBytes = 0;
+  int get retainedBytes => _retainedBytes;
 
   /// Registers only a current root provider/result page after a fresh
   /// authorization decision. Derived page registration is blocked until the
@@ -37,9 +47,11 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   ) async {
     try {
       context.checkActive();
+      final now = DateTime.now().toUtc();
       if (_pages.containsKey(page.ref.value) ||
           !_matchesContext(page, context) ||
-          !page.expiresAt.isAfter(DateTime.now().toUtc()) ||
+          !page.expiresAt.isAfter(now) ||
+          page.expiresAt.isAfter(now.add(const Duration(minutes: 5))) ||
           page.expiresAt.isAfter(context.deadlineUtc) ||
           page.parentResults.isNotEmpty) {
         return _denied('result.registration_denied');
@@ -49,8 +61,14 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
           await authority(page, context) is! EngineSuccess<void>) {
         return _denied('result.current_authority_unavailable');
       }
-      _pages[page.ref.value] = _StoredPage(page: page);
       context.checkActive();
+      _evictExpired(DateTime.now().toUtc());
+      final bytes = page.page.measuredBytes;
+      if (_pages.length >= maxEntries || bytes > maxBytes - _retainedBytes) {
+        return _denied('result.registry_capacity_exceeded');
+      }
+      _pages[page.ref.value] = _StoredPage(page: page);
+      _retainedBytes += bytes;
       return EngineResult.success(page.ref);
     } on Object {
       return _denied('result.registration_denied');
@@ -224,9 +242,20 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
         context.sourceScope.toSet().containsAll(sources);
   }
 
+  void _evictExpired(DateTime nowUtc) {
+    final expired = _pages.values
+        .where((stored) => !stored.page.expiresAt.isAfter(nowUtc))
+        .map((stored) => stored.page.ref.value)
+        .toList();
+    for (final reference in expired) {
+      _revokeTree(reference, QueryResultRevocationReason.expired);
+    }
+  }
+
   void _revokeTree(String value, QueryResultRevocationReason reason) {
     final stored = _pages.remove(value);
     if (stored == null) return;
+    _retainedBytes -= stored.page.page.measuredBytes;
     _revocationOwners[value] = (
       stored.page.projectId,
       stored.page.principalId,
