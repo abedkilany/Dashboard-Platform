@@ -1,9 +1,9 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
-import '../operator_protocol.dart';
 import '../basic/basic_error_aware_operators.dart';
 import '../basic/basic_error_side_channel.dart';
 import '../basic/basic_types.dart';
+import '../operator_protocol.dart';
 import 'structured_transformation_engine.dart';
 
 /// Bridges the shared R2 error-aware result contract to D04's local execution

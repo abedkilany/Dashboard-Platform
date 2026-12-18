@@ -22,10 +22,10 @@ export 'src/interaction/tooltip_access_policy.dart';
 export 'src/tabular/conditional_rule_exception.dart';
 export 'src/tabular/conditional_rule_set.dart';
 export 'src/tabular/conditional_rule_types.dart';
+export 'src/tabular/error_aware_tabular_projectors.dart';
 export 'src/tabular/matrix_aggregation.dart';
 export 'src/tabular/matrix_projection.dart';
 export 'src/tabular/matrix_projection_exception.dart';
-export 'src/tabular/error_aware_tabular_projectors.dart';
 export 'src/tabular/table_projection.dart';
 export 'src/tabular/tabular_visual_projectors.dart';
 
