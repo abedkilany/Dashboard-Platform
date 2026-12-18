@@ -144,7 +144,8 @@ final class RelationalPlanValidator {
       }
     }
     collectSorts(root.ast);
-    if (astSorts.length > 1 ||
+    if ((astSchemaVersion == 2 && astSorts.isNotEmpty && root.ast['op'] != 'sort') ||
+        astSorts.length > 1 ||
         (astSorts.isEmpty && plan.order.isNotEmpty) ||
         (astSorts.length == 1 && astSorts.single.length != plan.order.length)) _fail();
     final orderIds = <String>{};
@@ -156,11 +157,11 @@ final class RelationalPlanValidator {
     }
     final aliases = <String>{};
     for (final aggregate in plan.aggregates) {
-      final checked = _aggregate(aggregate.fields, schema, root.tables);
+      final checked = _aggregate(aggregate.fields, schema, root.tables, root.columns);
       if (!aliases.add(checked['alias']! as String)) _fail();
     }
     for (final filter in plan.filters) {
-      _predicate(filter.fields, schema, params, root.tables, depth: 1, count: count);
+      _predicate(filter.fields, schema, params, root.tables, root.columns, depth: 1, count: count);
     }
     return ValidatedRelationalPlan._(schema.sourceId, schema.revision,
       _deepFreeze(root.ast) as Map<String, Object?>, Map.unmodifiable(params),
@@ -183,14 +184,14 @@ final class RelationalPlanValidator {
         final input = _child(value['input'], schema, params, depth, count);
         final columns = _strings(value['columns']);
         if (columns.isEmpty || columns.toSet().length != columns.length) _fail();
-        for (final id in columns) _columnForScope(id, schema, input.tables);
+        if (!input.columns.containsAll(columns)) _fail();
         return _CheckedNode({'op': op, 'input': input.ast, 'columns': List.unmodifiable(columns)},
           input.tables, columns.toSet(), input.limit);
       case 'filter':
         _keys(value, {'op', 'input', 'predicate'});
         final input = _child(value['input'], schema, params, depth, count);
         final raw = value['predicate']; if (raw is! Map<String, Object?>) _fail();
-        final predicate = _predicate(raw, schema, params, input.tables,
+        final predicate = _predicate(raw, schema, params, input.tables, input.columns,
           depth: depth + 1, count: count);
         return _CheckedNode({'op': op, 'input': input.ast, 'predicate': predicate},
           input.tables, input.columns, input.limit);
@@ -199,10 +200,13 @@ final class RelationalPlanValidator {
         final input = _child(value['input'], schema, params, depth, count);
         final groups = _strings(value['groups']); final measures = _list(value['measures']);
         if (groups.toSet().length != groups.length || measures.isEmpty) _fail();
-        for (final id in groups) _columnForScope(id, schema, input.tables);
+        for (final id in groups) {
+          if (!input.columns.contains(id)) _fail();
+          _columnForScope(id, schema, input.tables);
+        }
         final aliases = <String>{};
         final checked = measures.map((m) {
-          final agg = _aggregate(_map(m), schema, input.tables);
+          final agg = _aggregate(_map(m), schema, input.tables, input.columns);
           final alias = agg['alias']! as String;
           if (groups.contains(alias) || !aliases.add(alias)) _fail();
           return agg;
@@ -238,7 +242,10 @@ final class RelationalPlanValidator {
         final kind = value['kind'];
         if (relation == null || (kind != 'inner' && kind != 'left') ||
             left.tables.contains(relation.rightTable) || right.tables.contains(relation.leftTable) ||
-            !left.tables.contains(relation.leftTable) || !right.tables.contains(relation.rightTable)) _fail();
+            !left.tables.contains(relation.leftTable) || !right.tables.contains(relation.rightTable) ||
+            !left.columns.contains(relation.leftColumn) || !right.columns.contains(relation.rightColumn) ||
+            left.tables.intersection(right.tables).isNotEmpty ||
+            left.columns.intersection(right.columns).isNotEmpty) _fail();
         // Join equality is fixed by the trusted model relation; no caller keys.
         // Child limits do not bound join output because fanout can expand rows.
         return _CheckedNode({'op': op, 'left': left.ast, 'right': right.ast,
@@ -256,7 +263,7 @@ final class RelationalPlanValidator {
   }
 
   Map<String, Object?> _predicate(Map<String, Object?> p, QuerySchemaSnapshot schema,
-      Map<String, TypedValue> params, Set<String> tables,
+      Map<String, TypedValue> params, Set<String> tables, Set<String> availableColumns,
       {required int depth, required void Function() count}) {
     count(); if (depth > maxDepth) _fail();
     final op = p['op']; if (op is! String) _fail();
@@ -264,19 +271,21 @@ final class RelationalPlanValidator {
       _keys(p, {'op', 'args'}); final args = _list(p['args']); if (args.isEmpty) _fail();
       return {'op': op, 'args': List.unmodifiable(args.map((a) {
         if (a is! Map<String, Object?>) _fail();
-        return _predicate(a, schema, params, tables, depth: depth + 1, count: count);
+        return _predicate(a, schema, params, tables, availableColumns, depth: depth + 1, count: count);
       }))};
     }
     if (op == 'not') {
       _keys(p, {'op', 'arg'}); final arg = p['arg']; if (arg is! Map<String, Object?>) _fail();
-      return {'op': op, 'arg': _predicate(arg, schema, params, tables, depth: depth + 1, count: count)};
+      return {'op': op, 'arg': _predicate(arg, schema, params, tables, availableColumns, depth: depth + 1, count: count)};
     }
     final unary = op == 'isNull' || op == 'isNotNull';
     const comparisons = {'eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'in'};
     if (!unary && !comparisons.contains(op)) _fail();
     _keys(p, unary ? {'op', 'columnId'} : (op == 'in'
       ? {'op', 'columnId', 'parameters'} : {'op', 'columnId', 'parameter'}));
-    final id = _string(p['columnId']); final type = _columnForScope(id, schema, tables);
+    final id = _string(p['columnId']);
+    if (!availableColumns.contains(id)) _fail();
+    final type = _columnForScope(id, schema, tables);
     if (unary) return {'op': op, 'columnId': id};
     if (op == 'in') {
       final names = _strings(p['parameters']);
@@ -291,7 +300,7 @@ final class RelationalPlanValidator {
   }
 
   Map<String, Object?> _aggregate(Map<String, Object?> a, QuerySchemaSnapshot schema,
-      Set<String> tables) {
+      Set<String> tables, Set<String> availableColumns) {
     final fn = a['fn']; if (fn is! String) _fail();
     const allowed = {'countRows', 'count', 'countDistinct', 'sum', 'average', 'min', 'max'};
     if (!allowed.contains(fn)) _fail();
@@ -299,7 +308,9 @@ final class RelationalPlanValidator {
     final alias = _string(a['alias']);
     if (alias.length > 128) _fail();
     if (fn == 'countRows') return {'fn': fn, 'alias': alias};
-    final id = _string(a['columnId']); final type = _columnForScope(id, schema, tables);
+    final id = _string(a['columnId']);
+    if (!availableColumns.contains(id)) _fail();
+    final type = _columnForScope(id, schema, tables);
     if ((fn == 'sum' || fn == 'average') && !_numeric(type)) _fail();
     if ((fn == 'min' || fn == 'max') && !_ordered(type)) _fail();
     return {'fn': fn, 'columnId': id, 'alias': alias};
