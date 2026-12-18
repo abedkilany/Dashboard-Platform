@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "stage": "D08",
+  "session": "S03",
+  "branch": "dev/D08/s03/integration",
+  "baselineSha": "566844e6f246d2d80ce32fa9de7c2bc3e5730679",
+  "s02Tip": "d60cf01f339e28cd6c3802d9b143fbffb5ac75c6",
+  "approvedR2Sha": "64bb794015c1f68606b2ad5cbfd36d3dff3a1236",
+  "mainShaAtPreflight": "eeb032affb1cc818d95aab9183bae68bcf8dff55",
+  "contractVersion": "W02-R2-64bb794",
+  "reservationAuthority": "W02/S03 continuation mission: https://github.com/abedkilany/Dashboard-Platform/issues/1#issuecomment-7844362598; D08/S02 scope and worker F-ID/AC mapping: docs/stages/W02/architect/S02/D08.md; X01-X05: docs/stages/W02/architect/S02/cross-stage-binding-r2.md.",
+  "requiredWorkers": ["W1", "W2", "W3"],
+  "timeLimitMinutes": 180,
+  "implementationCutoffMinutes": 165,
+  "testsBuildAppDatabase": "NOT AUTHORIZED",
+  "reservedPaths": [
+    ".github/**",
+    "AGENTS.md",
+    "analysis_options.yaml",
+    "apps/dashboard/lib/app/**",
+    "apps/dashboard/lib/bootstrap/**",
+    "apps/dashboard/lib/localization/**",
+    "apps/dashboard/lib/main.dart",
+    "apps/dashboard/lib/routes/**",
+    "apps/dashboard/lib/theme/**",
+    "apps/dashboard/pubspec.yaml",
+    "core/**",
+    "docs/DEVELOPMENT_PLAN.md",
+    "docs/ENGINEERING_GOVERNANCE.md",
+    "docs/PARALLEL_EXECUTION.md",
+    "docs/checkpoints/**",
+    "docs/g0/**",
+    "docs/ownership/**",
+    "docs/stages/W02/architect/**",
+    "docs/traceability/**",
+    "distribution/**",
+    "engines/visualization_engine/pubspec.yaml",
+    "packages/**",
+    "platforms/**",
+    "pubspec.lock",
+    "pubspec.yaml",
+    "tools/**"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "originalFIds": ["F049", "F071", "F072", "F073", "F074", "F096"],
+      "scope": "Registered error-aware table/matrix projections, bounded multi-result/paging, default registration within owned engine; use authored fixtures for unavailable upstream implementations.",
+      "paths": [
+        "engines/visualization_engine/lib/src/tabular/**",
+        "engines/visualization_engine/lib/src/format/**",
+        "engines/visualization_engine/test/tabular/**",
+        "engines/visualization_engine/test/format/**",
+        "apps/dashboard/lib/features/visuals/tabular/**",
+        "apps/dashboard/lib/features/visuals/format/**",
+        "apps/dashboard/test/features/visuals/tabular/**",
+        "apps/dashboard/test/features/visuals/format/**",
+        "docs/stages/D08/s03/w1/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "originalFIds": ["F075", "F076", "F077", "F078", "F079", "F080", "F081", "F082"],
+      "scope": "X04 chart grammar decoder, typed point binding/selection, chart projections; preserve chart binding semantics and document source blockers.",
+      "paths": [
+        "engines/visualization_engine/lib/src/charts/**",
+        "engines/visualization_engine/test/charts/**",
+        "apps/dashboard/lib/features/visuals/charts/**",
+        "apps/dashboard/test/features/visuals/charts/**",
+        "docs/stages/D08/s03/w2/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "originalFIds": ["F083", "F084", "F085", "F086", "F087", "F088", "F089", "F104"],
+      "scope": "X05 trusted visual registry, bounded cancellation/deadlines, immediate blanking on expiry/revocation, reject forged payloads, region geometry evidence and accessibility case preparation; missing approved assets/flutter_test remain blockers.",
+      "paths": [
+        "engines/visualization_engine/lib/src/advanced/**",
+        "engines/visualization_engine/lib/src/registry/**",
+        "engines/visualization_engine/lib/src/interaction/**",
+        "engines/visualization_engine/test/advanced/**",
+        "engines/visualization_engine/test/registry/**",
+        "engines/visualization_engine/test/interaction/**",
+        "engines/visualization_engine/lib/visualization_engine.dart",
+        "apps/dashboard/lib/features/visuals/advanced/**",
+        "apps/dashboard/lib/features/visuals/registry/**",
+        "apps/dashboard/lib/features/visuals/interaction/**",
+        "apps/dashboard/test/features/visuals/advanced/**",
+        "apps/dashboard/test/features/visuals/interaction/**",
+        "docs/stages/D08/s03/w3/**"
+      ]
+    }
+  ]
+}
