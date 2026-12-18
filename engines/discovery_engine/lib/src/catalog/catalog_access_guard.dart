@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'catalog_batch_sizer.dart';
@@ -96,6 +98,11 @@ final class CatalogAccessGuard {
   ) async {
     try {
       context.checkActive();
+      if (context.principalId == null ||
+          context.principalId!.isEmpty ||
+          context.projectId != generation.projectId) {
+        return null;
+      }
       final issued = await _authorization.authorizeRead(
         session,
         RequiredScope(
@@ -120,20 +127,35 @@ final class CatalogAccessGuard {
           grant.generation.incarnationId == generation.incarnationId &&
           grant.generation.profileRevision == generation.profileRevision &&
           grant.generation.sourceId == generation.sourceId;
-      final sameScope = grant.scope.resource.kind == resource.kind &&
+      final sameScope = grant.scope.schemaVersion == 1 &&
+          grant.scope.resource.kind == resource.kind &&
           grant.scope.resource.id == resource.id &&
           grant.scope.operations.length == 1 &&
           grant.scope.operations.single == operation;
-      final sameCaller = grant.session.value == session.value &&
-          grant.generation.projectId == context.projectId &&
-          (context.principalId == null ||
-              grant.principalId == context.principalId) &&
-          (context.roleId == null || grant.roleId == context.roleId);
+      // A missing principal is not an identity wildcard. A null role means
+      // exactly the no-role scope and must match the issued grant's null role.
+      final sameCaller = context.principalId != null &&
+          context.principalId!.isNotEmpty &&
+          context.projectId == generation.projectId &&
+          grant.session.value == session.value &&
+          grant.generation.projectId == generation.projectId &&
+          grant.generation.profileId == generation.profileId &&
+          grant.generation.incarnationId == generation.incarnationId &&
+          grant.generation.profileRevision == generation.profileRevision &&
+          grant.generation.sourceId == generation.sourceId &&
+          grant.principalId == context.principalId &&
+          grant.roleId == context.roleId;
       final current = grant.expiresAt.isAfter(DateTime.now().toUtc()) &&
           grant.policyRevision > 0 &&
           grant.grantRevision > 0;
       if (!sameGeneration || !sameScope || !sameCaller || !current) return null;
-      return '${grant.policyRevision}:${grant.grantRevision}';
+      // Grant references are intentionally ephemeral per authorization call;
+      // the authority resolves each fresh reference before and after I/O. Bind
+      // the cursor to the stable exact policy/grant revision pair instead.
+      return jsonEncode(<Object?>[
+        grant.policyRevision,
+        grant.grantRevision,
+      ]);
     } catch (_) {
       return null;
     }

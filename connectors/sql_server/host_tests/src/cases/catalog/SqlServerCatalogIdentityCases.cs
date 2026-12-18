@@ -38,20 +38,39 @@ public sealed class SqlServerCatalogIdentityCases
             """);
         var generation = document.RootElement;
         var cursor = SqlServerCatalogCursorRegistry.Create(
-            "session-1", generation, "database-1", "sha256:catalog", 25);
+            "session-1", generation, "schema", "database-1", "sha256:catalog", 25, 50);
 
         Assert.NotEqual("MjU", cursor);
         Assert.True(SqlServerCatalogCursorRegistry.TryResolve(
-            cursor, "session-1", generation, "database-1", "sha256:catalog", out var offset));
+            cursor, "session-1", generation, "schema", "database-1",
+            "sha256:catalog", 50, out var offset));
         Assert.Equal(25, offset);
         Assert.False(SqlServerCatalogCursorRegistry.TryResolve(
-            cursor, "session-2", generation, "database-1", "sha256:catalog", out _));
+            cursor, "session-2", generation, "schema", "database-1",
+            "sha256:catalog", 50, out _));
         Assert.False(SqlServerCatalogCursorRegistry.TryResolve(
-            cursor, "session-1", generation, "database-2", "sha256:catalog", out _));
+            cursor, "session-1", generation, "schema", "database-2",
+            "sha256:catalog", 50, out _));
         Assert.False(SqlServerCatalogCursorRegistry.TryResolve(
-            cursor, "session-1", generation, "database-1", "sha256:changed", out _));
+            cursor, "session-1", generation, "schema", "database-1",
+            "sha256:changed", 50, out _));
         Assert.False(SqlServerCatalogCursorRegistry.TryResolve(
-            "MjU", "session-1", generation, "database-1", "sha256:catalog", out _));
+            cursor, "session-1", generation, "listDatabases", "database-1",
+            "sha256:catalog", 50, out _));
+        Assert.False(SqlServerCatalogCursorRegistry.TryResolve(
+            cursor, "session-1", generation, "schema", "database-1",
+            "sha256:catalog", 25, out _));
+        using var changedGenerationDocument = JsonDocument.Parse("""
+            {"projectId":"project-1","profileId":"profile-1",
+             "incarnationId":"0123456789abcdef0123456789abcdef",
+             "profileRevision":4,"sourceId":"source-1"}
+            """);
+        Assert.False(SqlServerCatalogCursorRegistry.TryResolve(
+            cursor, "session-1", changedGenerationDocument.RootElement,
+            "schema", "database-1", "sha256:catalog", 50, out _));
+        Assert.False(SqlServerCatalogCursorRegistry.TryResolve(
+            "MjU", "session-1", generation, "schema", "database-1",
+            "sha256:catalog", 50, out _));
     }
 
     [Fact]

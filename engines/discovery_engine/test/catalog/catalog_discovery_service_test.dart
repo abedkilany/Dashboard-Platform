@@ -380,13 +380,273 @@ void main() {
       expect(second, isA<EngineFailed<SchemaSnapshot>>());
       expect(connector.schemaCalls, 1);
     });
+
+    test('rejects a catalog cursor when policy revision changes', () async {
+      final connector = TestConnector(schemaPages: _twoSchemaPages());
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(
+          granted: true,
+          changingPolicyBetweenPages: true,
+        ),
+      );
+      final first = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: const PageRequest(limit: 20),
+        context: testContext(),
+      );
+      final cursor = (first as EngineSuccess<SchemaSnapshot>).value.nextCursor!;
+
+      final second = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: PageRequest(limit: 20, cursor: cursor),
+        context: testContext(),
+      );
+
+      expect(second, isA<EngineFailed<SchemaSnapshot>>());
+      expect(connector.schemaCalls, 1);
+    });
+
+    test('rejects a catalog cursor when schema revision changes', () async {
+      final connector = TestConnector(
+        schemaPages: <SchemaSnapshot>[
+          _schemaPage(
+            tableId: 'table-sales',
+            columnId: 'column-sales',
+            fingerprint: 'sha256:whole-catalog',
+            revision: 4,
+            nextCursor: 'provider-cursor-page-2',
+          ),
+          _schemaPage(
+            tableId: 'table-audit',
+            columnId: 'column-audit',
+            fingerprint: 'sha256:whole-catalog',
+            revision: 5,
+          ),
+        ],
+      );
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true),
+      );
+      final first = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: const PageRequest(limit: 20),
+        context: testContext(),
+      );
+      final cursor = (first as EngineSuccess<SchemaSnapshot>).value.nextCursor!;
+
+      final second = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: PageRequest(limit: 20, cursor: cursor),
+        context: testContext(),
+      );
+
+      expect(second, isA<EngineFailed<SchemaSnapshot>>());
+      expect(connector.schemaCalls, 2);
+    });
+
+    test('rejects a child session borrowing a parent session cursor', () async {
+      final connector = TestConnector(schemaPages: _twoSchemaPages());
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true),
+      );
+      final first = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('parent-session'),
+        databaseId: 'database-1',
+        page: const PageRequest(limit: 20),
+        context: testContext(),
+      );
+      final cursor = (first as EngineSuccess<SchemaSnapshot>).value.nextCursor!;
+
+      final second = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('child-session'),
+        databaseId: 'database-1',
+        page: PageRequest(limit: 20, cursor: cursor),
+        context: testContext(),
+      );
+
+      expect(second, isA<EngineFailed<SchemaSnapshot>>());
+      expect(connector.schemaCalls, 1);
+    });
+
+    test('rejects a cursor reused by another principal', () async {
+      final connector = TestConnector(schemaPages: _twoSchemaPages());
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true),
+      );
+      final first = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: const PageRequest(limit: 20),
+        context: testContext(principalId: 'principal-parent'),
+      );
+      final cursor = (first as EngineSuccess<SchemaSnapshot>).value.nextCursor!;
+
+      final second = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: PageRequest(limit: 20, cursor: cursor),
+        context: testContext(principalId: 'principal-child'),
+      );
+
+      expect(second, isA<EngineFailed<SchemaSnapshot>>());
+      expect(connector.schemaCalls, 1);
+    });
+
+    test('treats null role as exact no-role cursor scope', () async {
+      final connector = TestConnector(schemaPages: _twoSchemaPages());
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true),
+      );
+      final first = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: const PageRequest(limit: 20),
+        context: testContext(roleId: null),
+      );
+      final cursor = (first as EngineSuccess<SchemaSnapshot>).value.nextCursor!;
+
+      final second = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: PageRequest(limit: 20, cursor: cursor),
+        context: testContext(roleId: 'role-1'),
+      );
+
+      expect(second, isA<EngineFailed<SchemaSnapshot>>());
+      expect(connector.schemaCalls, 1);
+    });
+
+    test('rejects a cursor when the requested page limit changes', () async {
+      final connector = TestConnector(schemaPages: _twoSchemaPages());
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true),
+      );
+      final first = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: const PageRequest(limit: 20),
+        context: testContext(),
+      );
+      final cursor = (first as EngineSuccess<SchemaSnapshot>).value.nextCursor!;
+
+      final second = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: PageRequest(limit: 19, cursor: cursor),
+        context: testContext(),
+      );
+
+      expect(second, isA<EngineFailed<SchemaSnapshot>>());
+      expect(connector.schemaCalls, 1);
+    });
+
+    test('rejects a missing principal before catalog provider access', () async {
+      final connector = TestConnector();
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true),
+      );
+
+      final result = await service.listDatabases(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        page: const PageRequest(limit: 20),
+        context: testContext(principalId: null),
+      );
+
+      expect(result, isA<EngineFailed<Page<CatalogDatabase>>>());
+      expect(connector.listCalls, 0);
+    });
+
+    test('rejects cross-operation cursor reuse', () async {
+      final connector = TestConnector(
+        databaseNextCursor: 'provider-database-cursor',
+        schemaPages: _twoSchemaPages(),
+      );
+      final service = buildDiscoveryService(
+        connector: connector,
+        permissions: TestPermissions(granted: true),
+      );
+      final first = await service.listDatabases(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        page: const PageRequest(limit: 20),
+        context: testContext(),
+      );
+      final cursor = (first as EngineSuccess<Page<CatalogDatabase>>)
+          .value
+          .nextCursor!;
+
+      final second = await service.schema(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        page: PageRequest(limit: 20, cursor: cursor),
+        context: testContext(),
+      );
+
+      expect(second, isA<EngineFailed<SchemaSnapshot>>());
+      expect(connector.schemaCalls, 0);
+    });
   });
 }
+
+List<SchemaSnapshot> _twoSchemaPages() => <SchemaSnapshot>[
+  _schemaPage(
+    tableId: 'table-sales',
+    columnId: 'column-sales',
+    fingerprint: 'sha256:whole-catalog',
+    nextCursor: 'provider-cursor-page-2',
+  ),
+  _schemaPage(
+    tableId: 'table-audit',
+    columnId: 'column-audit',
+    fingerprint: 'sha256:whole-catalog',
+  ),
+];
 
 SchemaSnapshot _schemaPage({
   required TableId tableId,
   required ColumnId columnId,
   required String fingerprint,
+  int revision = 1,
   String? nextCursor,
 }) {
   final column = SchemaColumn(
@@ -408,7 +668,7 @@ SchemaSnapshot _schemaPage({
     ],
     columns: <SchemaColumn>[column],
     keys: const <SchemaKey>[],
-    revision: 1,
+    revision: revision,
     fingerprint: fingerprint,
     schemaVersion: 2,
     visibility: SchemaVisibility.authorizedSubset,
