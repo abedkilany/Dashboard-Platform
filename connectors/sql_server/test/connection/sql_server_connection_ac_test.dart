@@ -292,7 +292,7 @@ void main() {
       for (final response in <Map<String, Object?>>[
         _executeResponse(rowCount: 2),
         _executeResponse(columnId: '${_columnId()}_forged'),
-        _executeResponse(partial: true, continuation: 'unsupported-cursor'),
+        _executeResponse(partial: true),
       ]) {
         final host = _FixtureHostFactory(executeResponse: response);
         final profile = _profile(host: 'localhost');
@@ -320,6 +320,39 @@ void main() {
         expect(result.single, isA<EngineFailed<QueryBatch>>());
         expect(host.channel.requests.any((request) => request['operation'] == 'execute'), isTrue);
       }
+    });
+
+    test('execute preserves a short final capped page as partial', () async {
+      final host = _FixtureHostFactory(executeResponse: _executeResponse(
+        rowCount: 1,
+        partial: true,
+        warnings: const <String>['query_limit_reached'],
+      ));
+      final profile = _profile(host: 'localhost');
+      final setup = _FixtureSetup(
+        profile,
+        host,
+        resolveExecuteFrame: (session, plan, page, context) async =>
+            EngineResult<ContractPayload>.success(
+          _executeFrame(context, pageLimit: page.limit),
+        ),
+      );
+      final connected = await setup.client.connect(
+        profile,
+        SecretMaterial(utf8.encode('fixture-password')),
+        _context(),
+      ) as EngineSuccess<SessionRef>;
+      final result = await setup.client.execute(
+        connected.value,
+        _authorizedPlan(),
+        _executeContext(),
+        page: const PageRequest(limit: 3),
+      ).toList();
+      expect(result.single, isA<EngineSuccess<QueryBatch>>());
+      final batch = (result.single as EngineSuccess<QueryBatch>).value;
+      expect(batch.partial, isTrue);
+      expect(batch.continuation, isNull);
+      expect(batch.rows, hasLength(1));
     });
 
     test('execute suppresses the page if authority changes after I/O', () async {

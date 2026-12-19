@@ -40,8 +40,17 @@ internal sealed class SqlServerCatalogHostHandler
                 || !ReferenceEquals(session, current))
                 return SqlServerConnectionHostHandler.Failure(requestId, "session_unknown", false);
 
+            if (!await SqlServerPermissionHostHandler.CanReadCatalogAsync(
+                session.Connection, "source", session.Generation.SourceId,
+                session.Generation.SourceId, cancellationToken).ConfigureAwait(false))
+                return SqlServerConnectionHostHandler.Failure(requestId, "catalog_unavailable", false);
+
             var snapshot = await ReadDatabaseSnapshotAsync(
                 session.Connection, cancellationToken).ConfigureAwait(false);
+            if (!await SqlServerPermissionHostHandler.CanReadCatalogAsync(
+                session.Connection, "source", session.Generation.SourceId,
+                session.Generation.SourceId, cancellationToken).ConfigureAwait(false))
+                return SqlServerConnectionHostHandler.Failure(requestId, "catalog_unavailable", false);
             var offset = ResolveOffset(
                 page.Cursor, sessionId, generation, "listDatabases", "databases",
                 snapshot.Fingerprint, page.Limit);
@@ -109,11 +118,19 @@ internal sealed class SqlServerCatalogHostHandler
 
             var database = SqlServerCatalogIdentity.ParseDatabaseId(
                 databaseId, session.Generation.SourceId);
+            if (!await SqlServerPermissionHostHandler.CanReadCatalogAsync(
+                session.Connection, "database", databaseId,
+                session.Generation.SourceId, cancellationToken).ConfigureAwait(false))
+                return SqlServerConnectionHostHandler.Failure(requestId, "catalog_unavailable", false);
             var catalog = await SqlServerCatalogReader.ReadAsync(
                 session.Connection,
                 database,
                 SqlServerCatalogIdentity.QuoteIdentifier(database),
                 cancellationToken).ConfigureAwait(false);
+            if (!await SqlServerPermissionHostHandler.CanReadCatalogAsync(
+                session.Connection, "database", databaseId,
+                session.Generation.SourceId, cancellationToken).ConfigureAwait(false))
+                return SqlServerConnectionHostHandler.Failure(requestId, "catalog_unavailable", false);
             var offset = ResolveOffset(
                 page.Cursor, sessionId, generation, "schema", databaseId,
                 catalog.Fingerprint, page.Limit);
