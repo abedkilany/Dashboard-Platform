@@ -51,6 +51,39 @@ AdvancedErrorPage _success(EngineResult<AdvancedErrorPage> result) {
 }
 
 void main() {
+  test('structured join rejects the unsupported full join kind', () {
+    final step = _step('nestedJoin', <String, TransformArgument>{
+      'leftKeyIds': ListTransformArgument(const <TransformArgument>[
+        ScalarTransformArgument(TextValue('left-key')),
+      ]),
+      'rightKeyIds': ListTransformArgument(const <TransformArgument>[
+        ScalarTransformArgument(TextValue('right-key')),
+      ]),
+      'kind': const ScalarTransformArgument(TextValue('full')),
+      'maxOutputRows': const ScalarTransformArgument(IntegerValue(10)),
+      'maxFanoutPerLeftRow': const ScalarTransformArgument(IntegerValue(10)),
+      'nullsEqual': const ScalarTransformArgument(BooleanValue(false)),
+      'rightNamePrefix': const ScalarTransformArgument(TextValue('right.')),
+    });
+
+    expect(
+      _failureCode(
+        AdvancedStructuredOperatorAdapter.handle(
+          step,
+          <AdvancedErrorPage>[
+            _page(<QueryColumn>[_column('left-key', 'Key', 'integer')], const []),
+            _page(
+              <QueryColumn>[_column('right-key', 'Key', 'integer')],
+              const [],
+            ),
+          ],
+          _context(),
+        ),
+      ),
+      'transform.operator_unsupported',
+    );
+  });
+
   test('append preserves masked issues, row offsets, and partial state', () {
     final columns = <QueryColumn>[
       _column('id', 'ID', 'integer'),

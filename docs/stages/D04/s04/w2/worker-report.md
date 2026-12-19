@@ -12,18 +12,20 @@ Status: **partial source delivery; authored tests NOT RUN; no stage acceptance o
 
 S02/S03 already supplied the advanced implementations and baseline cases. This continuation addresses one concrete F026 memory gap: split previously materialized every delimiter-separated segment before rejecting excess parts or combining overflow into the configured remainder output. The split path now scans at most the declared output count plus one segment to detect overflow and reconstructs the remainder directly from the source string. Existing missing-part policies, trimming, null handling, extra-part error code, output validation, input warnings, and partial-state propagation remain in place. An authored case covers overflow into a configured remainder.
 
+The final test-only pass compared the stage acceptance matrix and S01–S03 cases. It adds focused cases for F026 empty delimiter rejection, F027 missing selected input, F028 ordinal versus case-insensitive matching, F029 configured group cap, F030 structured full-join rejection, and F032 empty pivot output and all-null unpivot omission. Existing S03 cases already covered the remaining listed acceptance behaviors, including F030 key/fanout/row limits and F031 append ordering/schema/partial handling.
+
 | Feature | Source status | Test source status |
 |---|---|---|
-| F026 split | Bounded segment materialization; split argument/type checks and configured missing/remainder semantics retained | Existing S02/S03 cases plus new remainder case; NOT RUN |
-| F027 combine | Existing null policies and text type checks retained | Existing S02/S03 cases; NOT RUN |
-| F028 replace | Existing declared type and replacement matching retained | Existing S02/S03 cases; NOT RUN |
-| F029 grouping | Existing typed aggregates, deterministic ordering, empty global aggregate, and working/output budgets retained | Existing S02/S03 cases; NOT RUN |
-| F030 merge/join | Existing canonical numeric keys, explicit null matching, fanout/row/byte bounds, output ordering and partial propagation retained | Existing S02/S03 cases; NOT RUN |
+| F026 split | Bounded segment materialization; split argument/type checks and configured missing/remainder semantics retained | Existing S02/S03 cases plus remainder and empty-delimiter cases; NOT RUN |
+| F027 combine | Existing null policies and text type checks retained | Existing S02/S03 cases plus missing-column case; NOT RUN |
+| F028 replace | Existing declared type and replacement matching retained | Existing S02/S03 cases plus explicit comparison-mode case; NOT RUN |
+| F029 grouping | Existing typed aggregates, deterministic ordering, empty global aggregate, and working/output budgets retained | Existing S02/S03 cases plus configured group cap; NOT RUN |
+| F030 merge/join | Existing canonical numeric keys, explicit null matching, fanout/row/byte bounds, output ordering and partial propagation retained | Existing S02/S03 cases plus structured unsupported-full-join case; NOT RUN |
 | F031 append | Existing exact schema, source ordering, warning ordering, cumulative limits and partial propagation retained | Existing S02/S03 cases; NOT RUN |
-| F032 pivot/unpivot | Existing typed values, deterministic ordering, duplicate policy, null handling, and column/row/memory limits retained | Existing S02/S03 cases; NOT RUN |
+| F032 pivot/unpivot | Existing typed values, deterministic ordering, duplicate policy, null handling, and column/row/memory limits retained | Existing S02/S03 cases plus empty pivot and all-null omission; NOT RUN |
 
 ## Verification limits
 
 - `git diff --check` passed; no tests, analyzer, formatter, build, application, database, restore, or Actions were run.
-- Authored test file: `engines/transformation_engine/test/advanced/basic_advanced_transformations_test.dart` (**NOT RUN**).
+- Authored test files: `engines/transformation_engine/test/advanced/basic_advanced_transformations_test.dart`, `engines/transformation_engine/test/advanced/group_join_advanced_transformations_test.dart`, `engines/transformation_engine/test/advanced/advanced_error_page_adapter_test.dart`, and `engines/transformation_engine/test/advanced/pivot_advanced_transformations_test.dart` (**NOT RUN**).
 - Remaining risk: changes are statically reviewed only. Existing S02/S03 advanced cases remain unexecuted, so no runtime acceptance is claimed. Architect review is still required.

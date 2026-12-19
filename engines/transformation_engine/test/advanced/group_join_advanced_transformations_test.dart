@@ -420,6 +420,43 @@ void main() {
       );
     });
 
+    test('group enforces its configured group count bound', () {
+      final input = _batch(
+        <QueryColumn>[
+          _column('key', 'Key', 'text'),
+          _column('value', 'Value', 'integer'),
+        ],
+        <List<TypedValue>>[
+          <TypedValue>[const TextValue('A'), const IntegerValue(1)],
+          <TypedValue>[const TextValue('B'), const IntegerValue(2)],
+        ],
+      );
+
+      expect(
+        _failureCode(
+          GroupJoinAdvancedOperators.group(
+            input,
+            const GroupSpec(
+              keyColumnIds: <String>['key'],
+              aggregates: <GroupAggregateSpec>[
+                GroupAggregateSpec(
+                  output: OutputColumnSpec(
+                    id: 'count',
+                    name: 'Count',
+                    logicalType: 'integer',
+                  ),
+                  operation: 'countRows',
+                ),
+              ],
+              maxGroups: 1,
+            ),
+            _context(),
+          ),
+        ),
+        'D04_BUDGET_EXCEEDED',
+      );
+    });
+
     test('append preserves source order, warnings, and partial state', () {
       final first = QueryBatch(
         columns: <QueryColumn>[_column('id', 'ID', 'integer')],

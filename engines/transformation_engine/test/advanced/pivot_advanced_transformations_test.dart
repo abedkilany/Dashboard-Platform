@@ -337,6 +337,71 @@ void main() {
         'D04_TYPE_MISMATCH',
       );
     });
+
+    test('pivot and null-omitting unpivot handle empty results', () {
+      final pivotInput = _batch(
+        <QueryColumn>[
+          _column('key', 'Key', 'text'),
+          _column('period', 'Period', 'text'),
+          _column('value', 'Value', 'integer'),
+        ],
+        <List<TypedValue>>[],
+      );
+      final pivoted = _value(
+        PivotAdvancedOperators.pivot(
+          pivotInput,
+          const PivotSpec(
+            keyColumnIds: <String>['key'],
+            pivotColumnId: 'period',
+            valueColumnId: 'value',
+            maxPivotColumns: 2,
+          ),
+          _context(),
+        ),
+      );
+      expect(pivoted.columns.map((column) => column.id).toList(), <String>[
+        'key',
+      ]);
+      expect(pivoted.rows, isEmpty);
+
+      final unpivotInput = _batch(
+        <QueryColumn>[
+          _column('key', 'Key', 'text'),
+          _column('a', 'A', 'integer'),
+          _column('b', 'B', 'integer'),
+        ],
+        <List<TypedValue>>[
+          <TypedValue>[
+            const TextValue('row'),
+            const NullValue(),
+            const NullValue(),
+          ],
+        ],
+      );
+      final unpivoted = _value(
+        UnpivotAdvancedOperator.unpivot(
+          unpivotInput,
+          const UnpivotSpec(
+            keyColumnIds: <String>['key'],
+            valueColumnIds: <String>['a', 'b'],
+            attributeOutput: OutputColumnSpec(
+              id: 'attribute',
+              name: 'Attribute',
+              logicalType: 'text',
+            ),
+            valueOutput: OutputColumnSpec(
+              id: 'value-out',
+              name: 'Value',
+              logicalType: 'integer',
+            ),
+            includeNulls: false,
+          ),
+          _context(),
+        ),
+      );
+      expect(unpivoted.rows, isEmpty);
+      expect(unpivoted.columns.length, 3);
+    });
   });
 
   test('cancellation is a typed failure and returns no partial result', () {
