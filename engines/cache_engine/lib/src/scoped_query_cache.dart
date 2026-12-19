@@ -217,7 +217,7 @@ final class ScopedQueryCache {
     DateTime? nowUtc,
   }) async {
     await _requireCurrentGrants(scope, grants, context, nowUtc);
-    await _requireCurrentSchemaAndPrivacy(scope, context);
+    await _requireCurrentSchemaAndPrivacy(scope, grants, context, nowUtc);
     return _get(scope, nowUtc: nowUtc);
   }
 
@@ -232,23 +232,27 @@ final class ScopedQueryCache {
     DateTime? nowUtc,
   }) async {
     await _requireCurrentGrants(scope, grants, context, nowUtc);
-    await _requireCurrentSchemaAndPrivacy(scope, context);
+    await _requireCurrentSchemaAndPrivacy(scope, grants, context, nowUtc);
     _put(scope, batch, nowUtc: nowUtc);
   }
 
   Future<void> _requireCurrentSchemaAndPrivacy(
     QueryCacheScope scope,
+    List<PermissionGrantRef> refs,
     OperationContext context,
+    DateTime? nowUtc,
   ) async {
     context.checkActive();
     final resolver = resolveCurrentAuthority;
-    if (resolver == null || scope.mode == 'composite' ||
+    final authorityContext = _captureContext(context);
+    if (resolver == null || !const {'import', 'directQuery'}.contains(scope.mode) ||
         context.sourceScope.length != 1 ||
         context.sourceScope.single != scope.sourceId) {
       throw StateError('Current schema and privacy authority is unavailable.');
     }
     final current = await resolver(scope, context);
     context.checkActive();
+    _requireContextUnchanged(scope, context, authorityContext);
     if (current is! EngineSuccess<CurrentQueryCacheAuthority>) {
       throw StateError('Current schema and privacy authority is unavailable.');
     }
@@ -262,6 +266,11 @@ final class ScopedQueryCache {
       throw StateError('Current schema and privacy authority is unavailable.');
     }
     context.checkActive();
+    _requireContextUnchanged(scope, context, authorityContext);
+    // Schema/privacy resolution is asynchronous. Re-resolve the exact grants
+    // that authorized the original lookup/insertion before exposing data.
+    await _requireCurrentGrants(scope, refs, context, nowUtc);
+    _requireContextUnchanged(scope, context, authorityContext);
   }
 
   bool _samePrivacy(SourcePrivacyStamp left, SourcePrivacyStamp right) =>
@@ -287,14 +296,18 @@ final class ScopedQueryCache {
         context.roleId != scope.roleId ||
         context.modelRevision != scope.modelRevision ||
         sourceScope.length != 1 || sourceScope.single != scope.sourceId ||
-        grantReferences.length != scope.requiredTableIds.length) {
+        grantReferences.length != scope.requiredTableIds.length ||
+        !const {'import', 'directQuery'}.contains(scope.mode)) {
       throw StateError('Current query authorization is unavailable.');
     }
     final now = (nowUtc ?? DateTime.now()).toUtc();
     final seenTables = <String>{};
+    final authorityContext = _captureContext(context);
     for (final ref in grantReferences) {
       context.checkActive();
       final result = await port.resolveCurrentGrant(ref, context);
+      context.checkActive();
+      _requireContextUnchanged(scope, context, authorityContext);
       if (result is! EngineSuccess<PermissionGrantSnapshot>) {
         throw StateError('Current query authorization is unavailable.');
       }
@@ -313,7 +326,8 @@ final class ScopedQueryCache {
           grant.policyRevision != scope.tablePolicyRevisions[tableId] ||
           grant.grantRevision != scope.grantRevisions[tableId] ||
           !grant.expiresAt.isAfter(now) ||
-          !grant.scope.operations.contains(operation)) {
+          grant.scope.operations.length != 1 ||
+          grant.scope.operations.single != operation) {
         throw StateError('Current query authorization is unavailable.');
       }
     }
@@ -321,6 +335,39 @@ final class ScopedQueryCache {
       throw StateError('Current query authorization is unavailable.');
     }
     context.checkActive();
+    _requireContextUnchanged(scope, context, authorityContext);
+  }
+
+  _CacheAuthorityContext _captureContext(OperationContext context) =>
+      _CacheAuthorityContext(
+        projectId: context.projectId,
+        principalId: context.principalId,
+        roleId: context.roleId,
+        modelRevision: context.modelRevision,
+        sourceScope: List<String>.unmodifiable(context.sourceScope),
+      );
+
+  void _requireContextUnchanged(
+    QueryCacheScope scope,
+    OperationContext context,
+    _CacheAuthorityContext before,
+  ) {
+    if (context.projectId != before.projectId ||
+        context.principalId != before.principalId ||
+        context.roleId != before.roleId ||
+        context.modelRevision != before.modelRevision ||
+        context.sourceScope.length != before.sourceScope.length ||
+        context.sourceScope.asMap().entries.any(
+          (entry) => entry.value != before.sourceScope[entry.key],
+        ) ||
+        context.projectId != scope.projectId ||
+        context.principalId != scope.principalId ||
+        context.roleId != scope.roleId ||
+        context.modelRevision != scope.modelRevision ||
+        context.sourceScope.length != 1 ||
+        context.sourceScope.single != scope.sourceId) {
+      throw StateError('Current query authorization is unavailable.');
+    }
   }
 
   int _measure(QueryBatch batch) {
@@ -366,4 +413,20 @@ final class ScopedQueryCache {
       if (predicate(_entries[key]!)) _remove(key);
     }
   }
+}
+
+final class _CacheAuthorityContext {
+  const _CacheAuthorityContext({
+    required this.projectId,
+    required this.principalId,
+    required this.roleId,
+    required this.modelRevision,
+    required this.sourceScope,
+  });
+
+  final String? projectId;
+  final String? principalId;
+  final String? roleId;
+  final int? modelRevision;
+  final List<String> sourceScope;
 }
