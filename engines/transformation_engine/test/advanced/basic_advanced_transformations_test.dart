@@ -141,6 +141,35 @@ void main() {
       ]);
     });
 
+    test('split rejects an empty delimiter', () {
+      final input = _batch(
+        <QueryColumn>[_column('source', 'Source', 'text')],
+        <List<TypedValue>>[
+          <TypedValue>[const TextValue('value')],
+        ],
+      );
+      expect(
+        _failureCode(
+          SplitAdvancedOperator.splitColumn(
+            input,
+            const SplitColumnSpec(
+              sourceColumnId: 'source',
+              delimiter: '',
+              outputs: <OutputColumnSpec>[
+                OutputColumnSpec(
+                  id: 'part',
+                  name: 'Part',
+                  logicalType: 'text',
+                ),
+              ],
+            ),
+            _context(),
+          ),
+        ),
+        'D04_ARGUMENT_INVALID',
+      );
+    });
+
     test('combine distinguishes propagate, empty, and skip null behavior', () {
       final input = _batch(
         <QueryColumn>[
@@ -187,6 +216,33 @@ void main() {
       );
       expect(propagate.rows.single.last, isA<NullValue>());
     });
+
+    test('combine rejects a missing selected column', () {
+      final input = _batch(
+        <QueryColumn>[_column('present', 'Present', 'text')],
+        <List<TypedValue>>[
+          <TypedValue>[const TextValue('value')],
+        ],
+      );
+      expect(
+        _failureCode(
+          BasicAdvancedOperators.combineColumns(
+            input,
+            const CombineColumnsSpec(
+              sourceColumnIds: <String>['missing'],
+              output: OutputColumnSpec(
+                id: 'combined',
+                name: 'Combined',
+                logicalType: 'text',
+              ),
+              delimiter: '|',
+            ),
+            _context(),
+          ),
+        ),
+        'D04_COLUMN_MISSING',
+      );
+    });
   });
 
   group('replacement and grouping', () {
@@ -218,6 +274,48 @@ void main() {
           <String>['null'],
         ],
       );
+    });
+
+    test('replace applies the declared text comparison mode', () {
+      final input = _batch(
+        <QueryColumn>[_column('status', 'Status', 'text')],
+        <List<TypedValue>>[
+          <TypedValue>[const TextValue('OPEN')],
+          <TypedValue>[const TextValue('Open')],
+        ],
+      );
+      final ordinal = _value(
+        BasicAdvancedOperators.replaceValue(
+          input,
+          const ReplaceValueSpec(
+            columnId: 'status',
+            match: TextValue('open'),
+            replacement: TextValue('Closed'),
+            textComparison: TextComparison.ordinal,
+          ),
+          _context(),
+        ),
+      );
+      final insensitive = _value(
+        BasicAdvancedOperators.replaceValue(
+          input,
+          const ReplaceValueSpec(
+            columnId: 'status',
+            match: TextValue('open'),
+            replacement: TextValue('Closed'),
+            textComparison: TextComparison.caseInsensitive,
+          ),
+          _context(),
+        ),
+      );
+      expect(ordinal.rows.map((row) => row.single).toList(), <TypedValue>[
+        const TextValue('OPEN'),
+        const TextValue('Open'),
+      ]);
+      expect(insensitive.rows.map((row) => row.single).toList(), <TypedValue>[
+        const TextValue('Closed'),
+        const TextValue('Closed'),
+      ]);
     });
 
     test(
