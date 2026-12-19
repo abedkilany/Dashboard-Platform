@@ -6,6 +6,7 @@ import '../operator_protocol.dart';
 import 'm_syntax.dart';
 part 'm_evaluator_runtime.dart';
 part 'm_evaluator_values.dart';
+part 'm_profile_evaluator.dart';
 
 abstract base class _MEvaluatorRuntimeHost {
   TransformErrorPage _resolve(
@@ -16,7 +17,7 @@ abstract base class _MEvaluatorRuntimeHost {
 }
 
 final class MQueryEvaluator extends _MEvaluatorRuntimeHost
-    with _MEvaluatorRuntime {
+    with _MEvaluatorRuntime, _MEvaluatorProfile {
   MQueryEvaluator({
     required this.validateInput,
     required this.resolveTableCall,

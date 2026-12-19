@@ -39,6 +39,7 @@ final class MParser {
     'CombineColumns',
     'Group',
     'NestedJoin',
+    'ExpandTableColumn',
     'Combine',
     'Pivot',
     'Unpivot',

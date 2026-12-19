@@ -407,19 +407,27 @@ abstract final class AdvancedStructuredOperatorAdapter {
   ) {
     _requireInputCount(inputs, 1);
     final args = _OperatorArguments(step.structuredArgs);
-    args.exactKeys(const <String>{
+    const requiredKeys = <String>{
       'keyColumnIds',
       'pivotColumnId',
       'valueColumnId',
       'maxPivotColumns',
       'aggregate',
-    });
+    };
+    if (args.fields.keys.toSet().difference(<String>{
+          ...requiredKeys,
+          'pivotValues',
+        }).isNotEmpty ||
+        requiredKeys.difference(args.fields.keys.toSet()).isNotEmpty) {
+      throw const _AdvancedArgumentProblem('transform.operator_invalid_args');
+    }
     final spec = PivotSpec(
       keyColumnIds: args.textList('keyColumnIds'),
       pivotColumnId: args.text('pivotColumnId'),
       valueColumnId: args.text('valueColumnId'),
       maxPivotColumns: args.integer('maxPivotColumns'),
       aggregate: args.nullableText('aggregate'),
+      pivotValues: args.optionalScalarList('pivotValues'),
     );
     if (inputs.single.issues.isNotEmpty) {
       return AdvancedErrorPageSupport.failure(
@@ -660,6 +668,23 @@ final class _OperatorArguments {
         for (final value in values)
           switch (value) {
             ScalarTransformArgument(value: TextValue(:final value)) => value,
+            _ => throw const _AdvancedArgumentProblem(
+              'transform.operator_invalid_args',
+            ),
+          },
+      ]);
+    }
+    throw const _AdvancedArgumentProblem('transform.operator_invalid_args');
+  }
+
+  List<TypedValue>? optionalScalarList(String name) {
+    if (!fields.containsKey(name)) return null;
+    final argument = _field(name);
+    if (argument case ListTransformArgument(:final values)) {
+      return List<TypedValue>.unmodifiable(<TypedValue>[
+        for (final value in values)
+          switch (value) {
+            ScalarTransformArgument(:final value) => value,
             _ => throw const _AdvancedArgumentProblem(
               'transform.operator_invalid_args',
             ),
