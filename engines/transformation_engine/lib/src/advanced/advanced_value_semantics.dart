@@ -7,7 +7,7 @@ import 'advanced_operator_specs.dart';
 abstract final class AdvancedValueSemantics {
   static String aggregateType(GroupAggregateSpec aggregate) =>
       switch (aggregate.operation) {
-        'countRows' || 'countValues' => 'integer',
+        'countRows' || 'countValues' || 'countListItems' => 'integer',
         _ => aggregate.output.logicalType,
       };
 

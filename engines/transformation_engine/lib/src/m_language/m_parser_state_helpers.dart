@@ -57,6 +57,11 @@ abstract class _MParserStateBase {
           function: function,
           args: args,
         ),
+        MFunctionCall(:final function, :final args) => MFunctionCall(
+          span: span,
+          function: function,
+          args: args,
+        ),
         MEach(:final body) => MEach(span: span, body: body),
         MBinary(:final operator, :final left, :final right) => MBinary(
           span: span,
@@ -111,6 +116,11 @@ abstract class _MParserStateBase {
   bool _checkSymbolAt(int lookahead, String value) =>
       _cursor + lookahead < tokens.length &&
       tokens[_cursor + lookahead].kind == MTokenKind.symbol &&
+      tokens[_cursor + lookahead].lexeme == value;
+
+  bool _checkIdentifierAt(int lookahead, String value) =>
+      _cursor + lookahead < tokens.length &&
+      tokens[_cursor + lookahead].kind == MTokenKind.identifier &&
       tokens[_cursor + lookahead].lexeme == value;
 
   MToken _expectWord(String value) {

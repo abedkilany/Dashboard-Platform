@@ -196,10 +196,14 @@ final class VisualTableDataSource extends DataTableSource {
   }
 
   DataCell _cell(int rowIndex, TypedValue value, QueryColumn column) {
-    final style = resolveConditionalStyle(column.id, value);
+    final issue = cellIssues[(rowIndex, column.id)];
+    // Error-masked cells are not genuine null values. Do not let a null rule
+    // visually turn an operator/conversion failure into a normal data state.
+    final style = issue == null
+        ? resolveConditionalStyle(column.id, value)
+        : null;
     final foreground = _parseHexColor(style?.textColor);
     final background = _parseHexColor(style?.fillColor);
-    final issue = cellIssues[(rowIndex, column.id)];
     final child = issue == null
         ? Text(
             _format(value, column.id),

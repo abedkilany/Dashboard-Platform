@@ -7,6 +7,7 @@ double chartUnitFraction(
   required double minimum,
   required double maximum,
 }) {
+  if (minimum == maximum) return 0.5;
   final scale = minimum.abs() > maximum.abs()
       ? minimum.abs()
       : maximum.abs();

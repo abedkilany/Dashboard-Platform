@@ -21,5 +21,9 @@ void main() {
     test('retains bounded coordinates for negative-only ranges', () {
       expect(chartUnitFraction(-5, minimum: -10, maximum: 0), 0.5);
     });
+
+    test('uses a centered fraction for a degenerate numeric range', () {
+      expect(chartUnitFraction(5, minimum: 5, maximum: 5), 0.5);
+    });
   });
 }

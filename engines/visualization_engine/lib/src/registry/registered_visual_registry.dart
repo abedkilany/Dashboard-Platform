@@ -157,9 +157,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         if (page.ref.value != refs[index].value ||
             !_leaseMatchesContext(page, context) ||
             page.intent != ResultReadIntent.query ||
-            page.queryPlanIdentity == null ||
-            (page.parentResults.isNotEmpty &&
-                page.transformPlanIdentity == null) ||
+            !_hasValidLineage(page) ||
             page.schemas.any(
               (schema) =>
                   !context.sourceScope.contains(schema.generation.sourceId),
@@ -188,6 +186,13 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         return _failure<RegisteredVisualRef>(
           'resultPageChainInvalid',
           'Result pages do not form one authorized continuation chain.',
+        );
+      }
+      final lineagePages = await _resolveLineagePages(refs, pages, context);
+      if (lineagePages == null) {
+        return _failure<RegisteredVisualRef>(
+          'resultLineageInvalid',
+          'A result parent is missing, stale, out of scope, or cyclic.',
         );
       }
       final page = pages.first;
@@ -242,12 +247,15 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       }
 
       _checkContext(context);
+      final lineageRefs = lineagePages.keys
+          .map((value) => QueryResultRef(value))
+          .toList(growable: false);
       final revalidated = await Future.wait(
         List<Future<EngineResult<void>>>.generate(
-          refs.length,
+          lineageRefs.length,
           (index) => _withRevalidationLimit(
-            resultsPort.revalidateResult(refs[index], context),
-            pages[index].expiresAt,
+            resultsPort.revalidateResult(lineageRefs[index], context),
+            lineagePages[lineageRefs[index].value]!.expiresAt,
             context,
           ),
           growable: false,
@@ -263,8 +271,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
           'Query authorization changed before visual publication.',
         );
       }
-      var inputExpiry = pages.first.expiresAt;
-      for (final input in pages.skip(1)) {
+      var inputExpiry = lineagePages.values.first.expiresAt;
+      for (final input in lineagePages.values.skip(1)) {
         inputExpiry = _earliest(inputExpiry, input.expiresAt);
       }
       final expiresAt = _earliest(inputExpiry, context.deadlineUtc);
@@ -336,7 +344,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         lease: lease,
         spec: spec,
         context: _ContextStamp.from(context),
-        resultRefs: List<QueryResultRef>.unmodifiable(refs),
+        lineageRefs: List<QueryResultRef>.unmodifiable(lineageRefs),
         resultOwnerships:
             List<QueryResultOwnershipRef>.unmodifiable(retained),
         scopeKey: scope,
@@ -482,7 +490,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       now.add(maxRevalidation),
     );
     if (!deadline.isAfter(now)) return false;
-    final checks = entry.resultRefs.map(
+    final checks = entry.lineageRefs.map(
       (ref) => resultsPort
           .revalidateResult(ref, context)
           .timeout(deadline.difference(now)),
@@ -627,12 +635,10 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     final first = pages.first;
     if (first.pageOrdinal != 0 ||
         first.requestedCursor != null ||
-        first.queryPlanIdentity == null ||
-        (first.parentResults.isNotEmpty && first.transformPlanIdentity == null)) {
+        !_hasValidLineage(first)) {
       return false;
     }
-    if (pages.length > 1 &&
-        (first.executionId == null || first.queryPlanIdentity == null)) {
+    if (pages.length > 1 && first.executionId == null) {
       return false;
     }
     for (var index = 0; index < pages.length; index++) {
@@ -647,16 +653,15 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
                           .page
                           .maskedBatchForErrorAwareProcessing
                           .continuation ||
-                  page.queryPlanIdentity?.planId !=
-                      first.queryPlanIdentity?.planId ||
-                  page.queryPlanIdentity?.revision !=
-                      first.queryPlanIdentity?.revision ||
-                  page.queryPlanIdentity?.schemaFingerprint !=
-                      first.queryPlanIdentity?.schemaFingerprint ||
-                  page.transformPlanIdentity?.pipelineId !=
-                      first.transformPlanIdentity?.pipelineId ||
-                  page.transformPlanIdentity?.revision !=
-                      first.transformPlanIdentity?.revision))) {
+                  !_sameQueryPlanIdentity(
+                    page.queryPlanIdentity,
+                    first.queryPlanIdentity,
+                  ) ||
+                  !_sameTransformPlanIdentity(
+                    page.transformPlanIdentity,
+                    first.transformPlanIdentity,
+                  ) ||
+                  !_sameRefs(page.parentResults, first.parentResults))) {
         return false;
       }
       if (index > 0 &&
@@ -670,6 +675,122 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     }
     return true;
   }
+
+  Future<Map<String, ResultPageLease>?> _resolveLineagePages(
+    List<QueryResultRef> refs,
+    List<ResultPageLease> pages,
+    OperationContext context,
+  ) async {
+    if (refs.length != pages.length || refs.isEmpty) return null;
+    final deadline = _earliest(
+      context.deadlineUtc,
+      DateTime.now().toUtc().add(maxRevalidation),
+    );
+    final lineage = <String, ResultPageLease>{
+      for (var index = 0; index < refs.length; index++)
+        refs[index].value: pages[index],
+    };
+    final pending = <QueryResultRef>[];
+    final queued = <String>{};
+    for (final page in pages) {
+      for (final parent in page.parentResults) {
+        if (!lineage.containsKey(parent.value) && queued.add(parent.value)) {
+          if (lineage.length + queued.length > 256) return null;
+          pending.add(parent);
+        }
+      }
+    }
+    while (pending.isNotEmpty) {
+      _checkContext(context);
+      final ref = pending.removeLast();
+      queued.remove(ref.value);
+      if (lineage.containsKey(ref.value)) continue;
+      if (lineage.length >= 256) return null;
+      final remaining = deadline.difference(DateTime.now().toUtc());
+      if (remaining <= Duration.zero) return null;
+      final resolved = await resultsPort
+          .resolveCurrentResultPage(ref, context)
+          .timeout(remaining);
+      if (resolved is! EngineSuccess<ResultPageLease>) return null;
+      final page = resolved.value;
+      if (page.ref.value != ref.value ||
+          !_leaseMatchesContext(page, context) ||
+          page.intent != ResultReadIntent.query ||
+          !_hasValidLineage(page) ||
+          !page.expiresAt.isAfter(DateTime.now().toUtc()) ||
+          page.schemas.any(
+            (schema) =>
+                !context.sourceScope.contains(schema.generation.sourceId),
+          )) {
+        return null;
+      }
+      lineage[ref.value] = page;
+      for (final parent in page.parentResults) {
+        if (!lineage.containsKey(parent.value) && queued.add(parent.value)) {
+          if (lineage.length + queued.length > 256) return null;
+          pending.add(parent);
+        }
+      }
+    }
+    return _hasAcyclicLineage(lineage) ? lineage : null;
+  }
+
+  bool _hasAcyclicLineage(Map<String, ResultPageLease> pages) {
+    final visiting = <String>{};
+    final visited = <String>{};
+
+    bool visit(String ref) {
+      if (visiting.contains(ref)) return false;
+      if (visited.contains(ref)) return true;
+      final page = pages[ref];
+      if (page == null) return false;
+      visiting.add(ref);
+      for (final parent in page.parentResults) {
+        if (!visit(parent.value)) return false;
+      }
+      visiting.remove(ref);
+      visited.add(ref);
+      return true;
+    }
+
+    return pages.keys.every(visit);
+  }
+
+  bool _hasValidLineage(ResultPageLease page) {
+    final parents = page.parentResults;
+    if (parents.isEmpty) {
+      return page.queryPlanIdentity != null &&
+          page.transformPlanIdentity == null;
+    }
+    return page.queryPlanIdentity == null &&
+        page.transformPlanIdentity != null &&
+        parents.length <= ErrorAwareTabularProjectors.maximumPages &&
+        parents.map((ref) => ref.value).toSet().length == parents.length &&
+        parents.every((ref) => ref.value != page.ref.value);
+  }
+
+  bool _sameRefs(List<QueryResultRef> left, List<QueryResultRef> right) =>
+      left.length == right.length &&
+      List<bool>.generate(
+        left.length,
+        (index) => left[index].value == right[index].value,
+      ).every((same) => same);
+
+  bool _sameQueryPlanIdentity(
+    QueryPlanIdentity? left,
+    QueryPlanIdentity? right,
+  ) =>
+      left?.planId == right?.planId &&
+      left?.revision == right?.revision &&
+      left?.schemaFingerprint == right?.schemaFingerprint;
+
+  bool _sameTransformPlanIdentity(
+    TransformPlanIdentity? left,
+    TransformPlanIdentity? right,
+  ) =>
+      left?.pipelineId == right?.pipelineId &&
+      left?.revision == right?.revision &&
+      left?.schemaVersion == right?.schemaVersion;
 
   bool _completePageSequence(List<ResultPageLease> pages) =>
       _validPageSequence(pages) && pages.last.page.complete;
@@ -882,7 +1003,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         (event) {
           final victims = _visuals.entries
               .where((entry) => entry.value.scopeKey == scope &&
-                  entry.value.resultRefs.any((ref) => ref.value == event.ref.value))
+                  entry.value.lineageRefs.any((ref) => ref.value == event.ref.value))
               .map((entry) => entry.key)
               .toList(growable: false);
           for (final victim in victims) {
@@ -1098,14 +1219,14 @@ final class _VisualEntry {
     required this.lease,
     required this.spec,
     required this.context,
-    required this.resultRefs,
+    required this.lineageRefs,
     required this.resultOwnerships,
     required this.scopeKey,
   });
   final RegisteredVisualLease lease;
   final VisualSpec spec;
   final _ContextStamp context;
-  final List<QueryResultRef> resultRefs;
+  final List<QueryResultRef> lineageRefs;
   final List<QueryResultOwnershipRef> resultOwnerships;
   final String scopeKey;
 }

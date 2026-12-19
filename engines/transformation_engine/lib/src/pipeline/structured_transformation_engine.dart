@@ -28,6 +28,60 @@ final class StructuredTransformationEngine
   final Map<String, TransformStepHandler> handlers;
   final TransformPlanFoldDelegate? foldPlan;
 
+  /// Loads the current persisted plan immediately before evaluation. The
+  /// caller's plan is never accepted here: [expectedRevision] is only an
+  /// optimistic identity check, and execution uses the repository readback.
+  Stream<EngineResult<TransformErrorPage>> evaluatePersistedWithErrors({
+    required TransformPipelineRepositoryPort repository,
+    required String pipelineId,
+    required int expectedRevision,
+    required Map<String, TransformErrorPage> declaredInputs,
+    required OperationContext context,
+  }) async* {
+    try {
+      context.checkActive();
+      if (pipelineId.isEmpty ||
+          pipelineId.length > 256 ||
+          pipelineId.contains('\u0000') ||
+          expectedRevision < 0 ||
+          context.projectId == null ||
+          context.projectId!.isEmpty) {
+        yield _failed<TransformErrorPage>('transform.pipelineIdentityInvalid');
+        return;
+      }
+      final loaded = await repository.loadPipeline(pipelineId, context);
+      context.checkActive();
+      if (loaded is! EngineSuccess<StoredTransformPipeline>) {
+        yield _failed<TransformErrorPage>('transform.pipelineUnavailable');
+        return;
+      }
+      final stored = loaded.value;
+      if (stored.projectId != context.projectId ||
+          stored.pipelineId != pipelineId ||
+          stored.plan.schemaVersion != 2 ||
+          stored.plan.revision != expectedRevision ||
+          stored.identity.pipelineId != pipelineId ||
+          stored.identity.revision != expectedRevision ||
+          stored.identity.schemaVersion != 2) {
+        yield _failed<TransformErrorPage>('transform.pipelineStale');
+        return;
+      }
+      await for (final result in evaluateStructuredWithErrors(
+        stored.plan,
+        declaredInputs,
+        context,
+      )) {
+        yield result;
+      }
+    } on OperationCancelled {
+      yield _failed<TransformErrorPage>('transform.cancelled');
+    } on OperationDeadlineExceeded {
+      yield _failed<TransformErrorPage>('transform.deadlineExceeded');
+    } on Object {
+      yield _failed<TransformErrorPage>('transform.pipelineUnavailable');
+    }
+  }
+
   @override
   Future<EngineResult<TransformValidation>> validateStructured(
     TransformPlan plan,

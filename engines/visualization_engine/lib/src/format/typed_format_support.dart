@@ -133,6 +133,9 @@ String localizeDigits(String value, LocaleProfile locale) {
 }
 
 ({String whole, String fraction, bool negative}) _decimalParts(String raw) {
+  if (raw.length > 512) {
+    throw const FormatSpecException('Decimal value exceeds 512 characters.');
+  }
   if (!RegExp(r'^[+-]?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$').hasMatch(raw)) {
     throw const FormatSpecException('Decimal value is not in canonical form.');
   }

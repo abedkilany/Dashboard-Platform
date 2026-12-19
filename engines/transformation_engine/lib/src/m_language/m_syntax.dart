@@ -121,6 +121,17 @@ final class MTableCall extends MExpression {
   final List<MExpression> args;
 }
 
+final class MFunctionCall extends MExpression {
+  MFunctionCall({
+    required super.span,
+    required this.function,
+    required List<MExpression> args,
+  }) : args = List.unmodifiable(args);
+
+  final String function;
+  final List<MExpression> args;
+}
+
 final class MEach extends MExpression {
   const MEach({required super.span, required this.body});
   final MExpression body;

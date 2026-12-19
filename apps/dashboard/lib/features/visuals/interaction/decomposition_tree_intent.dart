@@ -3,6 +3,53 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 /// Builds the frozen W02 visual-selection contract from typed bound values.
 /// This is an intent only; D09 must revalidate current context before applying.
 abstract final class VisualSelectionIntent {
+  /// Defensively validates a selection returned by the registry before the
+  /// application delegates it to the independently reauthorizing D09 filter
+  /// boundary.
+  static bool isValidResolvedIntent(
+    FilterIntent intent, {
+    required String visualId,
+  }) {
+    final fields = intent.fields;
+    final filters = fields['filters'];
+    final nodeKey = fields['nodeKey'];
+    if (visualId.isEmpty ||
+        intent.schemaVersion != 1 ||
+        fields.keys.toSet().difference(
+          const <String>{'intent', 'visualId', 'nodeKey', 'filters'},
+        ).isNotEmpty ||
+        fields.length != 4 ||
+        fields['intent'] != 'visualSelection' ||
+        fields['visualId'] != visualId ||
+        nodeKey is! String ||
+        nodeKey.isEmpty ||
+        nodeKey.length > 512 ||
+        nodeKey.contains('\u0000') ||
+        filters is! List ||
+        filters.isEmpty ||
+        filters.length > 64) {
+      return false;
+    }
+    final columns = <String>{};
+    for (final filter in filters) {
+      if (filter is! Map ||
+          filter.keys.toSet().difference(
+            const <String>{'columnId', 'operator', 'value'},
+          ).isNotEmpty ||
+          filter.length != 3 ||
+          filter['columnId'] is! String ||
+          (filter['columnId'] as String).isEmpty ||
+          filter['operator'] != 'equals' ||
+          filter['value'] is! TypedValue ||
+          filter['value'] is NullValue ||
+          !_filterValueAllowed(filter['value'] as TypedValue) ||
+          !columns.add(filter['columnId'] as String)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   static FilterIntent? fromBoundValues({
     required VisualSpec spec,
     required String nodeKey,

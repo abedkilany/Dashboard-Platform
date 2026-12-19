@@ -143,10 +143,12 @@ mixin _MParserValues on _MParserStateBase {
         function,
       );
     }
-    if (function.lexeme != 'SelectRows' && args.any((arg) => arg is MEach)) {
+    if (function.lexeme != 'SelectRows' &&
+        function.lexeme != 'Group' &&
+        args.any((arg) => arg is MEach)) {
       _fail(
         'operator.argumentType',
-        'each is only supported by SelectRows.',
+        'each is only supported by SelectRows and bounded Group aggregates.',
         function,
       );
     }

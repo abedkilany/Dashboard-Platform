@@ -212,6 +212,64 @@ void main() {
       );
     });
 
+    test('gauge target is retained only inside its declared range', () {
+      Map<String, Object?> gaugeStyle({required double target}) =>
+          <String, Object?>{
+            'chartSpecVersion': 1,
+            'series': <Object?>[_seriesKeys],
+            'primaryRange': null,
+            'secondaryRange': null,
+            'gaugeMinimum': 0.0,
+            'gaugeMaximum': 100.0,
+            'gaugeTarget': target,
+            'pointBudget': 200,
+          };
+      final gauge = _visual(
+        type: 'gauge',
+        bindings: const <VisualBinding>[
+          VisualBinding(role: 'value:sales', columnId: 'amount'),
+        ],
+        styleFields: gaugeStyle(target: 80),
+        interactionFields: const <String, Object?>{
+          'selectionEnabled': false,
+        },
+      );
+      final projection = ChartVisualProjector.prepare(
+        gauge,
+        _batch(
+          rows: const <List<TypedValue>>[
+            <TypedValue>[TextValue('Today'), DecimalValue('72.5')],
+          ],
+        ),
+      );
+      final options = projection.toVisualData().fields['options']!
+          as Map<String, Object?>;
+      expect(projection.chart.spec.gaugeTarget, 80);
+      expect(options['gaugeTarget'], 80);
+
+      expect(
+        () => ChartVisualProjector.decode(
+          _visual(
+            type: 'gauge',
+            bindings: const <VisualBinding>[
+              VisualBinding(role: 'value:sales', columnId: 'amount'),
+            ],
+            styleFields: gaugeStyle(target: 101),
+            interactionFields: const <String, Object?>{
+              'selectionEnabled': false,
+            },
+          ),
+        ),
+        throwsA(
+          isA<ChartVisualSpecException>().having(
+            (error) => error.code,
+            'code',
+            'invalidGaugeRange',
+          ),
+        ),
+      );
+    });
+
     test('omits selections when disabled and preserves incomplete result state', () {
       final visual = _visual(
         interactionFields: const <String, Object?>{'selectionEnabled': false},

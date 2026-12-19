@@ -130,6 +130,7 @@ final class _VisualTableState extends State<_VisualTableContent> {
         oldWidget.cellIssues != widget.cellIssues ||
         oldWidget.formats != widget.formats ||
         oldWidget.locale != widget.locale ||
+        oldWidget.onRowSelectionChanged != widget.onRowSelectionChanged ||
         oldWidget.resolveConditionalStyle != widget.resolveConditionalStyle ||
         oldWidget.pageSize != widget.pageSize) {
       _source.dispose();

@@ -14,6 +14,38 @@ void main() {
   const preparer = ChartDataPreparer();
 
   group('chart data limits', () {
+    test('accepts exactly 2000 points without sampling', () {
+      final data = _batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+          QueryColumn(id: 'value', name: 'Value', logicalType: 'integer'),
+        ],
+        rows: <List<TypedValue>>[
+          for (var index = 0; index < 2000; index++)
+            <TypedValue>[TextValue('c$index'), IntegerValue(index)],
+        ],
+      );
+
+      final result = preparer.prepare(
+        data,
+        ChartSpec(
+          kind: ChartKind.line,
+          categoryColumnId: 'category',
+          pointBudget: 2000,
+          series: const <ChartSeriesSpec>[
+            ChartSeriesSpec(
+              id: 'value',
+              label: 'Value',
+              valueColumnId: 'value',
+            ),
+          ],
+        ),
+      );
+
+      expect(result.series.single.points, hasLength(2000));
+      expect(result.sourceRows, 2000);
+    });
+
     test('rejects more than the declared 2000-point maximum', () {
       final data = _batch(
         columns: const <QueryColumn>[
