@@ -14,6 +14,24 @@ namespace DashboardPlatform.Connectors.SqlServer.Host;
 
 internal sealed partial class SqlServerPermissionHostHandler
 {
+    internal static async Task<bool> CanReadCatalogAsync(
+        SqlConnection connection,
+        string kind,
+        string id,
+        string sourceId,
+        CancellationToken cancellationToken)
+    {
+        var resource = new ResourceScope(kind, id);
+        var scope = ResolveSecurable(resource, sourceId);
+        var grants = await ReadPermissionsAsync(connection, scope, cancellationToken).ConfigureAwait(false);
+        return kind switch
+        {
+            "source" => grants.SourceCatalogRead == true,
+            "database" => grants.DatabaseAccessible == true && grants.DatabaseCatalogRead == true,
+            _ => false,
+        };
+    }
+
     private static async Task<ProviderPermissions> ReadPermissionsAsync(
         SqlConnection connection,
         ResolvedScope scope,
@@ -28,8 +46,11 @@ internal sealed partial class SqlServerPermissionHostHandler
                 SELECT HAS_PERMS_BY_NAME(NULL, 'SERVER', 'VIEW ANY DATABASE');
                 SELECT permission_name FROM sys.fn_my_permissions(NULL, 'SERVER');
                 """;
-            var sourceRead = await ReadNullableBitAsync(command, cancellationToken).ConfigureAwait(false);
-            var providerPermissions = await ReadPermissionNamesAsync(command, cancellationToken)
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            bool? sourceRead = await ReadNullableBitAsync(reader, cancellationToken)
+                .ConfigureAwait(false);
+            var providerPermissions = await ReadPermissionNamesAsync(reader, cancellationToken)
                 .ConfigureAwait(false);
             return new ProviderPermissions(SourceCatalogRead: sourceRead,
                 DatabaseAccessible: null, DatabaseCatalogRead: null, ObjectSelect: null,
@@ -38,59 +59,67 @@ internal sealed partial class SqlServerPermissionHostHandler
 
         if (scope.Kind == "database")
         {
-            command.CommandText = """
-                SELECT HAS_DBACCESS(@database),
-                       HAS_PERMS_BY_NAME(@database, 'DATABASE', 'VIEW DEFINITION');
-                SELECT permission_name FROM sys.fn_my_permissions(@database, 'DATABASE');
-                """;
-            command.Parameters.Add(new SqlParameter("@database", SqlDbType.NVarChar, 128)
+            var originalDatabase = connection.Database;
+            try
             {
-                Value = scope.DatabaseName!,
-            });
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken)
-                .ConfigureAwait(false);
-            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                throw new InvalidDataException("Permission metadata was unavailable.");
-            bool? accessible = reader.IsDBNull(0) ? null : reader.GetInt32(0) == 1;
-            bool? catalogRead = reader.IsDBNull(1) ? null : reader.GetInt32(1) == 1;
-            var permissions = await NextPermissionNamesAsync(reader, cancellationToken)
-                .ConfigureAwait(false);
-            return new ProviderPermissions(null, accessible, catalogRead, null, permissions);
+                connection.ChangeDatabase(scope.DatabaseName!);
+                command.CommandText = """
+                    SELECT HAS_DBACCESS(DB_NAME()),
+                           HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION');
+                    SELECT permission_name FROM sys.fn_my_permissions(NULL, 'DATABASE');
+                    """;
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    throw new InvalidDataException("Permission metadata was unavailable.");
+                bool? accessible = reader.IsDBNull(0) ? null : reader.GetInt32(0) == 1;
+                bool? catalogRead = reader.IsDBNull(1) ? null : reader.GetInt32(1) == 1;
+                var permissions = await ReadPermissionNamesAsync(reader, cancellationToken)
+                    .ConfigureAwait(false);
+                return new ProviderPermissions(null, accessible, catalogRead, null, permissions);
+            }
+            finally
+            {
+                if (!StringComparer.Ordinal.Equals(connection.Database, originalDatabase))
+                    connection.ChangeDatabase(originalDatabase);
+            }
         }
 
-        command.CommandText = """
-            SELECT HAS_PERMS_BY_NAME(@object, 'OBJECT', 'SELECT');
-            SELECT permission_name FROM sys.fn_my_permissions(@object, 'OBJECT');
-            """;
-        command.Parameters.Add(new SqlParameter("@object", SqlDbType.NVarChar, 776)
+        var originalObjectDatabase = connection.Database;
+        try
         {
-            Value = scope.ObjectName!,
-        });
-        var objectSelect = await ReadNullableBitAsync(command, cancellationToken).ConfigureAwait(false);
-        var objectPermissions = await ReadPermissionNamesAsync(command, cancellationToken)
-            .ConfigureAwait(false);
-        return new ProviderPermissions(null, null, null, objectSelect, objectPermissions);
+            connection.ChangeDatabase(scope.DatabaseName!);
+            command.CommandText = """
+                SELECT HAS_PERMS_BY_NAME(@object, 'OBJECT', 'SELECT');
+                SELECT permission_name FROM sys.fn_my_permissions(@object, 'OBJECT');
+                """;
+            command.Parameters.Add(new SqlParameter("@object", SqlDbType.NVarChar, 776)
+            {
+                Value = scope.ObjectName!,
+            });
+            await using var objectReader = await command.ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var objectSelect = await ReadNullableBitAsync(objectReader, cancellationToken)
+                .ConfigureAwait(false);
+            var objectPermissions = await ReadPermissionNamesAsync(objectReader, cancellationToken)
+                .ConfigureAwait(false);
+            return new ProviderPermissions(null, null, null, objectSelect, objectPermissions);
+        }
+        finally
+        {
+            if (!StringComparer.Ordinal.Equals(connection.Database, originalObjectDatabase))
+                connection.ChangeDatabase(originalObjectDatabase);
+        }
     }
 
     private static async Task<bool?> ReadNullableBitAsync(
-        SqlCommand command,
+        SqlDataReader reader,
         CancellationToken cancellationToken)
     {
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken)
-            .ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false) || reader.IsDBNull(0))
             return null;
         var value = reader.GetInt32(0);
         return value switch { 0 => false, 1 => true, _ => null };
-    }
-
-    private static async Task<IReadOnlyList<string>> ReadPermissionNamesAsync(
-        SqlCommand command,
-        CancellationToken cancellationToken)
-    {
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken)
-            .ConfigureAwait(false);
-        return await ReadPermissionNamesAsync(reader, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<IReadOnlyList<string>> ReadPermissionNamesAsync(
@@ -172,8 +201,8 @@ internal sealed partial class SqlServerPermissionHostHandler
         }
 
         var objectParts = ParseObjectId(resource.Id, sourceId);
-        var name = string.Join('.', objectParts.Select(SqlServerCatalogIdentity.QuoteIdentifier));
-        return new ResolvedScope("table", null, name);
+        var name = string.Join('.', objectParts.Skip(1).Select(SqlServerCatalogIdentity.QuoteIdentifier));
+        return new ResolvedScope("table", objectParts[0], name);
     }
 
     internal static string[] ParseObjectId(string value, string sourceId)
