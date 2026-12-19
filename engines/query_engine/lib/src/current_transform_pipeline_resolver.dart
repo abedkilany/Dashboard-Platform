@@ -26,7 +26,7 @@ final class RepositoryCurrentTransformPipelineResolver {
         return _denied('query.transform_pipeline_unavailable');
       }
       final stored = loaded.value;
-      if (stored.projectId.value != context.projectId ||
+      if (stored.projectId != context.projectId ||
           stored.pipelineId != pipelineId ||
           stored.plan.schemaVersion != 2 ||
           stored.plan.revision != expectedRevision ||
