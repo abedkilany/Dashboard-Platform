@@ -51,6 +51,7 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   ) async {
     try {
       context.checkActive();
+      final initialScope = List<String>.unmodifiable(context.sourceScope);
       final now = DateTime.now().toUtc();
       if (_pages.containsKey(page.ref.value) ||
           !_matchesContext(page, context) ||
@@ -70,6 +71,10 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
         return _denied('result.current_authority_unavailable');
       }
       context.checkActive();
+      if (!_sameStringList(initialScope, context.sourceScope) ||
+          _pages.containsKey(page.ref.value) || !_matchesContext(page, context)) {
+        return _denied('result.registration_denied');
+      }
       _evictExpired(DateTime.now().toUtc());
       final bytes = page.page.measuredBytes;
       if (_pages.length >= maxEntries || bytes > maxBytes - _retainedBytes) {
