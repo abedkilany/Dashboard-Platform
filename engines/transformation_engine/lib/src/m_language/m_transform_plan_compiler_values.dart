@@ -95,6 +95,7 @@ mixin _MTransformPlanValues {
           'List.Sum' => 'sum',
           'List.Min' => 'min',
           'List.Max' => 'max',
+          'List.Count' => 'countListItems',
           'Table.RowCount' => 'countRows',
           _ => null,
         }
