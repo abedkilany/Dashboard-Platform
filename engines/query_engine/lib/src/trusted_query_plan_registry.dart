@@ -1,11 +1,12 @@
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
-/// The composition root validates a proposed query against the current model,
-/// source generations, schema, privacy policy and grants, then returns the
-/// canonical plan that may be executed. Missing authority must fail closed.
+import 'current_query_authority_resolver.dart';
+import 'query_plan_snapshot.dart';
+
+export 'query_plan_snapshot.dart' show RegisteredQueryPlanBinding;
+
 typedef AuthorizeTrustedQueryPlan = Future<EngineResult<QueryPlan>> Function(
   QueryPlan proposed,
   OperationContext context,
@@ -21,8 +22,6 @@ typedef ResolveProviderExecuteFrame =
       OperationContext context,
     );
 
-/// Process-local issuer for opaque AuthorizedPlan V2 references. The actual
-/// current schema/grant/provider authorities are injected by composition.
 final class TrustedQueryPlanRegistry {
   TrustedQueryPlanRegistry({
     this.authorize,
@@ -34,7 +33,174 @@ final class TrustedQueryPlanRegistry {
   final AuthorizeTrustedQueryPlan? authorize;
   final int maxEntries;
   final Random _random = Random.secure();
-  final Map<String, _RegisteredPlan> _plans = {};
+  final QueryPlanSnapshot _planSnapshot = const QueryPlanSnapshot();
+  final QueryPlanBindingChecks _bindingChecks = const QueryPlanBindingChecks();
+  final Map<String, RegisteredQueryPlanEntry> _plans = {};
+
+  Future<EngineResult<AuthorizedPlan>> issueBound({
+    required QueryPlan proposed,
+    required SessionRef session,
+    required SourceGenerationStamp generation,
+    required DatabaseId databaseId,
+    required List<TableId> tableIds,
+    required PageRequest page,
+    required CurrentQueryAuthority authority,
+    required CurrentQueryAuthorityResolver authorityResolver,
+    required OperationContext context,
+  }) async {
+    try {
+      context.checkActive();
+      if (tableIds.length != 1 || tableIds.toSet().length != 1 ||
+          page.limit < 1 || page.limit > 1000 || page.cursor != null ||
+          proposed.sourceScopes.length != 1 ||
+          proposed.sourceScopes.single != generation.sourceId ||
+          proposed.revision != context.modelRevision ||
+          proposed.limit != page.limit ||
+          generation.sourceId != context.sourceScope.single ||
+          authority.session.value != session.value ||
+          authority.generation != generation ||
+          authority.schema.databaseId != databaseId ||
+          authority.schema.schemaVersion != 2 ||
+          authority.schema.visibility == SchemaVisibility.unknown ||
+          authority.schema.nextCursor != null ||
+          authority.schema.tables.length != 1 ||
+          authority.schema.tables.single.id != tableIds.single ||
+          proposed.projection.isEmpty ||
+          proposed.projection.toSet().length != proposed.projection.length ||
+          proposed.projection.any((id) => !authority.schema.tables.single.columns
+              .any((column) => column.id == id)) ||
+          authority.grants.length != 3 ||
+          !_bindingChecks.singleTableScanProject(proposed, tableIds.single)) {
+        return _denied('query.plan_binding_denied');
+      }
+      final issued = await issue(proposed, context);
+      if (issued is! EngineSuccess<AuthorizedPlan>) return issued;
+      final scopes = _bindingChecks.queryReadScopes(generation, databaseId, tableIds);
+      final current = await authorityResolver.authorizeAndResolve(
+        session: session,
+        generation: generation,
+        databaseId: databaseId,
+        tableIds: tableIds,
+        scopes: scopes,
+        expectedGrants: authority.grants,
+        context: context,
+      );
+      context.checkActive();
+      final key = _authorizationRef(issued.value);
+      if (key == null) return _denied('query.plan_reference_unavailable');
+      final stored = _plans[key];
+      if (current is! EngineSuccess<CurrentQueryAuthority> || stored == null ||
+          !_planSnapshot.same(stored.plan, proposed) ||
+          !_bindingChecks.singleTableScanProject(stored.plan, tableIds.single) ||
+          stored.plan.limit != page.limit ||
+          !_bindingChecks.sameAuthority(authority, current.value) ||
+          !_bindingChecks.sameStrings(stored.sourceScope, context.sourceScope) ||
+          !identical(_plans[key], stored)) {
+        _plans.remove(key);
+        return _denied('query.plan_authority_unavailable');
+      }
+      _plans[key] = stored.copyWith(binding: RegisteredQueryPlanBinding(
+        plan: stored.plan,
+        session: session,
+        generation: generation,
+        databaseId: databaseId,
+        tableIds: tableIds,
+        page: page,
+        authority: current.value,
+        planIdentity: stored.planIdentity,
+      ));
+      return issued;
+    } on Object {
+      return _denied('query.plan_binding_denied');
+    }
+  }
+
+  Future<EngineResult<void>> resolveCurrentIdentity({
+    required QueryPlanIdentity identity,
+    required OperationContext context,
+    required CurrentQueryAuthorityResolver authorityResolver,
+  }) async {
+    context.checkActive();
+    final match = _plans.entries.where((entry) =>
+      entry.value.planIdentity == identity.planId).toList();
+    if (match.length != 1) return _denied('query.plan_identity_unavailable');
+    final stored = match.single.value;
+    final binding = stored.binding;
+    if (binding == null || binding.plan.revision != identity.revision ||
+        binding.authority.schema.fingerprint != identity.schemaFingerprint) {
+      return _denied('query.plan_identity_unavailable');
+    }
+    final authorized = AuthorizedPlan(schemaVersion: 2,
+        fields: {'authorizationRef': match.single.key});
+    final resolved = await resolveCurrent(authorized, context);
+    if (resolved is! EngineSuccess<QueryPlan> ||
+        !identical(_plans[match.single.key], stored)) {
+      return _denied('query.plan_identity_unavailable');
+    }
+    final current = await authorityResolver.authorizeAndResolve(
+      session: binding.session,
+      generation: binding.generation,
+      databaseId: binding.databaseId,
+      tableIds: binding.tableIds,
+      scopes: _bindingChecks.queryReadScopes(
+        binding.generation, binding.databaseId, binding.tableIds,
+      ),
+      expectedGrants: binding.authority.grants,
+      context: context,
+    );
+    context.checkActive();
+    if (!identical(_plans[match.single.key], stored) ||
+        current is! EngineSuccess<CurrentQueryAuthority> ||
+        !_bindingChecks.sameAuthority(binding.authority, current.value)) {
+      return _denied('query.plan_identity_unavailable');
+    }
+    return const EngineResult.success(null);
+  }
+
+  Future<EngineResult<RegisteredQueryPlanBinding>> resolveExecutionBinding({
+    required AuthorizedPlan authorized,
+    required CurrentQueryAuthorityResolver authorityResolver,
+    required OperationContext context,
+  }) async {
+    try {
+      context.checkActive();
+      final key = _authorizationRef(authorized);
+      final stored = key == null ? null : _plans[key];
+      final binding = stored?.binding;
+      if (key == null || stored == null || binding == null ||
+          stored.intent != ResultReadIntent.query || !_bindingChecks.matchesPlanContext(
+            projectId: stored.projectId, principalId: stored.principalId,
+            roleId: stored.roleId, modelRevision: stored.modelRevision,
+            sourceScope: stored.sourceScope, context: context) ||
+          !stored.expiresAt.isAfter(DateTime.now().toUtc())) {
+        return _denied('query.execution_binding_unavailable');
+      }
+      final current = await authorityResolver.authorizeAndResolve(
+        session: binding.session,
+        generation: binding.generation,
+        databaseId: binding.databaseId,
+        tableIds: binding.tableIds,
+        scopes: _bindingChecks.queryReadScopes(
+          binding.generation, binding.databaseId, binding.tableIds,
+        ),
+        expectedGrants: binding.authority.grants,
+        context: context,
+      );
+      context.checkActive();
+      if (!identical(_plans[key], stored) ||
+          current is! EngineSuccess<CurrentQueryAuthority> ||
+          !_bindingChecks.sameAuthority(binding.authority, current.value) ||
+          !_bindingChecks.matchesPlanContext(
+            projectId: stored.projectId, principalId: stored.principalId,
+            roleId: stored.roleId, modelRevision: stored.modelRevision,
+            sourceScope: stored.sourceScope, context: context)) {
+        return _denied('query.current_authority_unavailable');
+      }
+      return EngineResult.success(binding);
+    } on Object {
+      return _denied('query.execution_binding_unavailable');
+    }
+  }
 
   Future<EngineResult<AuthorizedPlan>> issue(
     QueryPlan proposed,
@@ -58,14 +224,14 @@ final class TrustedQueryPlanRegistry {
         return _denied('query.plan_authorization_denied');
       }
       context.checkActive();
-      if (!_sameStrings(initialScope, context.sourceScope) ||
+      if (!_bindingChecks.sameStrings(initialScope, context.sourceScope) ||
           context.projectId != project || context.principalId != principal ||
           context.roleId != role ||
           context.modelRevision != modelRevision) {
         return _denied('query.plan_context_changed');
       }
-      final canonicalPlan = _snapshotPlan(result.value);
-      if (!_planInScope(canonicalPlan, initialScope, principal, role) ||
+      final canonicalPlan = _planSnapshot.freeze(result.value);
+      if (!_bindingChecks.planInScope(canonicalPlan, initialScope, principal, role) ||
           canonicalPlan.revision != modelRevision) {
         return _denied('query.plan_scope_mismatch');
       }
@@ -79,8 +245,9 @@ final class TrustedQueryPlanRegistry {
         return _denied('query.plan_expired');
       }
       final key = _newKey();
-      _plans[key] = _RegisteredPlan(
+      _plans[key] = RegisteredQueryPlanEntry(
         plan: canonicalPlan,
+        planIdentity: _newKey(),
         projectId: project,
         principalId: principal,
         roleId: role,
@@ -97,9 +264,6 @@ final class TrustedQueryPlanRegistry {
     }
   }
 
-  /// Resolves only a reference issued by this instance, then repeats the
-  /// current authority check after lookup and verifies entry identity after
-  /// the await so release/reuse cannot inherit a stale authorization answer.
   Future<EngineResult<QueryPlan>> resolveCurrent(
     AuthorizedPlan authorized,
     OperationContext context,
@@ -108,7 +272,10 @@ final class TrustedQueryPlanRegistry {
     final key = _authorizationRef(authorized);
     if (key == null) return _denied('query.plan_reference_unavailable');
     final stored = _plans[key];
-    if (stored == null || !_matchesContext(stored, context) ||
+    if (stored == null || !_bindingChecks.matchesPlanContext(
+            projectId: stored.projectId, principalId: stored.principalId,
+            roleId: stored.roleId, modelRevision: stored.modelRevision,
+            sourceScope: stored.sourceScope, context: context) ||
         !stored.expiresAt.isAfter(DateTime.now().toUtc())) {
       return _denied('query.plan_reference_unavailable');
     }
@@ -124,7 +291,7 @@ final class TrustedQueryPlanRegistry {
       return _denied('query.plan_reference_unavailable');
     }
     context.checkActive();
-    if (!_sameStrings(initialScope, context.sourceScope) ||
+      if (!_bindingChecks.sameStrings(initialScope, context.sourceScope) ||
         context.projectId != initialProject ||
         context.principalId != initialPrincipal ||
         context.roleId != initialRole ||
@@ -132,8 +299,8 @@ final class TrustedQueryPlanRegistry {
       return _denied('query.plan_context_changed');
     }
     if (current is! EngineSuccess<QueryPlan> ||
-        !_samePlanIdentity(stored.plan, current.value) ||
-        !_planInScope(current.value, stored.sourceScope, stored.principalId,
+        !_planSnapshot.same(stored.plan, current.value) ||
+        !_bindingChecks.planInScope(current.value, stored.sourceScope, stored.principalId,
             stored.roleId) ||
         current.value.revision != stored.modelRevision) {
       _plans.remove(key);
@@ -153,7 +320,10 @@ final class TrustedQueryPlanRegistry {
   ) async {
     final key = _authorizationRef(authorized);
     final stored = key == null ? null : _plans[key];
-    if (key == null || stored == null || !_matchesContext(stored, context)) {
+    if (key == null || stored == null || !_bindingChecks.matchesPlanContext(
+        projectId: stored.projectId, principalId: stored.principalId,
+        roleId: stored.roleId, modelRevision: stored.modelRevision,
+        sourceScope: stored.sourceScope, context: context)) {
       return _denied('query.plan_reference_unavailable');
     }
     _plans.remove(key);
@@ -168,132 +338,6 @@ final class TrustedQueryPlanRegistry {
     return value;
   }
 
-  bool _matchesContext(_RegisteredPlan plan, OperationContext context) =>
-      context.projectId == plan.projectId &&
-      context.principalId == plan.principalId &&
-      context.roleId == plan.roleId &&
-      context.modelRevision == plan.modelRevision &&
-      _sameStrings(context.sourceScope, plan.sourceScope);
-
-  bool _samePlanIdentity(QueryPlan left, QueryPlan right) =>
-      _planFingerprint(left) == _planFingerprint(right);
-
-  QueryPlan _snapshotPlan(QueryPlan plan) => QueryPlan(
-    sourceScopes: plan.sourceScopes,
-    ast: RelationalQueryAst(
-      schemaVersion: plan.ast.schemaVersion,
-      fields: _snapshotMap(plan.ast.fields),
-    ),
-    parameterValues: plan.parameterValues,
-    projection: plan.projection,
-    filters: [
-      for (final filter in plan.filters)
-        QueryPredicate(
-          schemaVersion: filter.schemaVersion,
-          fields: _snapshotMap(filter.fields),
-        ),
-    ],
-    aggregates: [
-      for (final aggregate in plan.aggregates)
-        QueryAggregate(
-          schemaVersion: aggregate.schemaVersion,
-          fields: _snapshotMap(aggregate.fields),
-        ),
-    ],
-    order: plan.order,
-    limit: plan.limit,
-    securityScope: SecurityScope(
-      principalId: plan.securityScope.principalId,
-      roleId: plan.securityScope.roleId,
-    ),
-    revision: plan.revision,
-  );
-
-  Map<String, Object?> _snapshotMap(Map<String, Object?> fields) =>
-      Map<String, Object?>.unmodifiable({
-        for (final entry in fields.entries) entry.key: _snapshotValue(entry.value),
-      });
-
-  Object? _snapshotValue(Object? value) {
-    if (value is Map<String, Object?>) return _snapshotMap(value);
-    if (value is Map) {
-      return Map<Object?, Object?>.unmodifiable({
-        for (final entry in value.entries)
-          _snapshotValue(entry.key): _snapshotValue(entry.value),
-      });
-    }
-    if (value is List) return List<Object?>.unmodifiable(value.map(_snapshotValue));
-    if (value is Set) return Set<Object?>.unmodifiable(value.map(_snapshotValue));
-    return value;
-  }
-
-  bool _planInScope(
-    QueryPlan plan,
-    List<String> scope,
-    String principal,
-    String? role,
-  ) =>
-      plan.sourceScopes.isNotEmpty &&
-      plan.sourceScopes.toSet().length == plan.sourceScopes.length &&
-      _sameStrings(plan.sourceScopes, scope) &&
-      plan.securityScope.principalId == principal &&
-      plan.securityScope.roleId == role;
-
-  String _planFingerprint(QueryPlan plan) => _canonical({
-    'sourceScopes': plan.sourceScopes,
-    'astVersion': plan.ast.schemaVersion,
-    'ast': plan.ast.fields,
-    'parameters': [
-      for (final parameter in plan.parameterValues)
-        {'name': parameter.name, 'value': _typedValue(parameter.value)},
-    ],
-    'projection': plan.projection,
-    'filters': [
-      for (final filter in plan.filters)
-        {'version': filter.schemaVersion, 'fields': filter.fields},
-    ],
-    'aggregates': [
-      for (final aggregate in plan.aggregates)
-        {'version': aggregate.schemaVersion, 'fields': aggregate.fields},
-    ],
-    'order': [
-      for (final sort in plan.order)
-        {'columnId': sort.columnId, 'ascending': sort.ascending},
-    ],
-    'limit': plan.limit,
-    'securityPrincipal': plan.securityScope.principalId,
-    'securityRole': plan.securityScope.roleId,
-    'revision': plan.revision,
-  });
-
-  Object? _typedValue(TypedValue value) => switch (value) {
-    NullValue() => const {'kind': 'null'},
-    BooleanValue(:final value) => {'kind': 'boolean', 'value': value},
-    IntegerValue(:final value) => {'kind': 'integer', 'value': value},
-    DecimalValue(:final value) => {'kind': 'decimal', 'value': value},
-    TextValue(:final value) => {'kind': 'text', 'value': value},
-    DateTimeValue(:final value) => {
-      'kind': 'datetime', 'value': value.toUtc().toIso8601String(),
-    },
-    BinaryValue(:final value) => {'kind': 'binary', 'value': base64Encode(value)},
-  };
-
-  bool _sameStrings(List<String> left, List<String> right) =>
-      left.length == right.length &&
-      List<bool>.generate(left.length, (i) => left[i] == right[i]).every((v) => v);
-
-  String _canonical(Object? value) {
-    Object? normalize(Object? item) {
-      if (item is Map) {
-        final keys = item.keys.map((key) => key.toString()).toList()..sort();
-        return {for (final key in keys) key: normalize(item[key])};
-      }
-      if (item is Iterable) return item.map(normalize).toList();
-      return item;
-    }
-    return jsonEncode(normalize(value));
-  }
-
   void _evictExpired(DateTime now) =>
       _plans.removeWhere((_, entry) => !entry.expiresAt.isAfter(now));
 
@@ -304,24 +348,4 @@ final class TrustedQueryPlanRegistry {
   EngineResult<T> _denied<T>(String code) => EngineResult.failure(
     EngineFailure(code: code, message: 'Current query plan authority is unavailable.'),
   );
-}
-
-final class _RegisteredPlan {
-  const _RegisteredPlan({
-    required this.plan,
-    required this.projectId,
-    required this.principalId,
-    required this.roleId,
-    required this.modelRevision,
-    required this.sourceScope,
-    required this.expiresAt,
-  });
-
-  final QueryPlan plan;
-  final String projectId;
-  final String principalId;
-  final String? roleId;
-  final int modelRevision;
-  final List<String> sourceScope;
-  final DateTime expiresAt;
 }

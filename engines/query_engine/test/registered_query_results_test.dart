@@ -200,6 +200,27 @@ void main() {
     expect(await registry.releaseResultOwnership(secondHandle, context),
         isA<EngineSuccess<void>>());
   });
+
+  test('public root registration rejects caller-constructed derived pages', () async {
+    final registry = RegisteredQueryResults(
+      reauthorize: (page, context) async => const EngineResult.success(null),
+    );
+    final context = _context();
+    final rootResult = await registry.registerCurrentPage(
+      _page('opaque_query_result_derived_root_001'), context);
+    final root = (rootResult as EngineSuccess<QueryResultRef>).value;
+    final childResult = await registry.registerCurrentPage(
+      _page(
+        'opaque_query_result_derived_child_001',
+        parentResults: [root],
+        transformPlanIdentity: _transformIdentity(),
+      ),
+      context,
+    );
+    expect(childResult, isA<EngineFailed<QueryResultRef>>());
+    expect(await registry.resolveCurrentResultPage(root, context),
+        isA<EngineSuccess<ResultPageLease>>());
+  });
 }
 
 TransformPlanIdentity _transformIdentity() => TransformPlanIdentity(
@@ -222,6 +243,7 @@ ResultPageLease _page(
   String reference, {
   ResultReadIntent intent = ResultReadIntent.query,
   List<QueryResultRef> parentResults = const [],
+  TransformPlanIdentity? transformPlanIdentity,
   bool withPlanIdentity = true,
 }) {
   final generation = SourceGenerationStamp(
@@ -268,6 +290,7 @@ ResultPageLease _page(
             schemaFingerprint: 'schema-fingerprint-1',
           )
         : null,
+    transformPlanIdentity: transformPlanIdentity,
     page: ErrorAwareResultPage(
       maskedBatch: QueryBatch(
         columns: const [
