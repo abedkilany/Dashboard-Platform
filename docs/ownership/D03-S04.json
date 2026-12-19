@@ -98,7 +98,9 @@
         "engines/query_engine/lib/src/transform_query_folding.dart",
         "engines/query_engine/test/transform_query_folding_test.dart",
         "engines/query_engine/lib/src/catalog_preview_plan_authorizer.dart",
-        "engines/query_engine/test/catalog_preview_plan_authorizer_test.dart"
+        "engines/query_engine/test/catalog_preview_plan_authorizer_test.dart",
+        "engines/query_engine/lib/src/provider_query_diagnostics.dart",
+        "engines/query_engine/test/provider_query_diagnostics_test.dart"
       ]
     },
     {
