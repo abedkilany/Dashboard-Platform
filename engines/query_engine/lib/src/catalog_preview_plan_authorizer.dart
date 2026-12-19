@@ -106,7 +106,8 @@ final class CatalogPreviewPlanAuthorizer {
           schema.fingerprint != projection.schemaFingerprint ||
           schema.visibility == SchemaVisibility.unknown ||
           schema.nextCursor != null || schema.tables.length != 1 ||
-          schema.tables.single.id != tableId) {
+          schema.tables.single.id != tableId ||
+          schema.tables.single.objectKind != SchemaObjectKind.table) {
         return _denied('preview.schema_unavailable');
       }
       final table = schema.tables.single;

@@ -122,6 +122,43 @@ void main() {
     expect(wrongColumn, isA<EngineFailed<AuthorizedPlan>>());
     expect(issueCount, 0);
   });
+
+  test('rejects unknown schema object kind without issuing a preview', () async {
+    final fixture = _Fixture()..tableKind = SchemaObjectKind.unknown;
+    var issueCount = 0;
+    final authorizer = CatalogPreviewPlanAuthorizer(
+      authorityResolver: fixture.resolver,
+      issuePreview: ({
+        required canonicalPlan,
+        required session,
+        required generation,
+        required databaseId,
+        required tableId,
+        required projection,
+        required page,
+        required authority,
+        required context,
+      }) async {
+        issueCount++;
+        return EngineResult.success(AuthorizedPlan(schemaVersion: 2, fields: const {'ref': 'opaque'}));
+      },
+    );
+    final result = await authorizer.authorizeCatalogPreview(
+      session: fixture.session,
+      generation: fixture.generation,
+      databaseId: 'database-1',
+      tableId: 'table-1',
+      projection: Projection(
+        schemaVersion: 2,
+        columns: const <String>['column-2'],
+        schemaFingerprint: 'fingerprint-1',
+      ),
+      page: const PageRequest(limit: 25),
+      context: fixture.context,
+    );
+    expect(result, isA<EngineFailed<AuthorizedPlan>>());
+    expect(issueCount, 0);
+  });
 }
 
 final class _Fixture {
@@ -144,6 +181,7 @@ final class _Fixture {
     modelRevision: 8,
   );
   late final _Authorization authorization = _Authorization(this);
+  SchemaObjectKind tableKind = SchemaObjectKind.table;
   late final CurrentQueryAuthorityResolver resolver = CurrentQueryAuthorityResolver(
     resolveGeneration: (session, context) async => EngineResult.success(generation),
     resolveSchema: (session, generation, databaseId, tableIds, context) async =>
@@ -155,7 +193,7 @@ final class _Fixture {
             SchemaTable(
               id: 'table-1',
               physicalName: 'Orders',
-              objectKind: SchemaObjectKind.table,
+              objectKind: tableKind,
               columns: const <SchemaColumn>[
                 SchemaColumn(id: 'column-1', physicalName: 'Id', logicalType: 'integer', nullable: false),
                 SchemaColumn(id: 'column-2', physicalName: 'Total', logicalType: 'decimal', nullable: true),
@@ -188,6 +226,7 @@ final class _Authorization implements PermissionAuthorizationPort {
   final _Fixture fixture;
   final List<RequiredScope> scopes = <RequiredScope>[];
   final Map<String, RequiredScope> _byRef = <String, RequiredScope>{};
+  final Map<String, PermissionGrantSnapshot> _snapshots = <String, PermissionGrantSnapshot>{};
   int _next = 0;
 
   @override
@@ -197,7 +236,7 @@ final class _Authorization implements PermissionAuthorizationPort {
     OperationContext context,
   ) async {
     scopes.add(scope);
-    final reference = PermissionGrantRef('preview-grant-${_next++}');
+    final reference = PermissionGrantRef('preview-grant-reference-${_next++}');
     _byRef[reference.value] = scope;
     return EngineResult.success(reference);
   }
@@ -207,8 +246,10 @@ final class _Authorization implements PermissionAuthorizationPort {
     PermissionGrantRef grant,
     OperationContext context,
   ) async {
+    final existing = _snapshots[grant.value];
+    if (existing != null) return EngineResult.success(existing);
     final checkedAt = DateTime.now().toUtc();
-    return EngineResult.success(PermissionGrantSnapshot(
+    final snapshot = PermissionGrantSnapshot(
       ref: grant,
       session: fixture.session,
       generation: fixture.generation,
@@ -219,6 +260,8 @@ final class _Authorization implements PermissionAuthorizationPort {
       grantRevision: 1,
       checkedAt: checkedAt,
       expiresAt: checkedAt.add(const Duration(seconds: 20)),
-    ));
+    );
+    _snapshots[grant.value] = snapshot;
+    return EngineResult.success(snapshot);
   }
 }
