@@ -3,6 +3,8 @@ part of 'm_transform_plan_compiler.dart';
 mixin _MTransformPlanValues {
   Map<String, ColumnId> get columnIdsByName;
   Map<String, String> get logicalTypesByName;
+  Map<String, Map<String, ColumnId>> get sourceColumnIdsByName;
+  Map<String, Map<String, String>> get sourceLogicalTypesByName;
 
   List<String> _columnIds(List<String> names) {
     final ids = <String>[];

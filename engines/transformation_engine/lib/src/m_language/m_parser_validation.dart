@@ -96,6 +96,9 @@ mixin _MParserValidation on _MParserStateBase {
     'QuoteStyle.None',
     'JoinKind.Inner',
     'JoinKind.LeftOuter',
+    'JoinKind.RightOuter',
+    'JoinKind.FullOuter',
+    'Comparer.Ordinal',
   }.contains(name);
 
   bool _isSupportedPredicate(MExpression expression) => switch (expression) {
@@ -114,7 +117,7 @@ mixin _MParserValidation on _MParserStateBase {
   bool _isSupportedAggregate(MExpression expression) => switch (expression) {
     MFunctionCall(:final function, :final args) =>
       switch ((function, args)) {
-        ('List.Sum' || 'List.Min' || 'List.Max', [MFieldReference()]) => true,
+        ('List.Sum' || 'List.Min' || 'List.Max' || 'List.Count', [MFieldReference()]) => true,
         ('Table.RowCount', [MIdentifier(name: '_')]) => true,
         _ => false,
       },

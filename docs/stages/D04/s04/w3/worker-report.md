@@ -27,15 +27,15 @@ runtime/composition evidence and architect review.
 
 The existing bounded M parser, compiler and evaluator remain the supported
 subset, with source spans and explicit unsupported-expression diagnostics.
-Folding now delegates only the reviewed relational operators `selectColumns`,
-`renameColumns`, `filterRows`, `sortRows` and `distinctRows`; local-only or
-unreviewed operators fail closed before reaching the delegate. A source test
-asserts that `profile` does not invoke a fold delegate. No production fold
-delegate is bound here, so unsupported-plan and unavailable-delegate paths stay
-typed failures.
-
-F035 remains partial: full M parity, production fold bindings, and integrated
-acceptance are not established.
+S04 bootstrap already binds the public D03 `foldTransformPlan` delegate.
+Inspection shows that public fold implementation currently lowers only
+`selectColumns`, so D04 now prefilters to that operator alone. Rename, filter,
+sort, distinct, profile, and other operators fail with
+`transform.foldingUnsupported` before delegation; callers can use the separate
+bounded local evaluator where its handler supports the plan. Tests assert the
+delegate is not invoked for every operator previously admitted plus profile.
+F035 remains partial: full M parity and integrated acceptance are not
+established.
 
 ## D03 page-chain boundary
 
@@ -73,9 +73,13 @@ M's null-inclusive item count. Existing lowering covers
 `SelectColumns`, `RenameColumns`, `SelectRows`, `Sort`, `Distinct`, and
 `SelectRowsWithErrors`. The parser/evaluator accept the required literal,
 identifier, helper-call, and `each` forms within those contexts. New lowering
-and value helpers live in `m_transform_plan_compiler_lowering.dart` and
-`m_transform_plan_compiler_values.dart` to keep each implementation source
-below the review size limit.
+and value helpers live in focused compiler parts. The `Table.NestedJoin` plus
+immediate `Table.ExpandTableColumn` pattern is now supported for direct named
+source inputs with explicit per-source ID/type schemas. It emits a bounded
+`nestedJoin`, then projection and rename steps to preserve M expansion order
+and output names. The expanded table must be the terminal result; all other
+nested-value uses fail at the call site. Input defaults remain `Source`, and
+V2 `declaredInputs` preserve the configured source-name order.
 
 Mappings are deliberately narrower than all legal M overloads: split/combine
 text helpers require literal delimiters and `QuoteStyle.None`; replacement
@@ -83,18 +87,28 @@ requires literal values, `Replacer.ReplaceValue`, and one target column; Group
 requires schema-bound aggregate types and the supported aggregate bodies;
 Unpivot requires known homogeneous value types; Pivot requires explicit pivot
 values to preserve declared category order. Unsupported forms return a
-source-located diagnostic. `Table.NestedJoin` remains unsupported because the
-D04 handler protocol cannot represent M's nested-table output. `Table.Profile`
-requires a typed `QualityReportResult` port, so it is rejected before a table
-resolver can run; it is not coerced to `QueryBatch`. Other `List.Count` shapes
+source-located diagnostic. `Table.NestedJoin` is accepted only when immediately
+expanded with literal existing columns and optional unique non-colliding names;
+only inner and left outer joins are lowered. Standalone/unexpanded, reused,
+escaped, transformed-source joins, unsupported comparers, missing/duplicate
+keys, missing expansion columns, and trailing operations after expansion fail
+closed. The source schema maps are supplied per named input; key types must be
+known and equal or compatible integer/decimal. `nullsEqual` is enabled to match
+M's null key equality. `Table.Profile`
+currently requires a typed `QualityReportResult` port, so the table-call M
+evaluator rejects it before a `QueryBatch` resolver can run; it is not coerced
+to `QueryBatch`. Other `List.Count` shapes
 are rejected; the supported column form uses `countListItems`, which counts
 group rows including null values and returns zero for an empty global group.
-Date and time-only conversion types are rejected; `DateTime.Type` remains
-mapped to the supported `datetime` coercion. No production folding delegate is claimed.
+Date and time-only conversion types, timezone and duration semantics are
+rejected; `DateTime.Type` remains mapped to the supported `datetime` coercion.
+The public folding binding supports projection only.
 
-Added authored conformance/failure cases in
-`m_transform_plan_compiler_conformance_test.dart` (including null-containing
-`List.Count` evaluation), `m_evaluator_failure_test.dart`, and
-`m_evaluator_value_test.dart`.
-All test sources remain **NOT RUN**. The `dart` executable was unavailable, so
-no formatter, analyzer, build, or test command was run in this environment.
+Focused source tests cover M join plan inputs/arguments/order/names, unsupported
+join and expansion forms, List.Count null-inclusive evaluation, and folding
+rejection before delegation. F034 and D03 page-chain tests remain authored.
+Implementation files between 251 and 400 lines retain cohesive single units: the
+compiler's reviewed operator-lowering switch, typed scalar/predicate conversion
+helpers, and evaluator preflight/runtime boundary. The join lowering and fold
+tests are split into sibling files. All test sources remain **NOT RUN** as
+instructed; no build, analyzer, or formatter was run.

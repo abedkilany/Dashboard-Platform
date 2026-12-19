@@ -1,6 +1,7 @@
 part of 'm_transform_plan_compiler.dart';
 
 mixin _MTransformPlanLowering on _MTransformPlanValues {
+
   Object _compileCall(
     String stepId,
     MTableCall call,
@@ -280,8 +281,6 @@ mixin _MTransformPlanLowering on _MTransformPlanValues {
           'replacement': _scalar((options[1] as MLiteral)),
           'textComparison': _text('ordinal'),
         }, inputRef);
-      case 'NestedJoin':
-        return MTransformPlanCompiler._failure('m.compileNestedJoinSemanticsUnsupported', call.span);
       case 'Pivot':
         if (options.length < 3 || options.length > 4 ||
             options[0] is! MList || options[1] is! MLiteral ||
@@ -359,11 +358,12 @@ mixin _MTransformPlanLowering on _MTransformPlanValues {
     String operator,
     Map<String, TransformArgument> args,
     TransformInputRef input,
+    {List<TransformInputRef> additionalInputs = const []},
   ) => TransformStep.structured(
     id: id,
     operator: operator,
     structuredArgs: args,
-    inputRefs: [input],
+    inputRefs: [input, ...additionalInputs],
   );
 
   TransformStep _multiInputStep(

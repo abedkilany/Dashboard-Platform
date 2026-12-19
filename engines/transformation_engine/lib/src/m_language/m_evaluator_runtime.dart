@@ -306,7 +306,7 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
   bool _isExecutableAggregate(MExpression expression) => switch (expression) {
     MFunctionCall(:final function, :final args) =>
       switch ((function, args)) {
-        ('List.Sum' || 'List.Min' || 'List.Max', [MFieldReference()]) => true,
+        ('List.Sum' || 'List.Min' || 'List.Max' || 'List.Count', [MFieldReference()]) => true,
         ('Table.RowCount', [MIdentifier(name: '_')]) => true,
         _ => false,
       },
