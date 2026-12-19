@@ -41,6 +41,7 @@ abstract final class GroupJoinAdvancedOperators {
       final operation = aggregate.operation;
       if (!const <String>{
         'countRows',
+        'countListItems',
         'countValues',
         'sum',
         'min',
@@ -116,6 +117,13 @@ abstract final class GroupJoinAdvancedOperators {
           AdvancedOperatorSupport.fail(
             'D04_TYPE_MISMATCH',
             'Count output must be integer.',
+          );
+        }
+        if (operation == 'countListItems' &&
+            aggregate.output.logicalType != 'integer') {
+          AdvancedOperatorSupport.fail(
+            'D04_TYPE_MISMATCH',
+            'List count output must be integer.',
           );
         }
         aggregates.add(ResolvedAggregate(aggregate, sourceIndex));
