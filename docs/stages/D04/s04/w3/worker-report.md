@@ -56,24 +56,30 @@ cases only; they do not establish runtime acceptance.
 
 ## Authored tests and checks
 
-- `engines/transformation_engine/test/pipeline/structured_pipeline_guardrails_test.dart`
-- `engines/transformation_engine/test/pipeline/transform_plan_folding_adapter_test.dart`
-- `engines/transformation_engine/test/pipeline/m_plan_repository_replay_test.dart`
-- `engines/transformation_engine/test/pipeline/quality_report_contract_test.dart`
-- `engines/transformation_engine/test/m_language/m_parser_test.dart`
+- `apps/dashboard/test/features/transformation/d03_input_chain_boundary_test.dart`
+- `engines/transformation_engine/test/m_language/m_evaluator_failure_test.dart`
+- `engines/transformation_engine/test/m_language/m_evaluator_test.dart`
+- `engines/transformation_engine/test/m_language/m_evaluator_value_test.dart`
+- `engines/transformation_engine/test/m_language/m_group_list_count_test.dart`
 - `engines/transformation_engine/test/m_language/m_nested_join_compiler_test.dart`
 - `engines/transformation_engine/test/m_language/m_nested_join_rejection_test.dart`
-- `engines/transformation_engine/test/m_language/m_group_list_count_test.dart`
+- `engines/transformation_engine/test/m_language/m_parser_test.dart`
 - `engines/transformation_engine/test/m_language/m_profile_evaluator_test.dart`
-- `engines/transformation_engine/test/m_language/m_profile_evaluator_test_support.dart`
 - `engines/transformation_engine/test/m_language/m_profile_sequence_evaluator_test.dart`
 - `engines/transformation_engine/test/m_language/m_transform_plan_compiler_conformance_test.dart`
-- `engines/transformation_engine/test/m_language/m_transform_plan_compiler_evaluator_test.dart`
-- `engines/transformation_engine/test/m_language/m_transform_plan_compiler_unsupported_test.dart`
-- `engines/transformation_engine/test/m_language/m_evaluator_failure_test.dart`
-- `engines/transformation_engine/test/pipeline/transform_plan_folding_adapter_test.dart`
+- `engines/transformation_engine/test/m_language/m_transform_plan_compiler_test.dart`
+- `engines/transformation_engine/test/pipeline/default_handler_registration_test.dart`
 - `engines/transformation_engine/test/pipeline/m_plan_repository_replay_test.dart`
-- `apps/dashboard/test/features/transformation/d03_input_chain_boundary_test.dart`
+- `engines/transformation_engine/test/pipeline/quality_report_contract_test.dart`
+- `engines/transformation_engine/test/pipeline/structured_pipeline_guardrails_test.dart`
+- `engines/transformation_engine/test/pipeline/transform_plan_folding_adapter_test.dart`
+
+Changed test support fixtures:
+
+- `apps/dashboard/test/features/transformation/d03_input_chain_test_support.dart`
+- `engines/transformation_engine/test/m_language/m_nested_join_test_support.dart`
+- `engines/transformation_engine/test/m_language/m_profile_evaluator_test_support.dart`
+- `engines/transformation_engine/test/pipeline/m_plan_repository_replay_support.dart`
 - Tests were authored and **NOT RUN**, as instructed.
 - `git diff --check` passed.
 - No analyzer, formatter, build, app, database, restore, Actions or runtime
@@ -138,10 +144,16 @@ Profile defaults, bounded selection, aggregate rejection, exact resolver page
 and issue-scope preservation, resolver failure, folding rejection before
 delegation, and F034 save/reopen/replay equivalence. D03 page-chain tests remain
 authored.
-Implementation files between 251 and 400 lines retain cohesive single units: the
-compiler's reviewed operator-lowering switch, typed scalar/predicate conversion
-helpers, evaluator preflight/runtime boundary, and Profile terminal evaluator
-which owns its sequence preflight, error-aware page conversion, and typed port
-boundary. The join lowering and fold tests are split into sibling files. All
-test sources remain **NOT RUN** as instructed; no build, analyzer, or formatter
-was run.
+Files between 251 and 400 lines retain cohesive responsibilities. The evaluator
+runtime (394 lines) centralizes shared M execution/value behavior; the compiler
+lowering switch (381 lines) keeps the reviewed canonical operator mappings
+together, and its typed scalar/predicate helpers (280 lines) isolate value
+conversion. The Profile evaluator (345 lines) owns sequence preflight,
+error-aware page conversion, and the typed terminal port boundary. The
+structured pipeline engine (394 lines) coordinates persisted-plan validation,
+resolution, budgeting, cancellation, and handler execution as one lifecycle.
+The guardrails test (392 lines) keeps the persisted pipeline resolver/evaluator
+failure matrix beside their shared fixture setup. Join lowering and rejection
+cases, Profile scenarios, and folding tests are split into focused sibling
+files. All test sources remain **NOT RUN** as instructed; no build, analyzer,
+or formatter was run.
