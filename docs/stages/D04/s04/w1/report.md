@@ -40,6 +40,35 @@ Prior operator and contract cases remain in place. No implementation, analyzer,
 formatter, test, build, application, database/provider or Actions command was
 run.
 
+## AC-F023 date/time gap
+
+The approved R1 contract names `date` and `time` alongside decimal, integer,
+text and boolean for F023, but the public `TypedValue` union has only
+`DateTimeValue` for temporal data. That value is a complete UTC instant; it has
+no date-only or time-only tag. `QueryColumn.logicalType` can label a column as
+`date`, but R1 does not define a canonical date encoding. Using midnight UTC
+would require a rule that every date-to-text conversion strips the time and
+that consumers interpret that value only through the column's `date` type;
+the current converter instead serializes every `DateTimeValue` as a full UTC
+timestamp. A time encoded using an arbitrary anchor date would invent a date
+and treat a time-of-day as a UTC instant.
+
+R1 also does not specify date/time fractional precision, overflow/truncation
+rules, or timezone/offset handling for time values. Existing `BasicDateTime`
+parses full ISO-8601 timestamps with explicit offsets and normalizes them to
+UTC, which is appropriate for `datetime` but cannot supply missing date/time
+semantics. `BasicTypeConversion` therefore continues to reject `date` and
+`time` targets as unsupported (`invalid_argument`) rather than converting them
+to misleading instants. No shared-contract changes are authorized in this W1
+grant.
+
+To close this gap, the contract must define serializable date-only and
+time-only typed values (or an equally unambiguous canonical encoding), date
+calendar rules, time precision and overflow behavior, offset/time-zone policy,
+and the corresponding M lowering. Until then AC-F023 date/time conversion is
+blocked; the existing datetime, decimal, integer, text, and boolean conversions
+remain implemented.
+
 ## D03 integration requirement
 
 D03 should accept the D04 `QualityReportTransformationPort` operation on an
