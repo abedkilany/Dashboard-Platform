@@ -42,7 +42,7 @@ internal static class SqlServerConnectionAcceptanceCases
             "different-request", request.RootElement));
     }
 
-    internal static async Task ExecuteV2_NonNullCursorGetsTypedFailure()
+    internal static async Task ExecuteV2_UnboundCursorGetsTypedFailure()
     {
         using var request = ExecuteRequest(cursor: "caller-cursor");
         var result = await new SqlServerExecuteHostHandler().ExecuteAsync(
@@ -50,7 +50,25 @@ internal static class SqlServerConnectionAcceptanceCases
         using var response = JsonDocument.Parse(JsonSerializer.Serialize(result));
         Require(!response.RootElement.GetProperty("ok").GetBoolean());
         Require(response.RootElement.GetProperty("error").GetProperty("code").GetString()
-            == "query_continuation_unavailable");
+            == "session_unknown");
+    }
+
+    internal static void ExecuteV2_CursorIsOneUseAndBoundToGenerationAndPlan()
+    {
+        var generation = new SqlServerHostGeneration("p", "profile", new string('a', 32), 1, "source");
+        IReadOnlyList<IReadOnlyList<object?>> rows = new[]
+        {
+            (IReadOnlyList<object?>)new object?[] { new Dictionary<string, object?> { ["kind"] = "null" } },
+        };
+        var token = SqlServerQueryCursorRegistry.Issue("session", generation, "plan", "scope", rows, 0);
+        Require(token is not null);
+        Require(!SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "other-plan", "scope", out _, out _));
+        Require(!SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "plan", "scope", out _, out _));
+        token = SqlServerQueryCursorRegistry.Issue("session", generation, "plan", "scope", rows, 0);
+        Require(token is not null);
+        Require(SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "plan", "scope", out var restored, out var offset));
+        Require(restored.Count == 1 && offset == 0);
+        Require(!SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "plan", "scope", out _, out _));
     }
 
     internal static async Task F001_LocalSqlPasswordValid_ReturnsScopedIdentity(

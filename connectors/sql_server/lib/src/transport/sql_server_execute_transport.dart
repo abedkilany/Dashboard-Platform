@@ -117,15 +117,13 @@ final class SqlServerExecuteTransport {
       final batch = SqlServerExecuteCodec.parseQueryBatch(native);
       final requestPayload = currentFrame['payload']! as Map<String, Object?>;
       final expectedColumns = requestPayload['projection']! as List<Object?>;
-      final expectedPlanLimit = requestPayload['limit']! as int;
       if (batch.rows.length > page.limit ||
           batch.columns.length != expectedColumns.length ||
           !List<int>.generate(expectedColumns.length, (index) => index).every(
             (index) => expectedColumns[index] == batch.columns[index].id,
           ) ||
-          batch.continuation != null ||
-          (batch.partial &&
-              (page.limit != expectedPlanLimit || batch.rows.length != page.limit))) {
+          (batch.partial != (batch.continuation != null)) ||
+          (batch.partial && batch.rows.length != page.limit)) {
         throw const HostTransportException('provider_protocol_error');
       }
 

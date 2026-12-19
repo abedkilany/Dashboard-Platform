@@ -29,6 +29,10 @@ internal static class SqlServerExecuteResultCodec
                 { ["kind"] = "integer", ["value"] = Convert.ToString(reader.GetValue(ordinal), CultureInfo.InvariantCulture)! },
             "decimal" => new Dictionary<string, object?>
                 { ["kind"] = "decimal", ["value"] = reader.GetSqlDecimal(ordinal).ToString() },
+            "date" => new Dictionary<string, object?>
+                { ["kind"] = "datetime", ["value"] = DateTime.SpecifyKind(reader.GetDateTime(ordinal).Date, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) },
+            "datetime" => new Dictionary<string, object?>
+                { ["kind"] = "datetime", ["value"] = ReadUtcDateTime(reader, ordinal) },
             "text" => new Dictionary<string, object?>
                 { ["kind"] = "text", ["value"] = await ReadBoundedTextAsync(reader, ordinal, cancellationToken).ConfigureAwait(false) },
             "binary" => new Dictionary<string, object?>
@@ -38,11 +42,39 @@ internal static class SqlServerExecuteResultCodec
         return value;
     }
 
+    private static string ReadUtcDateTime(SqlDataReader reader, int ordinal)
+    {
+        var value = reader.GetValue(ordinal);
+        DateTime utc = value switch
+        {
+            DateTimeOffset offset => offset.UtcDateTime,
+            DateTime dateTime when dateTime.Kind == DateTimeKind.Utc => dateTime,
+            DateTime dateTime => DateTime.SpecifyKind(dateTime, DateTimeKind.Utc),
+            _ => throw new InvalidDataException(),
+        };
+        return utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
+    }
+
     private static async Task<string> ReadBoundedTextAsync(
         SqlDataReader reader,
         int ordinal,
         CancellationToken cancellationToken)
     {
+        var raw = reader.GetValue(ordinal);
+        if (raw is Guid guid) return guid.ToString("D", CultureInfo.InvariantCulture);
+        if (raw is System.Data.SqlTypes.SqlXml sqlXml)
+        {
+            var xml = sqlXml.Value;
+            if (xml.Length > MaximumTextChars) throw new InvalidDataException();
+            cancellationToken.ThrowIfCancellationRequested();
+            return xml;
+        }
+        if (raw is string text)
+        {
+            if (text.Length > MaximumTextChars) throw new InvalidDataException();
+            cancellationToken.ThrowIfCancellationRequested();
+            return text;
+        }
         var length = reader.GetChars(ordinal, 0, null, 0, 0);
         if (length is < 0 or > MaximumTextChars) throw new InvalidDataException();
         var buffer = new char[(int)length];

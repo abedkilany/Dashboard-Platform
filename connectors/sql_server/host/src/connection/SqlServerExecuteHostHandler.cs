@@ -30,8 +30,6 @@ internal sealed class SqlServerExecuteHostHandler
         try
         {
             var request = SqlServerExecuteRequestParser.ReadRequest(requestId, envelope);
-            if (request.Cursor is not null)
-                return Failure(requestId, "query_continuation_unavailable", false);
             if (!SqlServerHostSessionRegistry.TryGet(
                     request.SessionId, envelope.GetProperty("generation"), out var session))
                 return SqlServerConnectionHostHandler.Failure(requestId, "session_unknown", false);
@@ -79,7 +77,7 @@ internal sealed class SqlServerExecuteHostHandler
                         StringComparison.Ordinal))
                     return Failure(requestId, "query_projection_invalid", false);
                 var logicalType = SqlServerCatalogReader.LogicalType(column.TypeName);
-                if (logicalType is not ("boolean" or "integer" or "decimal" or "text" or "binary"))
+                if (logicalType is not ("boolean" or "integer" or "decimal" or "text" or "binary" or "date" or "datetime"))
                     return Failure(requestId, "query_type_unsupported", false);
                 selected.Add(column);
             }
@@ -87,45 +85,64 @@ internal sealed class SqlServerExecuteHostHandler
             if (!await HasSelectPermissionAsync(
                     session.Connection, database, table.Schema, table.Name, cancellationToken)
                 .ConfigureAwait(false))
-                return Failure(requestId, "permission_denied", false);
-
-            var take = request.PageLimit + 1;
-            var commandText = BuildReadCommand(
-                quotedDatabase, table.Schema, table.Name, selected, take);
-            var rows = new List<IReadOnlyList<object?>>();
-            var estimatedBytes = 0;
-            await using (var command = session.Connection.CreateCommand())
             {
-                command.CommandText = commandText;
-                command.CommandTimeout = Math.Clamp(request.TimeoutMilliseconds / 1000, 1, 30);
-                command.Parameters.Add("@take", SqlDbType.Int).Value = take;
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                deadline.CancelAfter(TimeSpan.FromMilliseconds(request.TimeoutMilliseconds));
-                await using var reader = await command.ExecuteReaderAsync(
-                    CommandBehavior.SequentialAccess, deadline.Token).ConfigureAwait(false);
-                while (await reader.ReadAsync(deadline.Token).ConfigureAwait(false))
-                {
-                    if (rows.Count >= take)
-                        return Failure(requestId, "query_page_overflow", false);
-                    var row = new List<object?>(selected.Count);
-                    for (var ordinal = 0; ordinal < selected.Count; ordinal++)
-                    {
-                        var value = await SqlServerExecuteResultCodec.ReadTypedValueAsync(
-                            reader, ordinal, SqlServerCatalogReader.LogicalType(selected[ordinal].TypeName),
-                            deadline.Token).ConfigureAwait(false);
-                        estimatedBytes = checked(estimatedBytes + SqlServerExecuteResultCodec.EstimateJsonBytes(value));
-                        if (estimatedBytes > request.MaximumBytes || estimatedBytes > MaximumPageBytes)
-                            return Failure(requestId, "query_byte_budget_exceeded", false);
-                        row.Add(value);
-                    }
-                    rows.Add(row);
-                }
+                SqlServerQueryCursorRegistry.RevokeSession(request.SessionId);
+                return Failure(requestId, "permission_denied", false);
             }
 
-            var hasMore = rows.Count > request.PageLimit;
-            if (hasMore && request.PageLimit < request.PlanLimit)
-                return Failure(requestId, "query_continuation_unavailable", false);
-            if (hasMore) rows.RemoveAt(rows.Count - 1);
+            var cursorScope = string.Join("|", request.DatabaseId, request.SchemaRevision,
+                request.SchemaFingerprint, request.TableId, string.Join(",", request.Projection), request.PlanLimit,
+                request.ModelRevision);
+            IReadOnlyList<IReadOnlyList<object?>> allRows;
+            var start = 0;
+            if (request.Cursor is not null)
+            {
+                if (!SqlServerQueryCursorRegistry.TryConsume(request.Cursor, request.SessionId,
+                        session.Generation, request.PlanId, cursorScope, out allRows, out start))
+                    return Failure(requestId, "query_cursor_invalid", false);
+            }
+            else
+            {
+                var take = request.PlanLimit + 1;
+                var commandText = BuildReadCommand(
+                    quotedDatabase, table.Schema, table.Name, selected, take);
+                var queryRows = new List<IReadOnlyList<object?>>();
+                var estimatedBytes = 0;
+                await using (var command = session.Connection.CreateCommand())
+                {
+                    command.CommandText = commandText;
+                    command.CommandTimeout = Math.Clamp(request.TimeoutMilliseconds / 1000, 1, 30);
+                    command.Parameters.Add("@take", SqlDbType.Int).Value = take;
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    deadline.CancelAfter(TimeSpan.FromMilliseconds(request.TimeoutMilliseconds));
+                    await using var reader = await command.ExecuteReaderAsync(
+                        CommandBehavior.SequentialAccess, deadline.Token).ConfigureAwait(false);
+                    while (await reader.ReadAsync(deadline.Token).ConfigureAwait(false))
+                    {
+                        if (queryRows.Count >= take)
+                            return Failure(requestId, "query_page_overflow", false);
+                        var row = new List<object?>(selected.Count);
+                        for (var ordinal = 0; ordinal < selected.Count; ordinal++)
+                        {
+                            var value = await SqlServerExecuteResultCodec.ReadTypedValueAsync(
+                                reader, ordinal, SqlServerCatalogReader.LogicalType(selected[ordinal].TypeName),
+                                deadline.Token).ConfigureAwait(false);
+                            estimatedBytes = checked(estimatedBytes + SqlServerExecuteResultCodec.EstimateJsonBytes(value));
+                            if (estimatedBytes > request.MaximumBytes || estimatedBytes > MaximumPageBytes)
+                                return Failure(requestId, "query_byte_budget_exceeded", false);
+                            row.Add(value);
+                        }
+                        queryRows.Add(row);
+                    }
+                }
+                allRows = queryRows;
+            }
+
+            if (allRows.Count > request.PlanLimit)
+                allRows = allRows.Take(request.PlanLimit).ToArray();
+
+            var hasMore = allRows.Count > start + request.PageLimit;
+            var pageRows = allRows.Skip(start).Take(request.PageLimit).ToList();
 
             cancellationToken.ThrowIfCancellationRequested();
             if (!SqlServerHostSessionRegistry.TryGet(
@@ -135,7 +152,10 @@ internal sealed class SqlServerExecuteHostHandler
             if (!await HasSelectPermissionAsync(
                     session.Connection, database, table.Schema, table.Name, cancellationToken)
                 .ConfigureAwait(false))
+            {
+                SqlServerQueryCursorRegistry.RevokeSession(request.SessionId);
                 return Failure(requestId, "permission_changed", false);
+            }
 
             var columns = selected.Select((column, index) => new
             {
@@ -144,14 +164,20 @@ internal sealed class SqlServerExecuteHostHandler
                 logicalType = SqlServerCatalogReader.LogicalType(column.TypeName),
                 nullable = column.Nullable,
             }).ToArray();
+            var continuation = hasMore
+                ? SqlServerQueryCursorRegistry.Issue(request.SessionId, session.Generation,
+                    request.PlanId, cursorScope, allRows, start + pageRows.Count)
+                : null;
+            if (hasMore && continuation is null)
+                return Failure(requestId, "query_cursor_capacity", true);
             var result = new
             {
                 schemaVersion = 2,
                 columns,
-                rows,
-                continuation = (string?)null,
-                partial = hasMore,
-                warnings = hasMore ? new[] { "query_limit_reached" } : Array.Empty<string>(),
+                rows = pageRows,
+                continuation,
+                partial = continuation is not null,
+                warnings = Array.Empty<string>(),
             };
             var encoded = JsonSerializer.SerializeToUtf8Bytes(result);
             try
