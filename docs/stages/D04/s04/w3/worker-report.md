@@ -20,7 +20,10 @@ requests. This does not issue a derived result reference; that remains D03-owned
 
 Authored cases cover current exact-identity evaluation and stale revision
 rejection, invalid ID rejection before repository access, project mismatch,
-cancellation and deadline handling. F034 remains partial pending integrated
+cancellation and deadline handling. `m_plan_repository_replay_test.dart` compiles
+M to V2, saves and reopens through `ProjectTransformPipelineRepository`,
+compares the exact encoded plan/revision, and compares direct versus persisted
+replay of a controlled failure. F034 remains partial pending integrated
 runtime/composition evidence and architect review.
 
 ## F035 — PARTIAL
@@ -53,8 +56,14 @@ cases only; they do not establish runtime acceptance.
 ## Authored tests and checks
 
 - `engines/transformation_engine/test/pipeline/structured_pipeline_guardrails_test.dart`
+- `engines/transformation_engine/test/pipeline/transform_plan_folding_adapter_test.dart`
+- `engines/transformation_engine/test/pipeline/m_plan_repository_replay_test.dart`
 - `engines/transformation_engine/test/pipeline/quality_report_contract_test.dart`
 - `engines/transformation_engine/test/m_language/m_parser_test.dart`
+- `engines/transformation_engine/test/m_language/m_nested_join_compiler_test.dart`
+- `engines/transformation_engine/test/m_language/m_nested_join_rejection_test.dart`
+- `engines/transformation_engine/test/m_language/m_group_list_count_test.dart`
+- `engines/transformation_engine/test/m_language/m_profile_evaluator_test.dart`
 - `apps/dashboard/test/features/transformation/d03_input_chain_boundary_test.dart`
 - Tests were authored and **NOT RUN**, as instructed.
 - `git diff --check` passed.
@@ -110,8 +119,8 @@ The public folding binding supports projection only.
 
 Focused source tests cover M join plan inputs/arguments/order/names, unsupported
 join and expansion forms, List.Count null-inclusive evaluation, the direct
-typed Profile result and rejection cases, and folding rejection before
-delegation. F034 and D03 page-chain tests remain authored.
+typed Profile result and rejection cases, folding rejection before delegation,
+and F034 save/reopen/replay equivalence. D03 page-chain tests remain authored.
 Implementation files between 251 and 400 lines retain cohesive single units: the
 compiler's reviewed operator-lowering switch, typed scalar/predicate conversion
 helpers, and evaluator preflight/runtime boundary. The join lowering and fold
