@@ -168,6 +168,233 @@ void main() {
       containsAll(<String>{'column', 'line', 'combo', 'map'}),
     );
   });
+
+  test('registers derived results through their current transform lineage', () async {
+    final parent = QueryResultRef('parent-result-reference-00000001');
+    results.pages[parent.value] = _lease(parent);
+    results.pages[resultRef.value] = _lease(
+      resultRef,
+      parents: <QueryResultRef>[parent],
+      omitQueryPlanIdentity: true,
+      transformPlanIdentity: _transformIdentity(),
+    );
+
+    final registered = await registry.prepareRegistered(
+      spec,
+      Stream<QueryResultRef>.value(resultRef),
+      context,
+    );
+
+    expect(registered, isA<EngineSuccess<RegisteredVisualRef>>());
+    expect(results.resolveCalls, 2);
+    final visual = (registered as EngineSuccess<RegisteredVisualRef>).value;
+    final lease = await registry.resolveCurrentVisual(visual, context);
+    expect(lease, isA<EngineSuccess<RegisteredVisualLease>>());
+    expect(
+      (lease as EngineSuccess<RegisteredVisualLease>).value.results,
+      <QueryResultRef>[resultRef],
+    );
+  });
+
+  test('binds derived continuation pages to one transform and parent chain', () async {
+    final parent = QueryResultRef('parent-result-reference-00000006');
+    final nextRef = QueryResultRef('derived-result-page-000000000000002');
+    final transform = _transformIdentity();
+    results.pages[parent.value] = _lease(parent);
+    results.pages[resultRef.value] = _lease(
+      resultRef,
+      batch: QueryBatch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[<TypedValue>[TextValue('North')]],
+        continuation: 'derived-next-page-cursor-0001',
+        partial: true,
+      ),
+      parents: <QueryResultRef>[parent],
+      omitQueryPlanIdentity: true,
+      transformPlanIdentity: transform,
+      executionId: 'derived-execution-00000001',
+    );
+    results.pages[nextRef.value] = _lease(
+      nextRef,
+      batch: QueryBatch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[<TypedValue>[TextValue('South')]],
+        partial: false,
+      ),
+      parents: <QueryResultRef>[parent],
+      omitQueryPlanIdentity: true,
+      transformPlanIdentity: transform,
+      executionId: 'derived-execution-00000001',
+      pageOrdinal: 1,
+      requestedCursor: 'derived-next-page-cursor-0001',
+    );
+
+    final registered = await registry.prepareRegistered(
+      spec,
+      Stream<QueryResultRef>.fromIterable(<QueryResultRef>[resultRef, nextRef]),
+      context,
+    );
+
+    expect(registered, isA<EngineSuccess<RegisteredVisualRef>>());
+    final visual = (registered as EngineSuccess<RegisteredVisualRef>).value;
+    final resolved = await registry.resolveCurrentVisual(visual, context);
+    final lease = (resolved as EngineSuccess<RegisteredVisualLease>).value;
+    expect(lease.data.fields['sourcePageCount'], 2);
+    expect(lease.data.fields['state'], 'ready');
+
+    await registry.releaseVisual(visual, context);
+    results.pages[nextRef.value] = _lease(
+      nextRef,
+      batch: QueryBatch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[<TypedValue>[TextValue('South')]],
+        partial: false,
+      ),
+      parents: <QueryResultRef>[parent],
+      omitQueryPlanIdentity: true,
+      transformPlanIdentity: TransformPlanIdentity(
+        pipelineId: 'pipeline-visual-fixture-001',
+        revision: 3,
+        schemaVersion: 2,
+      ),
+      executionId: 'derived-execution-00000001',
+      pageOrdinal: 1,
+      requestedCursor: 'derived-next-page-cursor-0001',
+    );
+    expect(
+      await registry.prepareRegistered(
+        spec,
+        Stream<QueryResultRef>.fromIterable(<QueryResultRef>[resultRef, nextRef]),
+        context,
+      ),
+      isA<EngineFailed<RegisteredVisualRef>>(),
+    );
+  });
+
+  test('derived parent revocation hides the visual and releases ownership', () async {
+    final parent = QueryResultRef('parent-result-reference-00000002');
+    results.pages[parent.value] = _lease(parent);
+    results.pages[resultRef.value] = _lease(
+      resultRef,
+      parents: <QueryResultRef>[parent],
+      omitQueryPlanIdentity: true,
+      transformPlanIdentity: _transformIdentity(),
+    );
+    final registered = await registry.prepareRegistered(
+      spec,
+      Stream<QueryResultRef>.value(resultRef),
+      context,
+    );
+    final ref = (registered as EngineSuccess<RegisteredVisualRef>).value;
+
+    results.revoke(parent);
+
+    expect(
+      await registry.resolveCurrentVisual(ref, context),
+      isA<EngineFailed<RegisteredVisualLease>>(),
+    );
+    expect(results.releasedOwnershipCount, 1);
+  });
+
+  test('rejects missing, ambiguous, or incomplete result identities', () async {
+    results.pages[resultRef.value] = _lease(
+      resultRef,
+      omitQueryPlanIdentity: true,
+    );
+    expect(
+      await registry.prepareRegistered(
+        spec,
+        Stream<QueryResultRef>.value(resultRef),
+        context,
+      ),
+      isA<EngineFailed<RegisteredVisualRef>>(),
+    );
+
+    final parent = QueryResultRef('parent-result-reference-00000003');
+    results.pages[parent.value] = _lease(parent);
+    results.pages[resultRef.value] = _lease(
+      resultRef,
+      parents: <QueryResultRef>[parent],
+      transformPlanIdentity: _transformIdentity(),
+    );
+    expect(
+      await registry.prepareRegistered(
+        spec,
+        Stream<QueryResultRef>.value(resultRef),
+        context,
+      ),
+      isA<EngineFailed<RegisteredVisualRef>>(),
+    );
+
+    results.pages[resultRef.value] = _lease(
+      resultRef,
+      parents: <QueryResultRef>[parent],
+      omitQueryPlanIdentity: true,
+    );
+    expect(
+      await registry.prepareRegistered(
+        spec,
+        Stream<QueryResultRef>.value(resultRef),
+        context,
+      ),
+      isA<EngineFailed<RegisteredVisualRef>>(),
+    );
+  });
+
+  test('rejects cyclic derived-result parent references', () async {
+    final parent = QueryResultRef('parent-result-reference-00000004');
+    final transform = _transformIdentity();
+    results.pages[resultRef.value] = _lease(
+      resultRef,
+      parents: <QueryResultRef>[parent],
+      omitQueryPlanIdentity: true,
+      transformPlanIdentity: transform,
+    );
+    results.pages[parent.value] = _lease(
+      parent,
+      parents: <QueryResultRef>[resultRef],
+      omitQueryPlanIdentity: true,
+      transformPlanIdentity: transform,
+    );
+
+    expect(
+      await registry.prepareRegistered(
+        spec,
+        Stream<QueryResultRef>.value(resultRef),
+        context,
+      ),
+      isA<EngineFailed<RegisteredVisualRef>>(),
+    );
+  });
+
+  test('rejects a parent result owned by another principal', () async {
+    final parent = QueryResultRef('parent-result-reference-00000005');
+    results.pages[parent.value] = _lease(
+      parent,
+      principalId: 'principal-2',
+    );
+    results.pages[resultRef.value] = _lease(
+      resultRef,
+      parents: <QueryResultRef>[parent],
+      omitQueryPlanIdentity: true,
+      transformPlanIdentity: _transformIdentity(),
+    );
+
+    expect(
+      await registry.prepareRegistered(
+        spec,
+        Stream<QueryResultRef>.value(resultRef),
+        context,
+      ),
+      isA<EngineFailed<RegisteredVisualRef>>(),
+    );
+  });
 }
 
 VisualSpec _tableSpec({int revision = 1}) => VisualSpec(
@@ -189,6 +416,10 @@ ResultPageLease _lease(
   QueryResultRef ref, {
   QueryBatch? batch,
   List<ResultCellIssue> issues = const <ResultCellIssue>[],
+  List<QueryResultRef> parents = const <QueryResultRef>[],
+  bool omitQueryPlanIdentity = false,
+  TransformPlanIdentity? transformPlanIdentity,
+  String principalId = 'principal-1',
   String? executionId,
   int pageOrdinal = 0,
   String? requestedCursor,
@@ -213,7 +444,7 @@ ResultPageLease _lease(
     ref: ref,
     requestId: 'request-1',
     projectId: 'project-1',
-    principalId: 'principal-1',
+    principalId: principalId,
     roleId: null,
     modelRevision: 4,
     intent: ResultReadIntent.query,
@@ -229,12 +460,15 @@ ResultPageLease _lease(
       ),
     ],
     authorizedColumnIds: const <ColumnId>{'label'},
-    parentResults: const <QueryResultRef>[],
-    queryPlanIdentity: QueryPlanIdentity(
-      planId: 'query_plan_visual_fixture_001',
-      revision: 1,
-      schemaFingerprint: 'schema-fingerprint-1',
-    ),
+    parentResults: parents,
+    queryPlanIdentity: omitQueryPlanIdentity
+        ? null
+        : QueryPlanIdentity(
+            planId: 'query_plan_visual_fixture_001',
+            revision: 1,
+            schemaFingerprint: 'schema-fingerprint-1',
+          ),
+    transformPlanIdentity: transformPlanIdentity,
     executionId: executionId,
     pageOrdinal: pageOrdinal,
     requestedCursor: requestedCursor,
@@ -252,6 +486,12 @@ ResultPageLease _lease(
     expiresAt: DateTime.now().toUtc().add(const Duration(seconds: 10)),
   );
 }
+
+TransformPlanIdentity _transformIdentity() => TransformPlanIdentity(
+  pipelineId: 'pipeline-visual-fixture-001',
+  revision: 2,
+  schemaVersion: 2,
+);
 
 final class _FakeResultsPort implements ErrorAwareQueryResultsPort {
   _FakeResultsPort(this.pages);

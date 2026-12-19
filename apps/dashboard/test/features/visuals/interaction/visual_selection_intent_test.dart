@@ -116,4 +116,64 @@ void main() {
     );
     expect(result, isNull);
   });
+
+  test('resolved selection envelope is safe to redelegate only for its visual', () {
+    final intent = VisualSelectionIntent.fromBoundValues(
+      spec: _spec(),
+      nodeKey: 'node-1',
+      boundValues: const <String, TypedValue>{
+        'dimension_1': TextValue('west'),
+      },
+    )!;
+
+    expect(
+      VisualSelectionIntent.isValidResolvedIntent(
+        intent,
+        visualId: 'visual-1',
+      ),
+      isTrue,
+    );
+    expect(
+      VisualSelectionIntent.isValidResolvedIntent(
+        intent,
+        visualId: 'different-visual',
+      ),
+      isFalse,
+    );
+  });
+
+  test('resolved selection rejects forged envelope fields and unsafe values', () {
+    FilterIntent intent({required TypedValue value, bool extra = false}) =>
+        FilterIntent(
+          schemaVersion: 1,
+          fields: <String, Object?>{
+            'intent': 'visualSelection',
+            'visualId': 'visual-1',
+            'nodeKey': 'node-1',
+            'filters': <Map<String, Object?>>[
+              <String, Object?>{
+                'columnId': 'region',
+                'operator': 'equals',
+                'value': value,
+              },
+            ],
+            if (extra) 'providerMessage': 'must not pass through',
+          },
+        );
+
+    expect(
+      VisualSelectionIntent.isValidResolvedIntent(
+        intent(value: const NullValue()),
+        visualId: 'visual-1',
+      ),
+      isFalse,
+    );
+    expect(
+      VisualSelectionIntent.isValidResolvedIntent(
+        intent(value: const TextValue('west'), extra: true),
+        visualId: 'visual-1',
+      ),
+      isFalse,
+    );
+  });
 }
