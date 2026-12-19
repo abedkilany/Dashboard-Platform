@@ -65,8 +65,9 @@ internal sealed class SqlServerExecuteHostHandler
                     StringComparison.Ordinal))
                 return Failure(requestId, "query_scope_invalid", false);
 
+            var isAggregate = request.Ast.GetProperty("op").GetString() == "aggregate";
             var selected = new List<SqlServerCatalogColumn>();
-            foreach (var columnId in request.Projection)
+            if (!isAggregate) foreach (var columnId in request.Projection)
             {
                 var name = SqlServerExecuteRequestParser.ParseColumnIdentity(columnId, request.TableId);
                 var column = table.Columns.SingleOrDefault(item =>
@@ -125,11 +126,11 @@ internal sealed class SqlServerExecuteHostHandler
                     {
                         if (queryRows.Count >= take)
                             return Failure(requestId, "query_page_overflow", false);
-                        var row = new List<object?>(selected.Count);
-                        for (var ordinal = 0; ordinal < selected.Count; ordinal++)
+                        var row = new List<object?>(compiled.Outputs.Count);
+                        for (var ordinal = 0; ordinal < compiled.Outputs.Count; ordinal++)
                         {
                             var value = await SqlServerExecuteResultCodec.ReadTypedValueAsync(
-                                reader, ordinal, SqlServerCatalogReader.LogicalType(selected[ordinal].TypeName),
+                                reader, ordinal, compiled.Outputs[ordinal].LogicalType,
                                 operationToken).ConfigureAwait(false);
                             estimatedBytes = checked(estimatedBytes + SqlServerExecuteResultCodec.EstimateJsonBytes(value));
                             if (estimatedBytes > request.MaximumBytes || estimatedBytes > MaximumPageBytes)
@@ -162,12 +163,12 @@ internal sealed class SqlServerExecuteHostHandler
                 return Failure(requestId, "permission_changed", false);
             }
 
-            var columns = selected.Select((column, index) => new
+            var columns = compiled.Outputs.Select(output => new
             {
-                id = request.Projection[index],
-                name = column.Name,
-                logicalType = SqlServerCatalogReader.LogicalType(column.TypeName),
-                nullable = column.Nullable,
+                id = output.Id,
+                name = output.Name,
+                logicalType = output.LogicalType,
+                nullable = output.Nullable,
             }).ToArray();
             var continuation = hasMore
                 ? SqlServerQueryCursorRegistry.Issue(request.SessionId, session.Generation,

@@ -1,11 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
-using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
-using System.Data.SqlTypes;
 
 namespace DashboardPlatform.Connectors.SqlServer.Host;
 
@@ -14,19 +11,20 @@ internal sealed class SqlServerQuerySqlBuilder
 {
     private readonly SqlServerExecuteRequest _request;
     private readonly IReadOnlyDictionary<string, SqlServerCatalogColumn> _columns;
-    private readonly Dictionary<string, JsonElement> _values = new(StringComparer.Ordinal);
-    private readonly List<SqlParameter> _parameters = new();
-    private readonly HashSet<string> _usedParameters = new(StringComparer.Ordinal);
-    private int _parameterIndex;
+    private readonly SqlServerQueryPredicateCompiler _predicates;
     private int _limit;
     private int _nodeCount;
+    private readonly Dictionary<string, SqlServerQueryOutput> _aggregateOutputs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _aggregateExpressions = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _aggregateNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _groupExpressions = new();
 
     private SqlServerQuerySqlBuilder(SqlServerExecuteRequest request, IReadOnlyList<SqlServerCatalogColumn> columns)
     {
         _request = request;
         _columns = columns.ToDictionary(column => column.Name, StringComparer.Ordinal);
         _limit = request.PlanLimit;
-        ReadParameters(request.Parameters);
+        _predicates = new SqlServerQueryPredicateCompiler(request.TableId, request.Parameters, columns);
     }
 
     internal static SqlServerCompiledQuery Compile(
@@ -34,10 +32,11 @@ internal sealed class SqlServerQuerySqlBuilder
         IReadOnlyList<SqlServerCatalogColumn> projection, IReadOnlyList<SqlServerCatalogColumn> allColumns)
     {
         var builder = new SqlServerQuerySqlBuilder(request, allColumns);
+        var isAggregate = RequiredString(request.Ast, "op", 16) == "aggregate";
         var visible = builder.ValidateNode(request.Ast, 1, out _);
         if (request.Projection.Any(id => !visible.Contains(id))) throw new InvalidDataException();
         var where = new List<string>();
-        var node = request.Ast;
+        var node = isAggregate ? request.Ast.GetProperty("input") : request.Ast;
         var depth = 0;
         while (node.ValueKind == JsonValueKind.Object && ++depth <= 32)
         {
@@ -50,7 +49,7 @@ internal sealed class SqlServerQuerySqlBuilder
                     break;
                 case "filter":
                     Exact(node, "op", "input", "predicate");
-                    where.Add(builder.Predicate(node.GetProperty("predicate"), 1));
+                    where.Add(builder._predicates.Predicate(node.GetProperty("predicate"), 1));
                     break;
                 case "limit":
                     Exact(node, "op", "input", "count");
@@ -70,17 +69,24 @@ internal sealed class SqlServerQuerySqlBuilder
             throw new InvalidDataException();
         Exact(node, "op", "tableId");
         var order = builder.Order(request.Ast);
-        var referenced = builder._usedParameters;
-        if (referenced.Count != builder._values.Count || builder._values.Keys.Any(name => !referenced.Contains(name)))
-            throw new InvalidDataException();
-        var selected = string.Join(", ", projection.Select(column =>
-            SqlServerCatalogIdentity.QuoteIdentifier(column.Name)));
+        builder._predicates.EnsureAllParametersUsed();
+        var outputs = isAggregate
+            ? request.Projection.Select(id => builder._aggregateOutputs[id]).ToArray()
+            : projection.Select(column => new SqlServerQueryOutput(
+                SqlServerCatalogIdentity.ColumnId(request.TableId, column.Name), column.Name,
+                SqlServerCatalogReader.LogicalType(column.TypeName), column.Nullable)).ToArray();
+        var selected = isAggregate
+            ? string.Join(", ", request.Projection.Select(id => builder._aggregateExpressions[id]
+                + " AS " + SqlServerCatalogIdentity.QuoteIdentifier(builder._aggregateOutputs[id].Name)))
+            : string.Join(", ", projection.Select(column => SqlServerCatalogIdentity.QuoteIdentifier(column.Name)));
         var sql = $"SELECT TOP (@take) {selected} FROM {SqlServerCatalogIdentity.QuoteIdentifier(database)}.{SqlServerCatalogIdentity.QuoteIdentifier(schema)}.{SqlServerCatalogIdentity.QuoteIdentifier(table)}";
         if (where.Count > 0) sql += " WHERE " + string.Join(" AND ", where);
+        if (isAggregate && builder._groupExpressions.Count > 0)
+            sql += " GROUP BY " + string.Join(", ", builder._groupExpressions);
         if (order.Count > 0) sql += " ORDER BY " + string.Join(", ", order);
         sql += ";";
-        return new SqlServerCompiledQuery(sql, builder._limit, builder._parameters,
-            builder._limit == request.PlanLimit);
+        return new SqlServerCompiledQuery(sql, builder._limit, builder._predicates.Parameters,
+            builder._limit == request.PlanLimit, outputs);
     }
 
     private List<string> Order(JsonElement root)
@@ -129,114 +135,6 @@ internal sealed class SqlServerQuerySqlBuilder
         return new List<JsonElement>();
     }
 
-    private string Predicate(JsonElement predicate, int depth)
-    {
-        if (depth > 24 || ++_nodeCount > 2000) throw new InvalidDataException();
-        var operation = RequiredString(predicate, "op", 16);
-        if (operation is "and" or "or")
-        {
-            Exact(predicate, "op", "args");
-            var args = predicate.GetProperty("args");
-            if (args.ValueKind != JsonValueKind.Array || args.GetArrayLength() is 0 or > 100)
-                throw new InvalidDataException();
-            var joiner = operation == "and" ? " AND " : " OR ";
-            return "(" + string.Join(joiner, args.EnumerateArray().Select(child => Predicate(child, depth + 1))) + ")";
-        }
-        if (operation == "not")
-        {
-            Exact(predicate, "op", "arg");
-            return "(NOT " + Predicate(predicate.GetProperty("arg"), depth + 1) + ")";
-        }
-        var id = RequiredString(predicate, "columnId", 4096);
-        var column = ResolveColumn(id);
-        var quoted = SqlServerCatalogIdentity.QuoteIdentifier(column.Name);
-        var logicalType = SqlServerCatalogReader.LogicalType(column.TypeName);
-        if (operation is "isNull" or "isNotNull")
-        {
-            Exact(predicate, "op", "columnId");
-            return quoted + (operation == "isNull" ? " IS NULL" : " IS NOT NULL");
-        }
-        if (operation == "in")
-        {
-            Exact(predicate, "op", "columnId", "parameters");
-            var names = predicate.GetProperty("parameters");
-            if (names.ValueKind != JsonValueKind.Array || names.GetArrayLength() is 0 or > 100)
-                throw new InvalidDataException();
-            var parameterNames = names.EnumerateArray().Select(name => RequiredString(name, 128)).ToArray();
-            if (parameterNames.Distinct(StringComparer.Ordinal).Count() != parameterNames.Length) throw new InvalidDataException();
-            return quoted + " IN (" + string.Join(", ", parameterNames.Select(name => Bind(name, column))) + ")";
-        }
-        Exact(predicate, "op", "columnId", "parameter");
-        var symbol = operation switch
-        {
-            "eq" => "=", "ne" => "<>", "lt" => "<", "lte" => "<=", "gt" => ">", "gte" => ">=",
-            _ => throw new NotSupportedException("Predicate operation is not allowed."),
-        };
-        if ((operation is "lt" or "lte" or "gt" or "gte") &&
-            logicalType is not ("integer" or "decimal" or "text" or "date" or "datetime"))
-            throw new InvalidDataException();
-        return quoted + " " + symbol + " " + Bind(RequiredString(predicate, "parameter", 128), column);
-    }
-
-    private string Bind(string name, SqlServerCatalogColumn column)
-    {
-        if (!_values.TryGetValue(name, out var value))
-            throw new InvalidDataException();
-        _usedParameters.Add(name);
-        var kind = RequiredString(value, "kind", 16);
-        var physical = column.TypeName.ToLowerInvariant();
-        var parameter = new SqlParameter("@p" + _parameterIndex++, SqlDbType.NVarChar);
-        var raw = value.TryGetProperty("value", out var item) ? item : default;
-        switch (kind)
-        {
-            case "boolean" when physical == "bit":
-                Exact(value, "kind", "value"); parameter.SqlDbType = SqlDbType.Bit; parameter.Value = raw.GetBoolean(); break;
-            case "integer" when physical is "tinyint" or "smallint" or "int" or "bigint":
-                Exact(value, "kind", "value");
-                if (raw.ValueKind != JsonValueKind.String || !System.Text.RegularExpressions.Regex.IsMatch(raw.GetString()!, "^(0|-?[1-9][0-9]*)$") || !long.TryParse(raw.GetString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var integer)) throw new InvalidDataException();
-                parameter.SqlDbType = physical switch { "tinyint" => SqlDbType.TinyInt, "smallint" => SqlDbType.SmallInt, "int" => SqlDbType.Int, _ => SqlDbType.BigInt };
-                parameter.Value = physical switch { "tinyint" => checked((byte)integer), "smallint" => checked((short)integer), "int" => checked((int)integer), _ => integer }; break;
-            case "integer" or "decimal" when physical is "decimal" or "numeric" or "money" or "smallmoney":
-                Exact(value, "kind", "value");
-                if (raw.ValueKind != JsonValueKind.String || raw.GetString()!.Length > 512 || !System.Text.RegularExpressions.Regex.IsMatch(raw.GetString()!, "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$")) throw new InvalidDataException();
-                var decimalValue = SqlDecimal.Parse(raw.GetString()!);
-                if (decimalValue.Precision > 38) throw new InvalidDataException();
-                parameter.SqlDbType = SqlDbType.Decimal; parameter.Precision = decimalValue.Precision; parameter.Scale = decimalValue.Scale; parameter.Value = decimalValue; break;
-            case "text" when physical is "char" or "nchar" or "varchar" or "nvarchar" or "text" or "ntext" or "uniqueidentifier":
-                Exact(value, "kind", "value");
-                if (raw.ValueKind != JsonValueKind.String || raw.GetString()!.Length > 4096) throw new InvalidDataException();
-                if (physical == "uniqueidentifier")
-                {
-                    if (!Guid.TryParseExact(raw.GetString(), "D", out var guid)) throw new InvalidDataException();
-                    parameter.SqlDbType = SqlDbType.UniqueIdentifier; parameter.Value = guid;
-                }
-                else { parameter.SqlDbType = SqlDbType.NVarChar; parameter.Size = 4096; parameter.Value = raw.GetString()!; }
-                break;
-            case "datetime" when physical is "datetime" or "datetime2" or "smalldatetime" or "datetimeoffset":
-                Exact(value, "kind", "value");
-                if (raw.ValueKind != JsonValueKind.String || !raw.GetString()!.EndsWith('Z') || !DateTimeOffset.TryParse(raw.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var timestamp) || timestamp.Offset != TimeSpan.Zero || timestamp.UtcDateTime.Ticks % 10 != 0) throw new InvalidDataException();
-                if (physical == "datetimeoffset") { parameter.SqlDbType = SqlDbType.DateTimeOffset; parameter.Value = timestamp; }
-                else { parameter.SqlDbType = SqlDbType.DateTime2; parameter.Value = timestamp.UtcDateTime; }
-                break;
-            default: throw new InvalidDataException();
-        }
-        _parameters.Add(parameter);
-        return parameter.ParameterName;
-    }
-
-    private void ReadParameters(JsonElement parameters)
-    {
-        if (parameters.ValueKind != JsonValueKind.Array || parameters.GetArrayLength() > 100)
-            throw new InvalidDataException();
-        foreach (var parameter in parameters.EnumerateArray())
-        {
-            Exact(parameter, "name", "value");
-            var name = RequiredString(parameter, "name", 128);
-            var value = parameter.GetProperty("value");
-            if (!_values.TryAdd(name, value)) throw new InvalidDataException();
-        }
-    }
-
     private HashSet<string> ValidateNode(JsonElement node, int depth, out bool hasLimit)
     {
         if (depth > 32 || ++_nodeCount > 2000 || node.ValueKind != JsonValueKind.Object)
@@ -249,6 +147,36 @@ internal sealed class SqlServerQuerySqlBuilder
             hasLimit = false;
             return _columns.Keys.Select(name => SqlServerCatalogIdentity.ColumnId(_request.TableId, name))
                 .ToHashSet(StringComparer.Ordinal);
+        }
+        if (operation == "aggregate")
+        {
+            Exact(node, "op", "input", "groups", "measures");
+            var aggregateInput = ValidateNode(node.GetProperty("input"), depth + 1, out var inputHasLimit);
+            if (inputHasLimit) throw new InvalidDataException();
+            var groups = node.GetProperty("groups");
+            var measures = node.GetProperty("measures");
+            if (groups.ValueKind != JsonValueKind.Array || groups.GetArrayLength() > 256 ||
+                measures.ValueKind != JsonValueKind.Array || measures.GetArrayLength() is 0 or > 128)
+                throw new InvalidDataException();
+            foreach (var groupId in groups.EnumerateArray())
+            {
+                var id = RequiredString(groupId, 4096);
+                if (!aggregateInput.Contains(id) || _aggregateOutputs.ContainsKey(id) || !_aggregateNames.Add(ResolveColumn(id).Name)) throw new InvalidDataException();
+                var column = ResolveColumn(id);
+                var type = SqlServerCatalogReader.LogicalType(column.TypeName);
+                var physical = column.TypeName.ToLowerInvariant();
+                if (type is "binary" or "number" || type.StartsWith("unsupported:", StringComparison.Ordinal)
+                    || physical is "text" or "ntext" or "xml" or "image" or "varbinary(max)") throw new InvalidDataException();
+                var quoted = SqlServerCatalogIdentity.QuoteIdentifier(column.Name);
+                _aggregateExpressions.Add(id, quoted);
+                _aggregateOutputs.Add(id, new SqlServerQueryOutput(id, column.Name, type, column.Nullable));
+                _groupExpressions.Add(quoted);
+            }
+            foreach (var measure in measures.EnumerateArray()) AddAggregate(measure, aggregateInput);
+            if (requestProjectionContainsUnknown(_request.Projection, _aggregateOutputs.Keys))
+                throw new InvalidDataException();
+            hasLimit = false;
+            return _aggregateOutputs.Keys.ToHashSet(StringComparer.Ordinal);
         }
         if (!node.TryGetProperty("input", out var input)) throw new InvalidDataException();
         var visible = ValidateNode(input, depth + 1, out var childHasLimit);
@@ -267,7 +195,7 @@ internal sealed class SqlServerQuerySqlBuilder
             case "filter":
                 Exact(node, "op", "input", "predicate");
                 if (childHasLimit) throw new InvalidDataException();
-                foreach (var id in PredicateColumns(node.GetProperty("predicate"), 1))
+                foreach (var id in _predicates.PredicateColumns(node.GetProperty("predicate"), 1))
                     if (!visible.Contains(id)) throw new InvalidDataException();
                 return visible;
             case "sort":
@@ -295,25 +223,52 @@ internal sealed class SqlServerQuerySqlBuilder
         }
     }
 
-    private IEnumerable<string> PredicateColumns(JsonElement predicate, int depth)
+    private void AddAggregate(JsonElement measure, HashSet<string> input)
     {
-        if (depth > 24 || ++_nodeCount > 2000 || predicate.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException();
-        var operation = RequiredString(predicate, "op", 16);
-        if (operation is "and" or "or")
+        var fn = RequiredString(measure, "fn", 32);
+        var alias = RequiredString(measure, "alias", 128);
+        if (alias.Any(char.IsControl)) throw new InvalidDataException();
+        string expression;
+        string logicalType;
+        bool nullable;
+        if (fn == "countRows")
         {
-            Exact(predicate, "op", "args");
-            var args = predicate.GetProperty("args");
-            if (args.ValueKind != JsonValueKind.Array || args.GetArrayLength() is 0 or > 100)
-                throw new InvalidDataException();
-            return args.EnumerateArray().SelectMany(child => PredicateColumns(child, depth + 1)).ToArray();
+            Exact(measure, "fn", "alias");
+            expression = "COUNT_BIG(*)";
+            logicalType = "integer";
+            nullable = false;
         }
-        if (operation == "not")
+        else
         {
-            Exact(predicate, "op", "arg");
-            return PredicateColumns(predicate.GetProperty("arg"), depth + 1);
+            Exact(measure, "fn", "columnId", "alias");
+            var columnId = RequiredString(measure, "columnId", 4096);
+            if (!input.Contains(columnId)) throw new InvalidDataException();
+            var column = ResolveColumn(columnId);
+            var type = SqlServerCatalogReader.LogicalType(column.TypeName);
+            var quoted = SqlServerCatalogIdentity.QuoteIdentifier(column.Name);
+            var physical = column.TypeName.ToLowerInvariant();
+            expression = fn switch
+            {
+                "count" when physical is not ("text" or "ntext" or "xml" or "image") => $"COUNT_BIG({quoted})",
+                "countDistinct" when type is not ("binary" or "number") && physical is not ("text" or "ntext" or "xml" or "image") => $"COUNT_BIG(DISTINCT {quoted})",
+                "sum" when type == "integer" => $"SUM(CONVERT(bigint, {quoted}))",
+                "sum" when type == "decimal" => $"SUM({quoted})",
+                "average" when type == "decimal" => $"AVG({quoted})",
+                "min" or "max" when (type is "integer" or "decimal" or "text" or "date" or "datetime") && physical is not ("text" or "ntext" or "xml" or "image" or "uniqueidentifier") => $"{(fn == "min" ? "MIN" : "MAX")}({quoted})",
+                _ => throw new NotSupportedException("Aggregate is outside the exact SQL Server output subset."),
+            };
+            logicalType = fn is "count" or "countDistinct" ? "integer" : type;
+            nullable = fn is not ("count" or "countDistinct");
         }
-        return new[] { RequiredString(predicate, "columnId", 4096) };
+        if (_aggregateOutputs.ContainsKey(alias) || !_aggregateNames.Add(alias)) throw new InvalidDataException();
+        _aggregateExpressions.Add(alias, expression);
+        _aggregateOutputs.Add(alias, new SqlServerQueryOutput(alias, alias, logicalType, nullable));
+    }
+
+    private static bool requestProjectionContainsUnknown(IReadOnlyList<string> projection, IEnumerable<string> outputs)
+    {
+        var valid = outputs.ToHashSet(StringComparer.Ordinal);
+        return projection.Any(id => !valid.Contains(id));
     }
 
     private SqlServerCatalogColumn ResolveColumn(string columnId)
@@ -347,4 +302,7 @@ internal sealed class SqlServerQuerySqlBuilder
 }
 
 internal sealed record SqlServerCompiledQuery(string CommandText, int Limit,
-    IReadOnlyList<SqlParameter> Parameters, bool LimitIsPlanCap);
+    IReadOnlyList<SqlParameter> Parameters, bool LimitIsPlanCap,
+    IReadOnlyList<SqlServerQueryOutput> Outputs);
+
+internal sealed record SqlServerQueryOutput(string Id, string Name, string LogicalType, bool Nullable);

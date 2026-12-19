@@ -45,6 +45,43 @@ internal static class SqlServerConnectionAcceptanceCases
         Require(compiled.Parameters.Count == 1 && Convert.ToInt32(compiled.Parameters[0].Value) == 42);
     }
 
+    internal static void ExecuteV2_CountRowsAggregateHasIntegerOutput()
+    {
+        using var request = ExecuteRequest(aggregateAst: true);
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.CommandText.Contains("COUNT_BIG(*)", StringComparison.Ordinal));
+        Require(compiled.Outputs.Count == 1 && compiled.Outputs[0].LogicalType == "integer");
+        Require(!compiled.Outputs[0].Nullable);
+    }
+
+    internal static void ExecuteV2_GroupedAggregatePreservesGroupAndMeasureOutputs()
+    {
+        using var request = ExecuteRequest(aggregateAst: true, groupedAggregate: true);
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.CommandText.Contains("GROUP BY [Amount]", StringComparison.Ordinal));
+        var expectedGroup = request.RootElement.GetProperty("payload").GetProperty("ast")
+            .GetProperty("groups")[0].GetString();
+        Require(compiled.Outputs.Count == 2 && compiled.Outputs[0].Id == expectedGroup);
+        Require(compiled.Outputs[1].LogicalType == "integer" && !compiled.Outputs[1].Nullable);
+    }
+
+    internal static void ExecuteV2_SumAggregatePreservesNullableOutput()
+    {
+        using var request = ExecuteRequest(aggregateAst: true, aggregateFunction: "sum");
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.CommandText.Contains("SUM(CONVERT(bigint, [Amount]))", StringComparison.Ordinal));
+        Require(compiled.Outputs.Single().LogicalType == "integer" && compiled.Outputs.Single().Nullable);
+    }
+
     internal static void ExecuteV2_ProjectionMustMatchAst()
     {
         using var request = ExecuteRequest(mismatchProjection: true);
@@ -227,13 +264,26 @@ internal static class SqlServerConnectionAcceptanceCases
         string operation = "query.read",
         int planLimit = 10,
         int pageLimit = 10,
-        bool parameterFilter = false)
+        bool parameterFilter = false,
+        bool aggregateAst = false,
+        string aggregateFunction = "countRows",
+        bool groupedAggregate = false)
     {
         const string sourceId = "sql_server:fixture-project:fixture-profile:0123456789abcdef0123456789abcdef";
         var tableId = ObjectId(sourceId, "FixtureDb", "dbo", "Orders");
         var columnId = ColumnId(tableId, "Amount");
         var now = DateTimeOffset.UtcNow;
-        var fields = filterAst
+        var fields = aggregateAst
+            ? new Dictionary<string, object?>
+            {
+                ["op"] = "aggregate",
+                ["input"] = new { op = "scan", tableId },
+                ["groups"] = groupedAggregate ? new[] { columnId } : Array.Empty<string>(),
+                ["measures"] = new object[] { aggregateFunction == "countRows"
+                    ? (object)new { fn = "countRows", alias = "RowCount" }
+                    : new { fn = aggregateFunction, columnId, alias = "RowCount" } },
+            }
+            : filterAst
             ? new Dictionary<string, object?>
             {
                 ["op"] = "filter",
@@ -263,7 +313,9 @@ internal static class SqlServerConnectionAcceptanceCases
             ["parameters"] = parameterFilter
                 ? new object[] { new { name = "p1", value = new { kind = "integer", value = "42" } } }
                 : Array.Empty<object>(),
-            ["projection"] = mismatchProjection ? new[] { ColumnId(tableId, "Other") } : new[] { columnId },
+            ["projection"] = aggregateAst
+                ? groupedAggregate ? new[] { columnId, "RowCount" } : new[] { "RowCount" }
+                : mismatchProjection ? new[] { ColumnId(tableId, "Other") } : new[] { columnId },
             ["order"] = Array.Empty<object>(),
             ["limit"] = planLimit,
             ["budget"] = new { maxRows = 10, maxBytes = 900_000, timeoutMs = 30_000 },

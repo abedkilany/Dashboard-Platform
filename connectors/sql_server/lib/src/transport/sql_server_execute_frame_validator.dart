@@ -87,10 +87,14 @@ abstract final class SqlServerExecuteFrameValidator {
         (scopesForIntent.single as Map<String, Object?>)['operations'] is! List<Object?>) return false;
     final operationsForIntent = (scopesForIntent.single as Map<String, Object?>)['operations']! as List<Object?>;
     final preview = operationsForIntent.length == 1 && operationsForIntent.single == 'preview.read';
+    final astValue = payload['ast'];
+    final aggregate = astValue is Map<String, Object?> && astValue['op'] == 'aggregate';
+    final validOutputs = aggregate ? _aggregateOutputs(astValue) : null;
     if (projection is! List<Object?> ||
         projection.isEmpty ||
         projection.length > 256 ||
-        projection.any((id) => id is! String || !_columnId.hasMatch(id)) ||
+        projection.any((id) => id is! String ||
+            (aggregate ? !(validOutputs?.contains(id) ?? false) : !_columnId.hasMatch(id))) ||
         projection.toSet().length != projection.length ||
         order is! List<Object?> ||
         parameters is! List<Object?> ||
@@ -100,7 +104,7 @@ abstract final class SqlServerExecuteFrameValidator {
 
     final tableId = _scanProjectTable(payload['ast'], preview: preview);
     if (tableId == null || !_objectId.hasMatch(tableId)) return false;
-    final astProjection = _projectedColumns(payload['ast']);
+    final astProjection = aggregate ? null : _projectedColumns(payload['ast']);
     if (astProjection != null && !_sameList(astProjection, projection)) return false;
     if (parameters.length > 100 || order.length > 128 ||
         parameters.any((item) => !_parameter(item)) ||
@@ -190,6 +194,12 @@ abstract final class SqlServerExecuteFrameValidator {
         if (!_keys(node, const {'op', 'tableId'}) || node['tableId'] is! String) return null;
         return node['tableId'] as String;
       }
+      if (!preview && op == 'aggregate') {
+        if (depth != 1 || !_keys(node, const {'op', 'input', 'groups', 'measures'}) ||
+            node['groups'] is! List<Object?> || node['measures'] is! List<Object?>) return null;
+        node = node['input'];
+        continue;
+      }
       if (op == 'project') {
         if (!_keys(node, const {'op', 'input', 'columns'}) ||
             node['columns'] is! List<Object?> ||
@@ -208,6 +218,32 @@ abstract final class SqlServerExecuteFrameValidator {
       node = node['input'];
     }
     return null;
+  }
+
+  static Set<String>? _aggregateOutputs(Map<String, Object?> ast) {
+    if (!_keys(ast, const {'op', 'input', 'groups', 'measures'}) ||
+        ast['groups'] is! List<Object?> || ast['measures'] is! List<Object?>) return null;
+    final outputs = <String>{};
+    for (final group in ast['groups']! as List<Object?>) {
+      if (group is! String || !_columnId.hasMatch(group) || !outputs.add(group)) return null;
+    }
+    final measures = ast['measures']! as List<Object?>;
+    if (measures.isEmpty || measures.length > 128) return null;
+    for (final measure in measures) {
+      if (measure is! Map<String, Object?> || measure['fn'] is! String ||
+          !(measure['fn'] == 'countRows' || measure['fn'] == 'count' ||
+              measure['fn'] == 'countDistinct' || measure['fn'] == 'sum' ||
+              measure['fn'] == 'average' || measure['fn'] == 'min' || measure['fn'] == 'max') ||
+          !(measure['fn'] == 'countRows'
+              ? _keys(measure, const {'fn', 'alias'})
+              : _keys(measure, const {'fn', 'columnId', 'alias'}) &&
+                  measure['columnId'] is String && _columnId.hasMatch(measure['columnId'] as String)) ||
+          measure['alias'] is! String ||
+          (measure['alias']! as String).isEmpty || (measure['alias']! as String).length > 128 ||
+          (measure['alias']! as String).contains(RegExp(r'[\x00-\x1f\x7f]')) ||
+          !outputs.add(measure['alias']! as String)) return null;
+    }
+    return outputs;
   }
 
   static bool _parameter(Object? value) {

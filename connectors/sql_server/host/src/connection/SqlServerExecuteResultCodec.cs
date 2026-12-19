@@ -28,7 +28,7 @@ internal static class SqlServerExecuteResultCodec
             "integer" => new Dictionary<string, object?>
                 { ["kind"] = "integer", ["value"] = Convert.ToString(reader.GetValue(ordinal), CultureInfo.InvariantCulture)! },
             "decimal" => new Dictionary<string, object?>
-                { ["kind"] = "decimal", ["value"] = reader.GetSqlDecimal(ordinal).ToString() },
+                { ["kind"] = "decimal", ["value"] = ReadDecimal(reader, ordinal) },
             "date" => new Dictionary<string, object?>
                 { ["kind"] = "datetime", ["value"] = DateTime.SpecifyKind(reader.GetDateTime(ordinal).Date, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) },
             "datetime" => new Dictionary<string, object?>
@@ -41,6 +41,11 @@ internal static class SqlServerExecuteResultCodec
         };
         return value;
     }
+
+    private static string ReadDecimal(SqlDataReader reader, int ordinal) =>
+        reader.GetDataTypeName(ordinal).ToLowerInvariant() is "money" or "smallmoney"
+            ? reader.GetSqlMoney(ordinal).Value.ToString(CultureInfo.InvariantCulture)
+            : reader.GetSqlDecimal(ordinal).ToString();
 
     private static string ReadUtcDateTime(SqlDataReader reader, int ordinal)
     {

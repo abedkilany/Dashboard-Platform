@@ -64,7 +64,7 @@ internal static class SqlServerExecuteRequestParser
         var projection = ReadStringArray(payload.GetProperty("projection"), 256);
         if (projection.Count is 0 or > 256 || projection.Distinct(StringComparer.Ordinal).Count() != projection.Count)
             throw new InvalidDataException();
-        if (ast.Projection is not null
+        if (ast.RootOperation != "aggregate" && ast.Projection is not null
             && !ast.Projection.SequenceEqual(projection, StringComparer.Ordinal))
             throw new InvalidDataException();
         if (payload.GetProperty("parameters").ValueKind != JsonValueKind.Array
@@ -182,6 +182,15 @@ internal static class SqlServerExecuteRequestParser
                 case "limit":
                     HostPayloadValidator.RequireExactProperties(node, "op", "input", "count");
                     _ = ReadInt(node.GetProperty("count"), 1, 1000);
+                    break;
+                case "aggregate":
+                    if (depth != 1) throw new InvalidDataException();
+                    HostPayloadValidator.RequireExactProperties(node, "op", "input", "groups", "measures");
+                    var groups = node.GetProperty("groups");
+                    var measures = node.GetProperty("measures");
+                    if (groups.ValueKind != JsonValueKind.Array || groups.GetArrayLength() > 256
+                        || measures.ValueKind != JsonValueKind.Array || measures.GetArrayLength() is 0 or > 128)
+                        throw new InvalidDataException();
                     break;
                 default:
                     throw new NotSupportedException("Relational operation is outside the SQL Server single-table subset.");
