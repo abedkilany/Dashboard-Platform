@@ -1,6 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:test/test.dart';
 
+import '../../lib/src/basic/basic_error_side_channel.dart';
 import '../../lib/src/basic/basic_filter_sort.dart';
 import '../../lib/src/basic/basic_null_conversion.dart';
 import '../../lib/src/basic/basic_type_conversion.dart';
@@ -334,6 +335,59 @@ void main() {
         ),
         throwsA(isA<BasicOperatorFailure>()),
       );
+    });
+
+    test('fails closed for unsupported date and time target values', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'value', name: 'Value', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('2024-01-02')],
+        ],
+      );
+      for (final targetType in <String>['date', 'time']) {
+        final conversions = <BasicColumnConversion>[
+          BasicColumnConversion(columnId: 'value', targetType: targetType),
+        ];
+        expect(
+          () => BasicTypeConversion.convert(
+            input: input,
+            conversions: conversions,
+            context: context(),
+          ),
+          throwsA(
+            isA<BasicOperatorFailure>().having(
+              (failure) => failure.code,
+              'code',
+              'invalid_argument',
+            ),
+          ),
+        );
+        expect(input.columns.single.logicalType, 'text');
+        expect(input.rows, const <List<TypedValue>>[
+          <TypedValue>[TextValue('2024-01-02')],
+        ]);
+
+        expect(
+          () => BasicTypeConversion.convertWithIssues(
+            input: (batch: input, issues: const <BasicErrorIssue>[]),
+            conversions: conversions,
+            context: context(),
+          ),
+          throwsA(
+            isA<BasicOperatorFailure>().having(
+              (failure) => failure.code,
+              'code',
+              'invalid_argument',
+            ),
+          ),
+        );
+        expect(input.columns.single.logicalType, 'text');
+        expect(input.rows, const <List<TypedValue>>[
+          <TypedValue>[TextValue('2024-01-02')],
+        ]);
+      }
     });
   });
 }

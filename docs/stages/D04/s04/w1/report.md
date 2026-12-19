@@ -30,8 +30,10 @@ typed operation but remains integration-partial.
 
 This pass adds focused authored cases for nested/ordinal predicates and
 malformed groups (F020), both null sort orders independent of direction (F021),
-strict boolean/datetime conversion and null preservation (F023), null distinct
-keys and error-marker rejection (F024), and complete/empty profiles,
+strict boolean/datetime conversion and null preservation, plus typed fail-closed
+`date`/`time` target rejection in direct and error-aware paths with unchanged
+input (F023), null distinct keys and error-marker rejection (F024), and
+complete/empty profiles,
 missing/duplicate/empty selections, invalid distinct/example caps, nullable
 versus non-nullable nulls, and zero allowed issue examples (F025/F033). The
 error-discovery cases also cover exact row/issue cap acceptance and overflow.
