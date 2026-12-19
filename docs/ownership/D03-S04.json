@@ -152,7 +152,11 @@
         "engines/query_engine/test/registered_query_execution_test.dart",
         "engines/query_engine/lib/src/registered_catalog_preview.dart",
         "engines/query_engine/test/registered_catalog_preview_test.dart",
-        "engines/query_engine/lib/src/registered_query_lineage.dart"
+        "engines/query_engine/lib/src/registered_query_lineage.dart",
+        "engines/query_engine/lib/src/query_plan_snapshot.dart",
+        "engines/query_engine/test/query_plan_snapshot_test.dart",
+        "engines/query_engine/lib/src/registered_query_derivation.dart",
+        "engines/query_engine/test/registered_query_derivation_test.dart"
       ]
     }
   ]
