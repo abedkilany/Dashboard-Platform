@@ -53,7 +53,8 @@ final class _Fixture {
   final session = const SessionRef('session-1');
   final generation = const SourceGenerationStamp(
     projectId: 'project-1', profileId: 'profile-1',
-    incarnationId: 'incarnation-1', profileRevision: 1, sourceId: 'source-1',
+    incarnationId: '0123456789abcdef0123456789abcdef',
+    profileRevision: 1, sourceId: 'source-1',
   );
   final context = OperationContext(
     correlationId: 'authority-check', cancellation: CancellationToken(),
@@ -100,12 +101,13 @@ final class _Authorization implements PermissionAuthorizationPort {
   final _Fixture fixture;
   int _next = 0;
   final Map<String, RequiredScope> _scopes = {};
+  final Map<String, PermissionGrantSnapshot> _snapshots = {};
 
   @override
   Future<EngineResult<PermissionGrantRef>> authorizeRead(
     SessionRef session, RequiredScope scope, OperationContext context,
   ) async {
-    final ref = PermissionGrantRef('grant-${_next++}');
+    final ref = PermissionGrantRef('grant-reference-${_next++}');
     _scopes[ref.value] = scope;
     return EngineResult.success(ref);
   }
@@ -114,12 +116,16 @@ final class _Authorization implements PermissionAuthorizationPort {
   Future<EngineResult<PermissionGrantSnapshot>> resolveCurrentGrant(
     PermissionGrantRef grant, OperationContext context,
   ) async {
+    final prior = _snapshots[grant.value];
+    if (prior != null) return EngineResult.success(prior);
     final now = DateTime.now().toUtc();
-    return EngineResult.success(PermissionGrantSnapshot(
+    final snapshot = PermissionGrantSnapshot(
       ref: grant, session: fixture.session, generation: fixture.generation,
       principalId: 'principal-1', roleId: 'role-1',
       scope: _scopes[grant.value]!, policyRevision: 1, grantRevision: 1,
       checkedAt: now, expiresAt: now.add(const Duration(seconds: 20)),
-    ));
+    );
+    _snapshots[grant.value] = snapshot;
+    return EngineResult.success(snapshot);
   }
 }
