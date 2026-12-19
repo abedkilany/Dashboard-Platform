@@ -17,13 +17,21 @@ final class SqlServerSessionRegistry {
   final Random _random;
   final Map<String, SqlServerSessionBinding> _sessions = {};
 
-  SessionRef register({required ConnectionProfile profile, required String hostSessionId, required SqlServerAuthenticatedIdentity identity, required FramedHostTransport transport}) {
+  SessionRef register({required ConnectionProfile profile, required String hostSessionId, required SqlServerAuthenticatedIdentity identity, required String? appPrincipalId, required String? appRoleId, required FramedHostTransport transport}) {
+    if (profile.projectId.isEmpty || profile.id.isEmpty ||
+        !isValidProfileIncarnationId(profile.incarnationId) || profile.revision < 1 ||
+        identity.kind.isEmpty || (identity.principal?.isEmpty ?? false) ||
+        appPrincipalId == null || appPrincipalId.isEmpty) {
+      throw ArgumentError('Invalid SQL Server session binding.');
+    }
     final sourceId = 'sql_server:${profile.projectId}:${profile.id}:${profile.incarnationId}';
     final ref = SessionRef(_newSessionId());
     _sessions[ref.value] = SqlServerSessionBinding(
       session: ref,
       hostSessionId: hostSessionId,
       identity: identity,
+      appPrincipalId: appPrincipalId,
+      appRoleId: appRoleId,
       profile: profile,
       stamp: _generationGuard.capture(profile, sourceId: sourceId),
       transport: transport,
@@ -38,6 +46,7 @@ final class SqlServerSessionRegistry {
     }
     final binding = _sessions[session.value];
     if (binding == null) throw const HostTransportException('source_generation_changed');
+    _validateCaller(binding, context);
     await _requireCurrent(binding, context);
     // Every session-bound wire ID is connector-owned.  The in-process binder
     // sends the R1 payload without sessionId; even a matching caller value is
@@ -54,16 +63,12 @@ final class SqlServerSessionRegistry {
         generation: binding.stamp.toSqlServerJson(),
         requestId: requestId,
       );
-    } on Object {
-      try {
-        await _generationGuard.isCurrent(binding.profile, context);
-      } on Object {
-        // Unknown/cancelled checks cannot authorize retaining or returning state.
-      }
-      await _discard(session.value);
+    } on HostTransportException catch (error) {
+      if (_invalidatesSession(error.code)) await _discard(session.value);
       rethrow;
     }
     await _requireCurrent(binding, context);
+    _validateCaller(binding, context);
     return result;
   }
 
@@ -74,14 +79,16 @@ final class SqlServerSessionRegistry {
     final binding = _sessions[session.value];
     if (binding == null) return null;
     try {
-      if (await _generationGuard.isCurrent(binding.profile, context)) {
+      _validateCaller(binding, context);
+      if (!identical(_sessions[session.value], binding)) return null;
+      if (await _generationGuard.isCurrent(binding.profile, context) &&
+          identical(_sessions[session.value], binding)) {
         return binding.identity;
       }
       await _discard(session.value);
       return null;
     } on Object {
-      await _discard(session.value);
-      rethrow;
+      return null;
     }
   }
 
@@ -89,18 +96,29 @@ final class SqlServerSessionRegistry {
     final binding = _sessions[session.value];
     if (binding == null) return null;
     try {
-      if (await _generationGuard.isCurrent(binding.profile, context)) return binding.stamp;
+      _validateCaller(binding, context);
+      if (!identical(_sessions[session.value], binding)) return null;
+      if (await _generationGuard.isCurrent(binding.profile, context) &&
+          identical(_sessions[session.value], binding)) return binding.stamp;
       await _discard(session.value);
       return null;
     } on Object {
-      await _discard(session.value);
-      rethrow;
+      return null;
     }
   }
 
   Future<EngineResult<void>> close(SessionRef session, OperationContext context) async {
-    final binding = _sessions.remove(session.value);
+    final binding = _sessions[session.value];
     if (binding == null) return const EngineResult<void>.success(null);
+    try {
+      _validateCaller(binding, context);
+    } on HostTransportException {
+      return const EngineResult<void>.failure(EngineFailure(
+        code: 'source_generation_changed',
+        message: 'SQL Server session is unavailable.',
+      ));
+    }
+    _sessions.remove(session.value);
     try {
       await binding.transport.request(
         'close',
@@ -122,10 +140,27 @@ final class SqlServerSessionRegistry {
 
   Future<void> discard(String sessionId) => _discard(sessionId);
 
+  /// Closes the exact session invalidated by a permission transition. The
+  /// caller scope is checked before removing its binding.
+  Future<bool> invalidateSession(SessionRef session, OperationContext context) async {
+    final binding = _sessions[session.value];
+    if (binding == null) return true;
+    _validateCaller(binding, context);
+    if (!identical(_sessions[session.value], binding)) return false;
+    await _discard(session.value);
+    return true;
+  }
+
   Future<void> _requireCurrent(SqlServerSessionBinding binding, OperationContext context) async {
     try {
+      if (!identical(_sessions[binding.session.value], binding)) {
+        throw const HostTransportException('source_generation_changed');
+      }
       if (!await _generationGuard.isCurrent(binding.profile, context)) {
         await _discard(binding.session.value);
+        throw const HostTransportException('source_generation_changed');
+      }
+      if (!identical(_sessions[binding.session.value], binding)) {
         throw const HostTransportException('source_generation_changed');
       }
     } on HostTransportException {
@@ -141,6 +176,20 @@ final class SqlServerSessionRegistry {
       throw const HostTransportException('source_generation_unknown');
     }
   }
+
+  void _validateCaller(SqlServerSessionBinding binding, OperationContext context) {
+    if (context.projectId != binding.profile.projectId ||
+        context.principalId == null ||
+        context.principalId != binding.appPrincipalId ||
+        context.roleId != binding.appRoleId) {
+      throw const HostTransportException('source_generation_changed');
+    }
+  }
+
+  bool _invalidatesSession(String code) => const {
+    'source_generation_changed', 'session_unknown', 'host_closed', 'host_io_error',
+    'protocol_mismatch', 'unexpected_response', 'malformed_response',
+  }.contains(code);
 
   bool _containsRawSqlKey(Object? value) {
     if (value is Map) {
@@ -167,10 +216,12 @@ final class SqlServerSessionRegistry {
 }
 
 final class SqlServerSessionBinding {
-  const SqlServerSessionBinding({required this.session, required this.hostSessionId, required this.identity, required this.profile, required this.stamp, required this.transport});
+  const SqlServerSessionBinding({required this.session, required this.hostSessionId, required this.identity, required this.appPrincipalId, required this.appRoleId, required this.profile, required this.stamp, required this.transport});
   final SessionRef session;
   final String hostSessionId;
   final SqlServerAuthenticatedIdentity identity;
+  final String appPrincipalId;
+  final String? appRoleId;
   final ConnectionProfile profile;
   final SourceGenerationStamp stamp;
   final FramedHostTransport transport;

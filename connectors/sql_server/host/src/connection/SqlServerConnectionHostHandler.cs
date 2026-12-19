@@ -21,6 +21,7 @@ public sealed class SqlServerConnectionHostHandler
         EphemeralCertificateFile? certificateFile = null;
         string? expectedPrincipal = null;
         var certificatePinUsed = false;
+        DateTimeOffset? certificatePinExpiresAt = null;
         try
         {
             var generation = SqlServerHostGeneration.Parse(
@@ -91,12 +92,16 @@ public sealed class SqlServerConnectionHostHandler
                 if (authMode != "sqlPassword" || expectedPrincipal is null)
                     return Failure(requestId, "tls_consent_unavailable", false);
                 certificateFile = EphemeralCertificateFile.Create(pin);
+                certificatePinExpiresAt = certificateFile.ExpiresAt;
                 builder.ServerCertificate = certificateFile.Path;
                 certificatePinUsed = true;
             }
 
             connection = new SqlConnection(builder.ConnectionString);
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            if (certificatePinUsed
+                && (certificatePinExpiresAt is null || certificatePinExpiresAt.Value <= DateTimeOffset.UtcNow))
+                return Failure(requestId, "tls_consent_expired", false);
             // SqlClient reads ServerCertificate during TLS negotiation only;
             // remove the bounded public certificate file before other work.
             if (certificateFile is not null && !certificateFile.TryDelete())
@@ -115,6 +120,9 @@ public sealed class SqlServerConnectionHostHandler
             {
                 if (!string.Equals(authenticatedPrincipal, expectedPrincipal, StringComparison.OrdinalIgnoreCase))
                     return Failure(requestId, "tls_consent_scope_mismatch", false);
+                if (certificatePinExpiresAt is null
+                    || certificatePinExpiresAt.Value <= DateTimeOffset.UtcNow)
+                    return Failure(requestId, "tls_consent_expired", false);
             }
             var sessionId = Guid.NewGuid().ToString("N");
             SqlServerHostSessionRegistry.Add(sessionId, connection, generation);
@@ -257,9 +265,14 @@ public sealed class SqlServerConnectionHostHandler
 
     private sealed class EphemeralCertificateFile
     {
-        private EphemeralCertificateFile(string path) => Path = path;
+        private EphemeralCertificateFile(string path, DateTimeOffset expiresAt)
+        {
+            Path = path;
+            ExpiresAt = expiresAt;
+        }
 
         internal string Path { get; }
+        internal DateTimeOffset ExpiresAt { get; }
 
         internal static EphemeralCertificateFile Create(JsonElement pin)
         {
@@ -329,7 +342,7 @@ public sealed class SqlServerConnectionHostHandler
                 stream.Flush(flushToDisk: true);
                 File.SetAttributes(path, FileAttributes.Hidden | FileAttributes.Temporary);
                 createdPath = null;
-                return new EphemeralCertificateFile(path);
+                return new EphemeralCertificateFile(path, expiresAt);
             }
             catch (InvalidTlsCertificatePinException)
             {

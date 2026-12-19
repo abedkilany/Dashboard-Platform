@@ -92,6 +92,15 @@ final class SourcePrivacyPolicy {
     }
 
     final sourceIds = <String>{};
+    // The operation scope is the authority boundary. Requiring an exact set
+    // prevents a caller from hiding an input source in the context or
+    // authorizing an unrelated source as ambient scope.
+    if (context.sourceScope.isEmpty ||
+        context.sourceScope.toSet().length != context.sourceScope.length) {
+      throw const SourcePrivacyPolicyException(
+        SourcePrivacyDecisionCode.scopeMismatch,
+      );
+    }
     final refreshed = <SourcePrivacyStamp>[];
     for (final prior in requested) {
       context.checkActive();
@@ -126,6 +135,12 @@ final class SourcePrivacyPolicy {
       }
       refreshed.add(current);
     }
+    if (sourceIds.length != context.sourceScope.length ||
+        !sourceIds.containsAll(context.sourceScope)) {
+      throw const SourcePrivacyPolicyException(
+        SourcePrivacyDecisionCode.scopeMismatch,
+      );
+    }
 
     final first = refreshed.first;
     if (refreshed.any((stamp) => stamp.label == SourcePrivacyLabel.unknown) ||
@@ -156,6 +171,19 @@ final class SourcePrivacyPolicy {
         );
       }
     }
+    // A materialization decision may take time (or itself consult another
+    // authority). Re-read every source after the last decision so a revoke or
+    // label/purpose change during authorization cannot produce a success.
+    for (final prior in refreshed) {
+      context.checkActive();
+      final current = await _authority.resolveCurrent(prior.generation, context);
+      context.checkActive();
+      if (current == null || !_sameEvidence(current, prior)) {
+        throw const SourcePrivacyPolicyException(
+          SourcePrivacyDecisionCode.staleEvidence,
+        );
+      }
+    }
     return AuthorizedPrivacySet._(
       List.unmodifiable(refreshed),
       projectId,
@@ -165,4 +193,13 @@ final class SourcePrivacyPolicy {
       first.audienceId,
     );
   }
+
+  bool _sameEvidence(SourcePrivacyStamp current, SourcePrivacyStamp prior) =>
+      current.generation == prior.generation &&
+      current.label == prior.label &&
+      current.policyRevision == prior.policyRevision &&
+      current.labelRevision == prior.labelRevision &&
+      current.purposeId == prior.purposeId &&
+      current.audienceId == prior.audienceId &&
+      current.evidenceId == prior.evidenceId;
 }

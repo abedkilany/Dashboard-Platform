@@ -95,6 +95,7 @@ internal static class SqlServerHostSessionRegistry
                 || !session.Generation.Matches(suppliedGeneration)
                 || !Sessions.TryRemove(sessionId, out _))
                 return false;
+            SqlServerQueryCursorRegistry.RevokeSession(sessionId);
             await session.Connection.DisposeAsync().ConfigureAwait(false);
             return true;
         }
