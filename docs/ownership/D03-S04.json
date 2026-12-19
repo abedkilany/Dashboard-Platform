@@ -158,7 +158,9 @@
         "engines/query_engine/test/query_plan_snapshot_test.dart",
         "engines/query_engine/lib/src/registered_query_derivation.dart",
         "engines/query_engine/test/registered_query_derivation_test.dart",
-        "engines/query_engine/lib/src/registered_query_execution_checks.dart"
+        "engines/query_engine/lib/src/registered_query_execution_checks.dart",
+        "engines/query_engine/lib/src/result_ownership_registry.dart",
+        "engines/query_engine/test/result_ownership_registry_test.dart"
       ]
     }
   ]
