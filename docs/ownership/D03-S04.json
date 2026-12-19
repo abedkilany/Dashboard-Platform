@@ -96,7 +96,9 @@
         "connectors/sqlite/lib/src/**",
         "connectors/sqlite/test/**",
         "engines/query_engine/lib/src/transform_query_folding.dart",
-        "engines/query_engine/test/transform_query_folding_test.dart"
+        "engines/query_engine/test/transform_query_folding_test.dart",
+        "engines/query_engine/lib/src/catalog_preview_plan_authorizer.dart",
+        "engines/query_engine/test/catalog_preview_plan_authorizer_test.dart"
       ]
     },
     {
@@ -115,7 +117,9 @@
         "engines/security_engine/lib/src/source_privacy/**",
         "engines/security_engine/test/source_privacy/**",
         "engines/query_engine/lib/src/current_transform_pipeline_resolver.dart",
-        "engines/query_engine/test/current_transform_pipeline_resolver_test.dart"
+        "engines/query_engine/test/current_transform_pipeline_resolver_test.dart",
+        "engines/query_engine/lib/src/current_query_authority_resolver.dart",
+        "engines/query_engine/test/current_query_authority_resolver_test.dart"
       ]
     },
     {
