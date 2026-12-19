@@ -127,7 +127,8 @@
         "engines/query_engine/lib/src/authorized_derived_result_evaluator.dart",
         "engines/query_engine/test/authorized_derived_result_evaluator_test.dart",
         "engines/cache_engine/lib/src/scoped_query_cache.dart",
-        "engines/cache_engine/test/scoped_query_cache_test.dart"
+        "engines/cache_engine/test/scoped_query_cache_test.dart",
+        "engines/cache_engine/lib/src/query_cache_authority_revalidator.dart"
       ]
     },
     {
