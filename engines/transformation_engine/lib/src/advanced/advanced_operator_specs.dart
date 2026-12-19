@@ -128,6 +128,7 @@ final class PivotSpec {
     required this.valueColumnId,
     required this.maxPivotColumns,
     this.aggregate,
+    this.pivotValues,
   });
 
   final List<String> keyColumnIds;
@@ -135,6 +136,9 @@ final class PivotSpec {
   final String valueColumnId;
   final int maxPivotColumns;
   final String? aggregate;
+  /// Optional declared pivot categories. When omitted, categories are inferred
+  /// from input rows and sorted using typed value ordering.
+  final List<TypedValue>? pivotValues;
 }
 
 final class UnpivotSpec {

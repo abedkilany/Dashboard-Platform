@@ -51,6 +51,103 @@ AdvancedErrorPage _success(EngineResult<AdvancedErrorPage> result) {
 }
 
 void main() {
+  test('structured pivot decodes declared values in caller order', () {
+    final step = _step('pivot', <String, TransformArgument>{
+      'keyColumnIds': ListTransformArgument(const <TransformArgument>[
+        ScalarTransformArgument(TextValue('key')),
+      ]),
+      'pivotColumnId': const ScalarTransformArgument(TextValue('period')),
+      'valueColumnId': const ScalarTransformArgument(TextValue('value')),
+      'maxPivotColumns': const ScalarTransformArgument(IntegerValue(2)),
+      'aggregate': const ScalarTransformArgument(NullValue()),
+      'pivotValues': ListTransformArgument(const <TransformArgument>[
+        ScalarTransformArgument(TextValue('Feb')),
+        ScalarTransformArgument(TextValue('Jan')),
+      ]),
+    });
+    final input = _page(
+      <QueryColumn>[
+        _column('key', 'Key', 'text'),
+        _column('period', 'Period', 'text'),
+        _column('value', 'Value', 'integer'),
+      ],
+      <List<TypedValue>>[
+        <TypedValue>[
+          const TextValue('North'),
+          const TextValue('Jan'),
+          const IntegerValue(1),
+        ],
+        <TypedValue>[
+          const TextValue('North'),
+          const TextValue('Feb'),
+          const IntegerValue(2),
+        ],
+      ],
+    );
+
+    final output = _success(
+      AdvancedStructuredOperatorAdapter.handle(
+        step,
+        <AdvancedErrorPage>[input],
+        _context(),
+      ),
+    );
+    expect(output.batch.columns.map((column) => column.name).toList(), <String>[
+      'Key',
+      'Period=Feb',
+      'Period=Jan',
+    ]);
+    expect(output.batch.rows.single, <TypedValue>[
+      const TextValue('North'),
+      const IntegerValue(2),
+      const IntegerValue(1),
+    ]);
+  });
+
+  test('structured pivot keeps dynamic discovery when pivot values are absent', () {
+    final step = _step('pivot', <String, TransformArgument>{
+      'keyColumnIds': ListTransformArgument(const <TransformArgument>[
+        ScalarTransformArgument(TextValue('key')),
+      ]),
+      'pivotColumnId': const ScalarTransformArgument(TextValue('period')),
+      'valueColumnId': const ScalarTransformArgument(TextValue('value')),
+      'maxPivotColumns': const ScalarTransformArgument(IntegerValue(2)),
+      'aggregate': const ScalarTransformArgument(NullValue()),
+    });
+    final input = _page(
+      <QueryColumn>[
+        _column('key', 'Key', 'text'),
+        _column('period', 'Period', 'text'),
+        _column('value', 'Value', 'integer'),
+      ],
+      <List<TypedValue>>[
+        <TypedValue>[
+          const TextValue('North'),
+          const TextValue('Jan'),
+          const IntegerValue(1),
+        ],
+        <TypedValue>[
+          const TextValue('North'),
+          const TextValue('Feb'),
+          const IntegerValue(2),
+        ],
+      ],
+    );
+
+    final output = _success(
+      AdvancedStructuredOperatorAdapter.handle(
+        step,
+        <AdvancedErrorPage>[input],
+        _context(),
+      ),
+    );
+    expect(output.batch.columns.map((column) => column.name).toList(), <String>[
+      'Key',
+      'Period=Feb',
+      'Period=Jan',
+    ]);
+  });
+
   test('structured join rejects the unsupported full join kind', () {
     final step = _step('nestedJoin', <String, TransformArgument>{
       'leftKeyIds': ListTransformArgument(const <TransformArgument>[

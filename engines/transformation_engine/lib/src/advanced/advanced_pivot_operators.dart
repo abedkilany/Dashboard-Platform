@@ -64,6 +64,52 @@ abstract final class PivotAdvancedOperators {
     }
     final pivotValues = <String, TypedValue>{};
     var workingBytes = 0;
+    if (spec.pivotValues != null) {
+      if (spec.pivotValues!.length > spec.maxPivotColumns) {
+        AdvancedOperatorSupport.fail(
+          'D04_PIVOT_COLUMN_LIMIT',
+          'Declared pivot values exceed the configured column limit.',
+        );
+      }
+      final pivotColumn = input.columns[pivotIndex];
+      for (final value in spec.pivotValues!) {
+        context.checkActive();
+        if (!AdvancedOperatorSupport.valueMatchesLogicalType(
+              value,
+              pivotColumn.logicalType,
+            ) ||
+            (value is NullValue && !pivotColumn.nullable)) {
+          AdvancedOperatorSupport.fail(
+            'D04_TYPE_MISMATCH',
+            'Declared pivot values must match the pivot column type.',
+          );
+        }
+        final identity = AdvancedValueSemantics.valueIdentity(value);
+        if (pivotValues.containsKey(identity)) {
+          AdvancedOperatorSupport.fail(
+            'D04_ARGUMENT_INVALID',
+            'Declared pivot values must be unique.',
+          );
+        }
+        final valueBytes = AdvancedBudgetSupport.estimateValueBytes(value);
+        final maxWorkingBytes =
+            AdvancedBudgetSupport.effectiveMaxBytes(context);
+        if (workingBytes > maxWorkingBytes - valueBytes * 2) {
+          AdvancedOperatorSupport.fail(
+            'D04_BUDGET_EXCEEDED',
+            'Declared pivot values exceed the working-set budget.',
+          );
+        }
+        workingBytes += valueBytes + identity.length * 3 + 32;
+        if (workingBytes > maxWorkingBytes) {
+          AdvancedOperatorSupport.fail(
+            'D04_BUDGET_EXCEEDED',
+            'Declared pivot values exceed the working-set budget.',
+          );
+        }
+        pivotValues[identity] = value;
+      }
+    }
     for (final row in input.rows) {
       context.checkActive();
       final value = row[pivotIndex];
@@ -76,7 +122,13 @@ abstract final class PivotAdvancedOperators {
         );
       }
       final identity = AdvancedValueSemantics.valueIdentity(value);
-      if (!pivotValues.containsKey(identity)) {
+      if (spec.pivotValues != null && !pivotValues.containsKey(identity)) {
+        AdvancedOperatorSupport.fail(
+          'D04_PIVOT_VALUE_UNDECLARED',
+          'Input contains a pivot value that was not declared.',
+        );
+      }
+      if (spec.pivotValues == null && !pivotValues.containsKey(identity)) {
         workingBytes += valueBytes + identity.length * 3 + 32;
         if (workingBytes > AdvancedBudgetSupport.effectiveMaxBytes(context)) {
           AdvancedOperatorSupport.fail(
@@ -93,8 +145,10 @@ abstract final class PivotAdvancedOperators {
         );
       }
     }
-    final orderedPivotValues = pivotValues.values.toList()
-      ..sort(AdvancedValueSemantics.compareValues);
+    final orderedPivotValues = pivotValues.values.toList();
+    if (spec.pivotValues == null) {
+      orderedPivotValues.sort(AdvancedValueSemantics.compareValues);
+    }
     final projectedColumnCount = keyIndexes.length + orderedPivotValues.length;
     final maxBytes = AdvancedBudgetSupport.effectiveMaxBytes(context);
     if (projectedColumnCount > 0 && projectedColumnCount > maxBytes ~/ 64) {
