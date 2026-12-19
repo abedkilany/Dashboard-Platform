@@ -125,14 +125,14 @@
         "engines/query_engine/lib/src/current_query_authority_resolver.dart",
         "engines/query_engine/test/current_query_authority_resolver_test.dart",
         "engines/query_engine/lib/src/authorized_derived_result_evaluator.dart",
-        "engines/query_engine/test/authorized_derived_result_evaluator_test.dart"
+        "engines/query_engine/test/authorized_derived_result_evaluator_test.dart",
+        "engines/cache_engine/lib/src/scoped_query_cache.dart",
+        "engines/cache_engine/test/scoped_query_cache_test.dart"
       ]
     },
     {
       "worker": "W3",
       "paths": [
-        "engines/cache_engine/lib/src/**",
-        "engines/cache_engine/test/**",
         "engines/diagnostics_engine/lib/src/query/**",
         "engines/diagnostics_engine/test/query/**",
         "engines/connection_engine/lib/src/modes/**",
