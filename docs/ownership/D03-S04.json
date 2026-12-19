@@ -113,7 +113,9 @@
         "engines/connection_engine/lib/src/adapters/**",
         "engines/connection_engine/test/adapters/**",
         "engines/security_engine/lib/src/source_privacy/**",
-        "engines/security_engine/test/source_privacy/**"
+        "engines/security_engine/test/source_privacy/**",
+        "engines/query_engine/lib/src/current_transform_pipeline_resolver.dart",
+        "engines/query_engine/test/current_transform_pipeline_resolver_test.dart"
       ]
     },
     {
