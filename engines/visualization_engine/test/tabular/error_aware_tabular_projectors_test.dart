@@ -33,9 +33,16 @@ ResultPageLease _lease({
   required String ref,
   required QueryBatch batch,
   List<ResultCellIssue> issues = const <ResultCellIssue>[],
+  List<QueryResultRef> parentResults = const <QueryResultRef>[
+    QueryResultRef('parent_fixture_001'),
+  ],
+  bool omitQueryPlanIdentity = false,
+  int pageOrdinal = 0,
+  String? executionId,
+  String? requestedCursor,
 }) => ResultPageLease(
   ref: QueryResultRef(ref),
-  requestId: 'request-fixture',
+  requestId: 'request-$ref',
   projectId: 'project-fixture',
   principalId: 'principal-fixture',
   roleId: null,
@@ -43,17 +50,22 @@ ResultPageLease _lease({
   intent: ResultReadIntent.query,
   schemas: [_schema()],
   authorizedColumnIds: batch.columns.map((column) => column.id).toSet(),
-  parentResults: [QueryResultRef('parent_fixture_001')],
-  queryPlanIdentity: QueryPlanIdentity(
-    planId: 'query_plan_fixture_001',
-    revision: 1,
-    schemaFingerprint: 'fingerprint-fixture',
-  ),
+  parentResults: parentResults,
+  queryPlanIdentity: omitQueryPlanIdentity
+      ? null
+      : QueryPlanIdentity(
+          planId: 'query_plan_fixture_001',
+          revision: 1,
+          schemaFingerprint: 'fingerprint-fixture',
+        ),
   transformPlanIdentity: TransformPlanIdentity(
     pipelineId: 'pipeline_fixture_001',
     revision: 1,
     schemaVersion: 2,
   ),
+  pageOrdinal: pageOrdinal,
+  executionId: executionId,
+  requestedCursor: requestedCursor,
   page: ErrorAwareResultPage(maskedBatch: batch, issues: issues),
   expiresAt: DateTime.utc(2026, 12, 18, 18),
 );
@@ -105,6 +117,7 @@ void main() {
             ],
             continuation: 'cursor-fixture-001',
           ),
+          executionId: 'execution-fixture-0001',
         ),
         _lease(
           ref: 'result_fixture_page_2',
@@ -121,6 +134,9 @@ void main() {
               code: 'conversion.invalid',
             ),
           ],
+          pageOrdinal: 1,
+          executionId: 'execution-fixture-0001',
+          requestedCursor: 'cursor-fixture-001',
         ),
       ],
       allPagesResolved: true,
@@ -137,6 +153,83 @@ void main() {
         'code': 'conversion.invalid',
       },
     ]);
+  });
+
+  test('accepts derived table results with transform identity and parents', () {
+    final result = ErrorAwareTabularProjectors.table(
+      _spec('table', const <VisualBinding>[
+        VisualBinding(role: 'value', columnId: 'amount'),
+      ]),
+      <ResultPageLease>[
+        _lease(
+          ref: 'result_fixture_derived',
+          batch: QueryBatch(
+            columns: const <QueryColumn>[
+              QueryColumn(id: 'amount', name: 'Amount', logicalType: 'decimal'),
+            ],
+            rows: const <List<TypedValue>>[
+              <TypedValue>[DecimalValue('1.5')],
+            ],
+          ),
+          omitQueryPlanIdentity: true,
+        ),
+      ],
+      allPagesResolved: true,
+    );
+
+    expect(result, isA<EngineSuccess<VisualData>>());
+    expect(
+      (result as EngineSuccess<VisualData>).value.fields['state'],
+      'ready',
+    );
+  });
+
+  test('rejects page chains whose derived parent lineage changes', () {
+    const columns = <QueryColumn>[
+      QueryColumn(id: 'amount', name: 'Amount', logicalType: 'integer'),
+    ];
+    final result = ErrorAwareTabularProjectors.table(
+      _spec('table', const <VisualBinding>[
+        VisualBinding(role: 'value', columnId: 'amount'),
+      ]),
+      <ResultPageLease>[
+        _lease(
+          ref: 'result_fixture_derived_page_1',
+          batch: QueryBatch(
+            columns: columns,
+            rows: const <List<TypedValue>>[
+              <TypedValue>[IntegerValue(1)],
+            ],
+            continuation: 'derived-cursor-001',
+          ),
+          omitQueryPlanIdentity: true,
+          executionId: 'execution-fixture-derived-01',
+        ),
+        _lease(
+          ref: 'result_fixture_derived_page_2',
+          batch: QueryBatch(
+            columns: columns,
+            rows: const <List<TypedValue>>[
+              <TypedValue>[IntegerValue(2)],
+            ],
+          ),
+          parentResults: const <QueryResultRef>[
+            QueryResultRef('different_parent_fixture'),
+          ],
+          omitQueryPlanIdentity: true,
+          pageOrdinal: 1,
+          executionId: 'execution-fixture-derived-01',
+          requestedCursor: 'derived-cursor-001',
+        ),
+      ],
+      allPagesResolved: true,
+    );
+
+    expect(result, isA<EngineFailed<VisualData>>());
+    expect(
+      (result as EngineFailed<VisualData>).failure.code,
+      'incompatible_page_lease',
+    );
   });
 
   test('unresolved table paging stays explicitly partial', () {
@@ -182,10 +275,14 @@ void main() {
             rows: rows(0),
             continuation: 'cursor-fixture-bound',
           ),
+          executionId: 'execution-fixture-bound-01',
         ),
         _lease(
           ref: 'result_fixture_bound_2',
           batch: QueryBatch(columns: columns, rows: rows(1000)),
+          pageOrdinal: 1,
+          executionId: 'execution-fixture-bound-01',
+          requestedCursor: 'cursor-fixture-bound',
         ),
       ],
       allPagesResolved: true,

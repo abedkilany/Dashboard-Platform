@@ -278,6 +278,29 @@ void main() {
       );
     });
 
+    test('does not format a count aggregation as currency', () {
+      final currencyFormat = FormatSpec(
+        schemaVersion: 1,
+        fields: <String, Object?>{
+          'kind': 'currency',
+          'currency': <String, Object?>{'code': 'USD'},
+        },
+      );
+
+      expect(
+        () => MatrixProjection.fromBatch(
+          batch: batch(),
+          rowColumnId: 'region',
+          columnColumnId: 'period',
+          valueColumnId: 'amount',
+          authorizedBindingColumnIds: numericBindings,
+          aggregation: MatrixAggregation.count,
+          valueFormat: currencyFormat,
+        ),
+        throwsA(isA<MatrixProjectionException>()),
+      );
+    });
+
     test('rejects continuation pages before claiming exact matrix totals', () {
       expect(
         () => MatrixProjection.fromBatch(
