@@ -65,6 +65,14 @@ cases only; they do not establish runtime acceptance.
 - `engines/transformation_engine/test/m_language/m_nested_join_rejection_test.dart`
 - `engines/transformation_engine/test/m_language/m_group_list_count_test.dart`
 - `engines/transformation_engine/test/m_language/m_profile_evaluator_test.dart`
+- `engines/transformation_engine/test/m_language/m_profile_evaluator_test_support.dart`
+- `engines/transformation_engine/test/m_language/m_profile_sequence_evaluator_test.dart`
+- `engines/transformation_engine/test/m_language/m_transform_plan_compiler_conformance_test.dart`
+- `engines/transformation_engine/test/m_language/m_transform_plan_compiler_evaluator_test.dart`
+- `engines/transformation_engine/test/m_language/m_transform_plan_compiler_unsupported_test.dart`
+- `engines/transformation_engine/test/m_language/m_evaluator_failure_test.dart`
+- `engines/transformation_engine/test/pipeline/transform_plan_folding_adapter_test.dart`
+- `engines/transformation_engine/test/pipeline/m_plan_repository_replay_test.dart`
 - `apps/dashboard/test/features/transformation/d03_input_chain_boundary_test.dart`
 - Tests were authored and **NOT RUN**, as instructed.
 - `git diff --check` passed.
@@ -107,11 +115,17 @@ known and equal or compatible integer/decimal. `nullsEqual` is enabled to match
 M's null key equality. The direct M `Table.Profile` path accepts an authorized
 `ErrorAwareResultPage` and calls `QualityReportTransformationPort`, returning
 `QualityReportResult` without a `QueryBatch` conversion or result reference.
-It requires explicit bounded column names and null/empty `additionalAggregates`;
-other aggregates and non-terminal shapes fail with source spans. The shared
-result type has no numeric min/max/average fields, so those wider R1 statistics
-remain unavailable. The persisted-plan compiler and ordinary table resolver
-continue to reject Profile because their result type is `QueryBatch`. Other `List.Count` shapes
+It evaluates preceding reviewed table calls through the injected resolver and
+passes the exact resulting page, including masked cells, issue codes, partial
+state, continuation, and warnings, into the quality port. Standard Profile
+calls with one, two, or three arguments are supported: omitted or null
+`optionalColumns` selects every current column in schema order, while a
+nonempty literal list selects bounded columns in declared order. Only null or
+empty `additionalAggregates` are accepted; malformed shapes and non-terminal
+profiles fail with source spans. The shared result type has no numeric
+min/max/average fields, so those wider R1 statistics remain unavailable. The
+persisted-plan compiler and ordinary table resolver continue to reject Profile
+because their result type is `QueryBatch`. Other `List.Count` shapes
 are rejected; the supported column form uses `countListItems`, which counts
 group rows including null values and returns zero for an empty global group.
 Date and time-only conversion types, timezone and duration semantics are
@@ -119,11 +133,15 @@ rejected; `DateTime.Type` remains mapped to the supported `datetime` coercion.
 The public folding binding supports projection only.
 
 Focused source tests cover M join plan inputs/arguments/order/names, unsupported
-join and expansion forms, List.Count null-inclusive evaluation, the direct
-typed Profile result and rejection cases, folding rejection before delegation,
-and F034 save/reopen/replay equivalence. D03 page-chain tests remain authored.
+join and expansion forms, List.Count null-inclusive evaluation, direct typed
+Profile defaults, bounded selection, aggregate rejection, exact resolver page
+and issue-scope preservation, resolver failure, folding rejection before
+delegation, and F034 save/reopen/replay equivalence. D03 page-chain tests remain
+authored.
 Implementation files between 251 and 400 lines retain cohesive single units: the
 compiler's reviewed operator-lowering switch, typed scalar/predicate conversion
-helpers, and evaluator preflight/runtime boundary. The join lowering and fold
-tests are split into sibling files. All test sources remain **NOT RUN** as
-instructed; no build, analyzer, or formatter was run.
+helpers, evaluator preflight/runtime boundary, and Profile terminal evaluator
+which owns its sequence preflight, error-aware page conversion, and typed port
+boundary. The join lowering and fold tests are split into sibling files. All
+test sources remain **NOT RUN** as instructed; no build, analyzer, or formatter
+was run.
