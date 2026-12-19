@@ -23,15 +23,127 @@ internal static class SqlServerConnectionAcceptanceCases
         RequireThrows(() => HostPayloadValidator.ValidateRequest(request.RootElement));
     }
 
-    internal static void ExecuteV2_UnsupportedFilter_IsRejectedBeforeProviderIo()
+    internal static void ExecuteV2_NullFilterCompilesToParameterizedRead()
     {
         using var request = ExecuteRequest(filterAst: true);
-        RequireThrows(() => HostPayloadValidator.ValidateRequest(request.RootElement));
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", new[] { column }, new[] { column });
+        Require(compiled.CommandText.Contains("[Amount] IS NULL", StringComparison.Ordinal));
+        Require(compiled.Parameters.Count == 0);
+    }
+
+    internal static void ExecuteV2_EqualityFilterUsesTypedBoundParameter()
+    {
+        using var request = ExecuteRequest(filterAst: true, parameterFilter: true);
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", new[] { column }, new[] { column });
+        Require(compiled.CommandText.Contains("[Amount] = @p0", StringComparison.Ordinal));
+        Require(compiled.Parameters.Count == 1 && Convert.ToInt32(compiled.Parameters[0].Value) == 42);
+    }
+
+    internal static void ExecuteV2_CountRowsAggregateHasIntegerOutput()
+    {
+        using var request = ExecuteRequest(aggregateAst: true);
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.CommandText.Contains("COUNT_BIG(*)", StringComparison.Ordinal));
+        Require(compiled.Outputs.Count == 1 && compiled.Outputs[0].LogicalType == "integer");
+        Require(!compiled.Outputs[0].Nullable);
+    }
+
+    internal static void ExecuteV2_GroupedAggregatePreservesGroupAndMeasureOutputs()
+    {
+        using var request = ExecuteRequest(aggregateAst: true, groupedAggregate: true);
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.CommandText.Contains("GROUP BY [Amount]", StringComparison.Ordinal));
+        var expectedGroup = request.RootElement.GetProperty("payload").GetProperty("ast")
+            .GetProperty("groups")[0].GetString();
+        Require(compiled.Outputs.Count == 2 && compiled.Outputs[0].Id == expectedGroup);
+        Require(compiled.Outputs[1].LogicalType == "integer" && !compiled.Outputs[1].Nullable);
+    }
+
+    internal static void ExecuteV2_SumAggregatePreservesNullableOutput()
+    {
+        using var request = ExecuteRequest(aggregateAst: true, aggregateFunction: "sum");
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.CommandText.Contains("SUM(CONVERT(bigint, [Amount]))", StringComparison.Ordinal));
+        Require(compiled.Outputs.Single().LogicalType == "integer" && compiled.Outputs.Single().Nullable);
+    }
+
+    internal static void ExecuteV2_IntegerAverageWidensToExactDecimal()
+    {
+        using var request = ExecuteRequest(aggregateAst: true, aggregateFunction: "average");
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.CommandText.Contains("AVG(CONVERT(decimal(38,0), [Amount]))", StringComparison.Ordinal));
+        Require(compiled.Outputs.Single().LogicalType == "decimal" && compiled.Outputs.Single().Nullable);
+    }
+
+    internal static void ExecuteV2_AggregateSupportsExplicitOutputSortAndLimit()
+    {
+        using var request = ExecuteRequest(aggregateAst: true, aggregateOuterSort: true);
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.CommandText.Contains("ORDER BY CASE WHEN COUNT_BIG(*) IS NULL THEN 1 ELSE 0 END ASC, COUNT_BIG(*) ASC", StringComparison.Ordinal));
+    }
+
+    internal static void ExecuteV2_UngroupedAggregateAndExplicitLimitAreComplete()
+    {
+        using var request = ExecuteRequest(aggregateAst: true, aggregateOuterLimit: true);
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.Limit == 5 && !compiled.LimitIsPlanCap);
+    }
+
+    internal static void ExecuteV2_ExplicitLimitAbovePlanCapDoesNotProveCompleteness()
+    {
+        using var request = ExecuteRequest(aggregateAst: true, groupedAggregate: true,
+            aggregateOuterLimit: true, aggregateOuterLimitCount: 20, planLimit: 5, pageLimit: 5);
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.Limit == 5 && compiled.LimitIsPlanCap);
+    }
+
+    internal static void ExecuteV2_ExplicitLimitAtPlanCapProvesCompleteness()
+    {
+        using var request = ExecuteRequest(aggregateAst: true, groupedAggregate: true,
+            aggregateOuterLimit: true, aggregateOuterLimitCount: 5, planLimit: 5, pageLimit: 5);
+        var parsed = SqlServerExecuteRequestParser.ReadRequest("execute-request", request.RootElement);
+        var column = new SqlServerCatalogColumn("Amount", "int", true, 10, 0, 0);
+        var compiled = SqlServerQuerySqlBuilder.Compile(
+            parsed, "FixtureDb", "dbo", "Orders", Array.Empty<SqlServerCatalogColumn>(), new[] { column });
+        Require(compiled.Limit == 5 && !compiled.LimitIsPlanCap);
     }
 
     internal static void ExecuteV2_ProjectionMustMatchAst()
     {
         using var request = ExecuteRequest(mismatchProjection: true);
+        RequireThrows(() => HostPayloadValidator.ValidateRequest(request.RootElement));
+    }
+
+    internal static void ExecuteV2_PreviewCannotExceedAuthorizedPage()
+    {
+        using var request = ExecuteRequest(operation: "preview.read", planLimit: 10, pageLimit: 5);
         RequireThrows(() => HostPayloadValidator.ValidateRequest(request.RootElement));
     }
 
@@ -42,7 +154,7 @@ internal static class SqlServerConnectionAcceptanceCases
             "different-request", request.RootElement));
     }
 
-    internal static async Task ExecuteV2_NonNullCursorGetsTypedFailure()
+    internal static async Task ExecuteV2_UnboundCursorGetsTypedFailure()
     {
         using var request = ExecuteRequest(cursor: "caller-cursor");
         var result = await new SqlServerExecuteHostHandler().ExecuteAsync(
@@ -50,7 +162,22 @@ internal static class SqlServerConnectionAcceptanceCases
         using var response = JsonDocument.Parse(JsonSerializer.Serialize(result));
         Require(!response.RootElement.GetProperty("ok").GetBoolean());
         Require(response.RootElement.GetProperty("error").GetProperty("code").GetString()
-            == "query_continuation_unavailable");
+            == "session_unknown");
+    }
+
+    internal static void ExecuteV2_CursorIsOneUseAndBoundToGenerationAndPlan()
+    {
+        var generation = new SqlServerHostGeneration("p", "profile", new string('a', 32), 1, "source");
+        IReadOnlyList<IReadOnlyList<object?>> rows = new[]
+        {
+            (IReadOnlyList<object?>)new object?[] { new Dictionary<string, object?> { ["kind"] = "null" } },
+        };
+        var token = SqlServerQueryCursorRegistry.Issue("session", generation, "plan", "scope", rows, 0, true);
+        Require(token is not null);
+        Require(!SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "other-plan", "scope", out _, out _, out _));
+        Require(SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "plan", "scope", out var restored, out var offset, out var limitReached));
+        Require(restored.Count == 1 && offset == 0 && limitReached);
+        Require(!SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "plan", "scope", out _, out _, out _));
     }
 
     internal static async Task F001_LocalSqlPasswordValid_ReturnsScopedIdentity(
@@ -186,24 +313,60 @@ internal static class SqlServerConnectionAcceptanceCases
         bool includeSessionId = true,
         bool filterAst = false,
         bool mismatchProjection = false,
-        string? cursor = null)
+        string? cursor = null,
+        string operation = "query.read",
+        int planLimit = 10,
+        int pageLimit = 10,
+        bool parameterFilter = false,
+        bool aggregateAst = false,
+        string aggregateFunction = "countRows",
+        bool groupedAggregate = false,
+        bool aggregateOuterSort = false,
+        bool aggregateOuterLimit = false,
+        int aggregateOuterLimitCount = 5)
     {
         const string sourceId = "sql_server:fixture-project:fixture-profile:0123456789abcdef0123456789abcdef";
         var tableId = ObjectId(sourceId, "FixtureDb", "dbo", "Orders");
         var columnId = ColumnId(tableId, "Amount");
         var now = DateTimeOffset.UtcNow;
-        var fields = filterAst
+        var fields = aggregateAst
+            ? new Dictionary<string, object?>
+            {
+                ["op"] = "aggregate",
+                ["input"] = new { op = "scan", tableId },
+                ["groups"] = groupedAggregate ? new[] { columnId } : Array.Empty<string>(),
+                ["measures"] = new object[] { aggregateFunction == "countRows"
+                    ? (object)new { fn = "countRows", alias = "RowCount" }
+                    : new { fn = aggregateFunction, columnId, alias = "RowCount" } },
+            }
+            : filterAst
             ? new Dictionary<string, object?>
             {
                 ["op"] = "filter",
                 ["input"] = new { op = "scan", tableId },
-                ["predicate"] = new { op = "isNull", columnId },
+                ["predicate"] = parameterFilter
+                    ? new Dictionary<string, object?> { ["op"] = "eq", ["columnId"] = columnId, ["parameter"] = "p1" }
+                    : new Dictionary<string, object?> { ["op"] = "isNull", ["columnId"] = columnId },
             }
             : new Dictionary<string, object?>
             {
                 ["op"] = "project",
                 ["input"] = new { op = "scan", tableId },
                 ["columns"] = new[] { columnId },
+            };
+        if (aggregateAst && aggregateOuterSort)
+            fields = new Dictionary<string, object?>
+            {
+                ["op"] = "sort",
+                ["input"] = fields,
+                ["keys"] = new[] { new { columnId = "RowCount", ascending = true, nullsFirst = false } },
+            };
+        if (aggregateAst && aggregateOuterLimit)
+            fields = new Dictionary<string, object?>
+            {
+                ["op"] = "limit",
+                ["input"] = fields,
+                ["count"] = aggregateOuterLimitCount,
             };
         var payload = new Dictionary<string, object?>
         {
@@ -216,11 +379,17 @@ internal static class SqlServerConnectionAcceptanceCases
                 revision = 1,
                 fingerprint = "sha256:" + new string('a', 64),
             },
-            ["ast"] = new { schemaVersion = 2, fields },
-            ["parameters"] = Array.Empty<object>(),
-            ["projection"] = mismatchProjection ? new[] { ColumnId(tableId, "Other") } : new[] { columnId },
-            ["order"] = Array.Empty<object>(),
-            ["limit"] = 10,
+            ["ast"] = fields,
+            ["parameters"] = parameterFilter
+                ? new object[] { new { name = "p1", value = new { kind = "integer", value = "42" } } }
+                : Array.Empty<object>(),
+            ["projection"] = aggregateAst
+                ? groupedAggregate ? new[] { columnId, "RowCount" } : new[] { "RowCount" }
+                : mismatchProjection ? new[] { ColumnId(tableId, "Other") } : new[] { columnId },
+            ["order"] = aggregateOuterSort
+                ? new object[] { new { columnId = "RowCount", ascending = true } }
+                : Array.Empty<object>(),
+            ["limit"] = planLimit,
             ["budget"] = new { maxRows = 10, maxBytes = 900_000, timeoutMs = 30_000 },
             ["deadlineUtc"] = now.AddSeconds(20).ToString("O"),
             ["grantScopes"] = new[]
@@ -228,12 +397,12 @@ internal static class SqlServerConnectionAcceptanceCases
                 new
                 {
                     resource = new { kind = "table", id = tableId },
-                    operations = new[] { "query.read" },
+                    operations = new[] { operation },
                     policyRevision = 1,
                     grantRevision = 1,
                 },
             },
-            ["page"] = new { limit = 10, cursor },
+            ["page"] = new { limit = pageLimit, cursor },
         };
         if (includeSessionId) payload["sessionId"] = "fixture-session";
         return JsonDocument.Parse(JsonSerializer.Serialize(new

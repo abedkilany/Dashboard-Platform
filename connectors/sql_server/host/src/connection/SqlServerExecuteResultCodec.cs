@@ -28,7 +28,11 @@ internal static class SqlServerExecuteResultCodec
             "integer" => new Dictionary<string, object?>
                 { ["kind"] = "integer", ["value"] = Convert.ToString(reader.GetValue(ordinal), CultureInfo.InvariantCulture)! },
             "decimal" => new Dictionary<string, object?>
-                { ["kind"] = "decimal", ["value"] = reader.GetSqlDecimal(ordinal).ToString() },
+                { ["kind"] = "decimal", ["value"] = ReadDecimal(reader, ordinal) },
+            "date" => new Dictionary<string, object?>
+                { ["kind"] = "datetime", ["value"] = DateTime.SpecifyKind(reader.GetDateTime(ordinal).Date, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) },
+            "datetime" => new Dictionary<string, object?>
+                { ["kind"] = "datetime", ["value"] = ReadUtcDateTime(reader, ordinal) },
             "text" => new Dictionary<string, object?>
                 { ["kind"] = "text", ["value"] = await ReadBoundedTextAsync(reader, ordinal, cancellationToken).ConfigureAwait(false) },
             "binary" => new Dictionary<string, object?>
@@ -38,11 +42,34 @@ internal static class SqlServerExecuteResultCodec
         return value;
     }
 
+    private static string ReadDecimal(SqlDataReader reader, int ordinal) =>
+        reader.GetDataTypeName(ordinal).ToLowerInvariant() is "money" or "smallmoney"
+            ? reader.GetSqlMoney(ordinal).Value.ToString(CultureInfo.InvariantCulture)
+            : reader.GetSqlDecimal(ordinal).ToString();
+
+    private static string ReadUtcDateTime(SqlDataReader reader, int ordinal)
+    {
+        var value = reader.GetValue(ordinal);
+        DateTime utc = value switch
+        {
+            DateTimeOffset offset => offset.UtcDateTime,
+            DateTime dateTime when dateTime.Kind == DateTimeKind.Utc => dateTime,
+            DateTime dateTime => DateTime.SpecifyKind(dateTime, DateTimeKind.Utc),
+            _ => throw new InvalidDataException(),
+        };
+        if (utc.Ticks % 10 != 0) throw new InvalidDataException();
+        return utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
+    }
+
     private static async Task<string> ReadBoundedTextAsync(
         SqlDataReader reader,
         int ordinal,
         CancellationToken cancellationToken)
     {
+        if (reader.GetDataTypeName(ordinal).Equals("uniqueidentifier", StringComparison.OrdinalIgnoreCase))
+            return reader.GetGuid(ordinal).ToString("D", CultureInfo.InvariantCulture);
+        if (reader.GetDataTypeName(ordinal).Equals("xml", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("SQL Server XML values are not enabled for bounded streaming.");
         var length = reader.GetChars(ordinal, 0, null, 0, 0);
         if (length is < 0 or > MaximumTextChars) throw new InvalidDataException();
         var buffer = new char[(int)length];
