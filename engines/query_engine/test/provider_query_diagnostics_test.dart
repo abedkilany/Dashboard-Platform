@@ -63,4 +63,24 @@ void main() {
     expect(captured!.fields['outcome'], 'failed');
     expect(captured!.fields['elapsedMicros'], 0);
   });
+
+  test('preserves a canonical UUID and ignores a diagnostics sink failure', () async {
+    final context = OperationContext(
+      correlationId: '123e4567-e89b-42d3-a456-426614174000',
+      cancellation: CancellationToken(),
+      deadline: DateTime.now().toUtc().add(const Duration(seconds: 30)),
+    );
+    final diagnostics = ProviderQueryDiagnostics((event, _) async {
+      expect(event.fields['correlationId'], context.correlationId);
+      throw StateError('unsafe sink details');
+    });
+    await expectLater(
+      diagnostics.observer(
+        elapsed: const Duration(milliseconds: 1),
+        succeeded: true,
+        context: context,
+      ),
+      completes,
+    );
+  });
 }

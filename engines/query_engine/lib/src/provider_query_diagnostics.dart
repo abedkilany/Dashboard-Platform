@@ -26,23 +26,27 @@ final class ProviderQueryDiagnostics {
   }) async {
     if (elapsed < Duration.zero) return;
     final correlationId = _safeCorrelationId(context.correlationId);
-    await recordSafeEvent(
-      SafeEvent(
-        schemaVersion: 1,
-        fields: <String, Object?>{
-          'kind': 'provider_query',
-          'correlationId': correlationId,
-          'sourceAlias': 'source',
-          'elapsedMicros': elapsed.inMicroseconds,
-          'outcome': succeeded ? 'success' : 'failed',
-        },
-      ),
-      context,
-    );
+    try {
+      await recordSafeEvent(
+        SafeEvent(
+          schemaVersion: 1,
+          fields: <String, Object?>{
+            'kind': 'provider_query',
+            'correlationId': correlationId,
+            'sourceAlias': 'source',
+            'elapsedMicros': elapsed.inMicroseconds,
+            'outcome': succeeded ? 'success' : 'failed',
+          },
+        ),
+        context,
+      );
+    } on Object {
+      // Diagnostics are observational; a sink outage must not affect query IO.
+    }
   }
 
   static String _safeCorrelationId(String value) =>
-      RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89a-fA-F0-9]{3}-[0-9a-fA-F]{12}$')
+      RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$')
           .hasMatch(value)
       ? value.toLowerCase()
       : 'redacted';
