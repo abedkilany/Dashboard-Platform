@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "stage": "D03",
+  "session": "S04",
+  "baselineSha": "e58d033a1253b780c6fa2c1ab9859b9d5fdcee1f",
+  "pinnedParentSha": "e58d033a1253b780c6fa2c1ab9859b9d5fdcee1f",
+  "contractVersion": "W02-C0.3.0+R2-X01-X05",
+  "reservationAuthority": [
+    "Root task delegation: D03 Manager Luna 6 High, W02/S04, hard deadline 2026-12-19T04:04:00Z",
+    "Owner instruction in initiating Codex task: execute D03/S04; tests may be authored but not run; no builds/apps/DB/Actions/Main merge/history rewrite/unapproved dependencies."
+  ],
+  "expiresAtUtc": "2026-12-19T04:04:00Z",
+  "requiredWorkers": ["W1", "W2", "W3"],
+  "reservedPaths": [
+    "main", "core/**", "pubspec.yaml", "pubspec.lock", "analysis_options.yaml", ".gitignore", ".github/**", "tools/**", "packages/**", "platforms/**", "docs/ownership/**", "docs/g0/**", "docs/checkpoints/**", "docs/traceability/**", "docs/DEVELOPMENT_PLAN.md", "docs/ENGINEERING_GOVERNANCE.md", "docs/PARALLEL_EXECUTION.md", "distribution/**", "apps/**", "gateway/**", "docs/stages/D03/s01/**", "docs/stages/D03/s02/**", "docs/stages/D03/s03/**", "docs/stages/D03/s04/integration/**", "docs/stages/W02/architect/**", "AGENTS.md",
+    "connectors/postgresql/pubspec.yaml", "connectors/postgresql/lib/postgresql.dart", "connectors/postgresql/host/**", "connectors/postgresql/host_tests/**",
+    "connectors/mysql/pubspec.yaml", "connectors/mysql/lib/mysql.dart", "connectors/mysql/host/**", "connectors/mysql/host_tests/**",
+    "connectors/mariadb/pubspec.yaml", "connectors/mariadb/lib/mariadb.dart", "connectors/mariadb/host/**", "connectors/mariadb/host_tests/**",
+    "connectors/oracle/pubspec.yaml", "connectors/oracle/lib/oracle.dart", "connectors/oracle/host/**", "connectors/oracle/host_tests/**",
+    "connectors/sqlite/pubspec.yaml", "connectors/sqlite/lib/sqlite.dart", "connectors/sqlite/host/**", "connectors/sqlite/host_tests/**",
+    "connectors/excel/pubspec.yaml", "connectors/excel/lib/excel.dart", "connectors/csv/pubspec.yaml", "connectors/csv/lib/csv.dart", "connectors/json/pubspec.yaml", "connectors/json/lib/json.dart", "connectors/web_api/pubspec.yaml", "connectors/web_api/lib/web_api.dart",
+    "engines/connection_engine/pubspec.yaml", "engines/connection_engine/lib/connection_engine.dart", "engines/query_engine/pubspec.yaml", "engines/query_engine/lib/query_engine.dart", "engines/cache_engine/pubspec.yaml", "engines/cache_engine/lib/cache_engine.dart", "engines/diagnostics_engine/pubspec.yaml", "engines/diagnostics_engine/lib/diagnostics_engine.dart", "engines/security_engine/pubspec.yaml", "engines/security_engine/lib/security_engine.dart"
+  ],
+  "assignments": [
+    {"worker":"W1","paths":["connectors/postgresql/lib/src/**","connectors/postgresql/test/**","connectors/mysql/lib/src/**","connectors/mysql/test/**","connectors/mariadb/lib/src/**","connectors/mariadb/test/**","connectors/oracle/lib/src/**","connectors/oracle/test/**","connectors/sqlite/lib/src/**","connectors/sqlite/test/**"]},
+    {"worker":"W2","paths":["connectors/excel/lib/src/**","connectors/excel/test/**","connectors/csv/lib/src/**","connectors/csv/test/**","connectors/json/lib/src/**","connectors/json/test/**","connectors/web_api/lib/src/**","connectors/web_api/test/**","engines/connection_engine/lib/src/adapters/**","engines/connection_engine/test/adapters/**","engines/security_engine/lib/src/source_privacy/**","engines/security_engine/test/source_privacy/**"]},
+    {"worker":"W3","paths":["engines/query_engine/lib/src/**","engines/query_engine/test/**","engines/cache_engine/lib/src/**","engines/cache_engine/test/**","engines/diagnostics_engine/lib/src/query/**","engines/diagnostics_engine/test/query/**","engines/connection_engine/lib/src/modes/**","engines/connection_engine/test/modes/**"]}
+  ]
+}
