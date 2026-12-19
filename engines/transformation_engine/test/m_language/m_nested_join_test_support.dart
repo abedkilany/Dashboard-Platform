@@ -35,4 +35,3 @@ MPlanCompilationResult compileNestedJoinSource(
     },
   ).compile(parsed.query!, revision: 3);
 }
-
