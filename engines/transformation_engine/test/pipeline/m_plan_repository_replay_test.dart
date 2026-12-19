@@ -6,6 +6,8 @@ import 'package:dashboard_transformation_engine/src/pipeline/project_pipeline_re
 import 'package:dashboard_transformation_engine/src/pipeline/structured_transformation_engine.dart';
 import 'package:test/test.dart';
 
+import 'm_plan_repository_replay_support.dart';
+
 void main() {
   test('M V2 plan saves, reopens exactly, and replays the same controlled failure', () async {
     final parsed = MParser().parse(
@@ -17,9 +19,9 @@ void main() {
     expect(parsed.isSuccess, isTrue);
     expect(compiled.isSuccess, isTrue);
     final plan = compiled.plan!;
-    final storage = _ProjectStorage();
+    final storage = ProjectReplayStorage();
     final repository = ProjectTransformPipelineRepository(storage: storage);
-    final context = _context();
+    final context = planReplayContext();
     final saved = await repository.savePipeline(
       'm-pipeline',
       plan,
@@ -70,6 +72,7 @@ void main() {
           ),
         ],
         rows: const [[TextValue('42')]],
+        partial: false,
       ),
       issues: const [],
     );
@@ -97,79 +100,95 @@ void main() {
       (direct.single as EngineFailed<TransformErrorPage>).failure.code,
     );
     expect(seenSteps, ['Selected', 'Selected']);
-  });
-}
 
-OperationContext _context() => OperationContext(
-  correlationId: 'm-plan-replay',
-  projectId: 'project-m',
-  modelRevision: 0,
-  cancellation: CancellationToken(),
-  deadline: DateTime.utc(2030),
-  budget: const ExecutionBudget(
-    maxRows: 100,
-    maxBytes: 4096,
-    timeout: Duration(seconds: 10),
-    maxConcurrency: 1,
-  ),
-);
 
-final class _ProjectStorage implements StoragePort {
-  final Map<String, ProjectDocument> projects = {
-    'project-m': ProjectDocument(
-      id: 'project-m',
-      name: 'M replay fixture',
-      schemaVersion: 1,
-      revision: 0,
-      updatedAt: DateTime.utc(2030),
-      modelRevision: 0,
-      data: const {},
-    ),
-  };
-
-  @override
-  Future<ProjectDocument?> readProject(
-    String id,
-    OperationContext context,
-  ) async => projects[id];
-
-  @override
-  Future<ProjectDocument> saveProject(
-    ProjectWrite write,
-    OperationContext context,
-  ) async {
-    final current = projects[write.id];
-    if (current == null || current.revision != write.expectedRevision) {
-      throw StateError('stale project write');
-    }
-    final saved = ProjectDocument(
-      id: write.id,
-      name: write.name,
-      schemaVersion: write.schemaVersion,
-      revision: current.revision + 1,
-      updatedAt: DateTime.utc(2030),
-      modelRevision: write.modelRevision,
-      refs: write.refs,
-      data: write.data,
+  test('M V2 save, reopen, and replay preserves successful selected rows', () async {
+    final parsed = MParser().parse(
+      'let Selected = Table.SelectColumns(Source, {"amount"}) in Selected',
     );
-    projects[write.id] = saved;
-    return saved;
-  }
+    final plan = MTransformPlanCompiler(
+      columnIdsByName: const {'amount': 'amount-id'},
+    ).compile(parsed.query!, revision: 0).plan!;
+    final repository = ProjectTransformPipelineRepository(
+      storage: ProjectReplayStorage(),
+    );
+    final context = planReplayContext();
+    final saved = await repository.savePipeline(
+      'm-success',
+      plan,
+      null,
+      0,
+      context,
+    );
+    expect(saved, isA<EngineSuccess<StoredTransformPipeline>>());
+    final reopened = await repository.loadPipeline('m-success', context);
+    expect(reopened, isA<EngineSuccess<StoredTransformPipeline>>());
+    final readback = (reopened as EngineSuccess<StoredTransformPipeline>).value;
+    expect(TransformPlanV2Codec.encode(readback.plan),
+        TransformPlanV2Codec.encode(plan));
 
-  @override
-  Future<List<ProjectDocument>> listProjects(OperationContext context) async =>
-      projects.values.toList();
+    final input = TransformErrorPage(
+      batch: QueryBatch(
+        columns: const [
+          QueryColumn(
+            id: 'amount-id',
+            name: 'amount',
+            logicalType: 'integer',
+            nullable: false,
+          ),
+          QueryColumn(
+            id: 'other-id',
+            name: 'other',
+            logicalType: 'text',
+            nullable: true,
+          ),
+        ],
+        rows: const [
+          [IntegerValue(2), TextValue('x')],
+          [IntegerValue(5), TextValue('y')],
+        ],
+        warnings: const ['source.warning'],
+        partial: false,
+      ),
+      issues: const [],
+    );
+    final engine = StructuredTransformationEngine.withDefaultHandlers();
+    final direct = await engine
+        .evaluateStructuredWithErrors(plan, {'Source': input}, context)
+        .toList();
+    final replayed = await engine
+        .evaluatePersistedWithErrors(
+          repository: repository,
+          pipelineId: 'm-success',
+          expectedRevision: 0,
+          declaredInputs: {'Source': input},
+          context: context,
+        )
+        .toList();
 
-  @override
-  Future<void> deleteProject(
-    String id,
-    int expectedRevision,
-    OperationContext context,
-  ) async {
-    final current = projects[id];
-    if (current == null || current.revision != expectedRevision) {
-      throw StateError('stale project delete');
-    }
-    projects.remove(id);
-  }
+    expect(direct.single, isA<EngineSuccess<TransformErrorPage>>());
+    expect(replayed.single, isA<EngineSuccess<TransformErrorPage>>());
+    final directPage = (direct.single as EngineSuccess<TransformErrorPage>).value;
+    final replayedPage =
+        (replayed.single as EngineSuccess<TransformErrorPage>).value;
+    expect(replayedPage.batch.columns.length, directPage.batch.columns.length);
+    expect(replayedPage.batch.columns.single.id, 'amount-id');
+    expect(
+      replayedPage.batch.columns.single.name,
+      directPage.batch.columns.single.name,
+    );
+    expect(
+      replayedPage.batch.columns.single.logicalType,
+      directPage.batch.columns.single.logicalType,
+    );
+    expect(
+      replayedPage.batch.columns.single.nullable,
+      directPage.batch.columns.single.nullable,
+    );
+    expect(replayedPage.batch.rows, directPage.batch.rows);
+    expect(replayedPage.batch.warnings, directPage.batch.warnings);
+    expect(replayedPage.batch.partial, directPage.batch.partial);
+    expect(replayedPage.issues, directPage.issues);
+  });
+  });
 }

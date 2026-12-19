@@ -20,10 +20,11 @@ requests. This does not issue a derived result reference; that remains D03-owned
 
 Authored cases cover current exact-identity evaluation and stale revision
 rejection, invalid ID rejection before repository access, project mismatch,
-cancellation and deadline handling. `m_plan_repository_replay_test.dart` compiles
+cancellation and deadline handling. `m_plan_repository_replay_test.dart` (with local test support) compiles
 M to V2, saves and reopens through `ProjectTransformPipelineRepository`,
 compares the exact encoded plan/revision, and compares direct versus persisted
-replay of a controlled failure. F034 remains partial pending integrated
+replay for both a controlled failure and successful selected rows, warnings, and
+schema. F034 remains partial pending integrated
 runtime/composition evidence and architect review.
 
 ## F035 — PARTIAL
