@@ -82,6 +82,48 @@ void main() {
       expect(authorizedProjection?.columns, <ColumnId>['column-1']);
     });
 
+    test('rechecks catalog grants before authorizing a preview plan', () async {
+      final resultsPort = TestAuthorizedQueryResults(_lease());
+      var planCalls = 0;
+      final service = buildPreviewService(
+        permissions: TestPermissions(granted: true, changingRevision: true),
+        connector: TestConnector(),
+        authorizeCatalogPreview: ({
+          required session,
+          required generation,
+          required databaseId,
+          required tableId,
+          required projection,
+          required page,
+          required context,
+        }) async {
+          planCalls++;
+          return EngineResult<AuthorizedPlan>.success(
+            AuthorizedPlan(
+              schemaVersion: 2,
+              fields: const <String, Object?>{'authorizationRef': 'plan-ref'},
+            ),
+          );
+        },
+        queryResults: resultsPort,
+      );
+
+      final results = await service.previewAuthorized(
+        profileId: 'profile-1',
+        generation: testGeneration,
+        session: const SessionRef('session-1'),
+        databaseId: 'database-1',
+        tableId: 'table-1',
+        projection: _projection,
+        page: const PageRequest(limit: 10),
+        context: testContext(),
+      ).toList();
+
+      expect(results.single, isA<EngineFailed<QueryResultRef>>());
+      expect(planCalls, 0);
+      expect(resultsPort.releases, 0);
+    });
+
     test('resolves and releases a registered preview at the render boundary',
         () async {
       final resultsPort = TestAuthorizedQueryResults(_lease());

@@ -170,6 +170,8 @@ final class SqlServerConnectionClient {
         profile: profile,
         hostSessionId: hostSessionId,
         identity: identity,
+        appPrincipalId: context.principalId,
+        appRoleId: context.roleId,
         transport: transport,
       );
       transport = null;
