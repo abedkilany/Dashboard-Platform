@@ -4,40 +4,7 @@ import 'package:dashboard_transformation_engine/src/m_language/m_transform_plan_
 import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:test/test.dart';
 
-const _leftColumns = {
-  'id': 'left-id',
-  'label': 'left-label-id',
-};
-const _rightColumns = {
-  'rid': 'right-id',
-  'value': 'right-value-id',
-  'extra': 'right-extra-id',
-};
-const _leftTypes = {'id': 'integer', 'label': 'text'};
-const _rightTypes = {'rid': 'decimal', 'value': 'text', 'extra': 'text'};
-
-MPlanCompilationResult _compile(
-  String source, {
-  Set<String> sourceNames = const {'Left', 'Right'},
-}) {
-  final parsed = MParser(sourceNames: sourceNames).parse(source);
-  if (!parsed.isSuccess) {
-    throw StateError('Invalid M source fixture: ${parsed.diagnostics}');
-  }
-  return MTransformPlanCompiler(
-    columnIdsByName: const {},
-    sourceColumnIdsByName: const {
-      'Left': _leftColumns,
-      'Right': _rightColumns,
-      'Unused': {'unused': 'unused-id'},
-    },
-    sourceLogicalTypesByName: const {
-      'Left': _leftTypes,
-      'Right': _rightTypes,
-      'Unused': {'unused': 'text'},
-    },
-  ).compile(parsed.query!, revision: 3);
-}
+import 'm_nested_join_test_support.dart';
 
 void main() {
   group('M NestedJoin expansion compiler', () {
@@ -48,7 +15,7 @@ void main() {
             Expanded = Table.ExpandTableColumn(Joined, "Matches", {"extra", "value"}, {"note", "v"})
         in Expanded
       ''';
-      final result = _compile(source);
+      final result = compileNestedJoinSource(source);
 
       expect(result.isSuccess, isTrue, reason: '${result.diagnostics}');
       expect(result.plan!.declaredInputs, ['Left', 'Right']);
@@ -118,7 +85,7 @@ void main() {
             Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})
         in Expanded
       ''';
-      final result = _compile(source);
+      final result = compileNestedJoinSource(source);
 
       expect(result.isSuccess, isTrue, reason: '${result.diagnostics}');
       expect(
@@ -159,105 +126,6 @@ void main() {
       );
     });
 
-    test('rejects unexpanded and escaped nested values at their source spans', () {
-      const unexpanded =
-          'let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J") in Joined';
-      final first = _compile(unexpanded);
-      expect(first.isSuccess, isFalse);
-      expect(first.diagnostics.single.code,
-          'm.compileNestedJoinMustBeExpandedImmediately');
-      expect(first.diagnostics.single.span.startOffset,
-          unexpanded.indexOf('Table.NestedJoin'));
 
-      const escaped = '''
-        let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"),
-            Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})
-        in Joined
-      ''';
-      final second = _compile(escaped);
-      expect(second.isSuccess, isFalse);
-      expect(second.diagnostics.single.code, 'm.compileJoinExpansionMustBeFinal');
-
-      const trailing = '''
-        let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"),
-            Expanded = Table.ExpandTableColumn(Joined, "J", {"value"}),
-            Filtered = Table.SelectRows(Expanded, each [label] = "x")
-        in Filtered
-      ''';
-      final third = _compile(trailing);
-      expect(third.isSuccess, isFalse);
-      expect(third.diagnostics.single.code, 'm.compileJoinExpansionMustBeFinal');
-    });
-
-    test('rejects unsupported join kinds and comparer shapes', () {
-      for (final tail in [
-        'JoinKind.FullOuter',
-        'JoinKind.RightOuter',
-      ]) {
-        final source = '''
-          let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J", $tail),
-              Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})
-          in Expanded
-        ''';
-        final result = _compile(source);
-        expect(result.isSuccess, isFalse);
-        expect(result.diagnostics.single.code,
-            'm.compileNestedJoinKindUnsupported');
-      }
-      const comparer = '''
-        let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J", JoinKind.Inner, {Comparer.Ordinal}),
-            Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})
-        in Expanded
-      ''';
-      expect(_compile(comparer).diagnostics.single.code,
-          'm.compileNestedJoinShapeUnsupported');
-    });
-
-    test('rejects duplicate or missing join and expansion columns', () {
-      for (final source in [
-        '''let Joined = Table.NestedJoin(Left, {"id", "id"}, Right, {"rid", "rid"}, "J"), Expanded = Table.ExpandTableColumn(Joined, "J", {"value"}) in Expanded''',
-        '''let Joined = Table.NestedJoin(Left, {"missing"}, Right, {"rid"}, "J"), Expanded = Table.ExpandTableColumn(Joined, "J", {"value"}) in Expanded''',
-        '''let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"), Expanded = Table.ExpandTableColumn(Joined, "J", {"missing"}) in Expanded''',
-        '''let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"), Expanded = Table.ExpandTableColumn(Joined, "J", {"value", "value"}) in Expanded''',
-        '''let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"), Expanded = Table.ExpandTableColumn(Joined, "J", {"value"}, {"label"}) in Expanded''',
-        '''let Joined = Table.NestedJoin(Left, {"id", "label"}, Right, {"rid"}, "J"), Expanded = Table.ExpandTableColumn(Joined, "J", {"value"}) in Expanded''',
-        '''let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"), Expanded = Table.ExpandTableColumn(Joined, "wrong", {"value"}) in Expanded''',
-        '''let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"), Expanded = Table.ExpandTableColumn(Joined, "J", {"value", "extra"}, {"only-one"}) in Expanded''',
-      ]) {
-        final result = _compile(source);
-        expect(result.isSuccess, isFalse, reason: source);
-        expect(result.diagnostics.single.span.startOffset, greaterThan(0));
-      }
-    });
-
-    test('rejects unknown inputs and unbound key types', () {
-      const unknown = '''
-        let Joined = Table.NestedJoin(Left, {"id"}, Other, {"rid"}, "J"),
-            Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})
-        in Expanded
-      ''';
-      expect(
-        _compile(unknown, sourceNames: const {'Left', 'Right', 'Other'})
-            .diagnostics.single.code,
-        'm.compileNestedJoinSourceUnsupported',
-      );
-
-      final missingType = MParser(
-        sourceNames: const {'Left', 'Right'},
-      ).parse('''
-        let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"),
-            Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})
-        in Expanded
-      ''');
-      final missingResult = MTransformPlanCompiler(
-        columnIdsByName: const {},
-        sourceColumnIdsByName: const {
-          'Left': _leftColumns,
-          'Right': _rightColumns,
-        },
-      ).compile(missingType.query!, revision: 0);
-      expect(missingResult.diagnostics.single.code,
-          'm.compileNestedJoinKeyTypeUnsupported');
-    });
   });
 }
