@@ -5,7 +5,8 @@
 ## Anchor and ownership
 
 - Branch: `d04/W02/s04/w1`; pinned parent: `106ec2e694ef20c6d9e50449b5062eb1af9b0ab6`.
-- External ownership manifest: `/workspace/scratch/D04-W02-S04-ownership.json`, SHA-256 `bf3a0aca466b61cc05fb5bf3af101644a4d010728067dc9384cf1ab72c8ea913`.
+- Initial corrected ownership manifest SHA-256: `bf3a0aca466b61cc05fb5bf3af101644a4d010728067dc9384cf1ab72c8ea913`, anchored in Issue #1 comments `7866767332` and `7866791438`; this governed initial S04 work through commit `6ecc8748c1982ca973c421d6d138e6de84dfdcf9`.
+- The later AC-F023 review commit `93bcd349b921dd8e932fa19669d8c849771d9da8` used the re-anchored manifest SHA-256 `b820bc9b1793ee30a0ef5761dbd07dcfb732ccbaa9125258d4a3751501c2c568`, anchored in Issue #1 comment `7867331779`.
 - Initial worktree was clean at the pinned parent. The assignment covers the basic transformation sources, basic tests, transformation barrel, and this report only.
 
 ## F018–F025 and F033
@@ -34,7 +35,7 @@ keys and error-marker rejection (F024), and complete/empty profiles,
 missing/duplicate/empty selections, invalid distinct/example caps, nullable
 versus non-nullable nulls, and zero allowed issue examples (F025/F033). The
 error-discovery cases also cover exact row/issue cap acceptance and overflow.
-typed-report test adds full-scope and missing-column cases; the existing S03
+The typed-report test adds full-scope and missing-column cases; the existing S03
 sampled/error-redaction contract test remains authoritative for that behavior.
 Prior operator and contract cases remain in place. No implementation, analyzer,
 formatter, test, build, application, database/provider or Actions command was
@@ -84,5 +85,5 @@ this registration path is absent; no D03 files were changed here.
 ## Verification and limits
 
 - Authored tests: `projection_filter_test.dart`, `sort_null_conversion_test.dart`, `distinct_quality_test.dart`, and `quality_report_result_test.dart` — **NOT RUN**.
-- Ownership guard and `git diff --check` results are recorded in the worker handoff after commit.
+- Final ownership guard used the re-anchored manifest digest and reported `OWNERSHIP OK`, 5 changed paths, at the documented W1 head. `git diff --check` passed for the pinned-parent-to-head range. Tests remain **NOT RUN**.
 - No stage acceptance or runtime behavior is claimed. D03 typed report registration and architect review remain outstanding.
