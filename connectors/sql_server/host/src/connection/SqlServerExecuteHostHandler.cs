@@ -32,6 +32,8 @@ internal sealed class SqlServerExecuteHostHandler
         try
         {
             var request = SqlServerExecuteRequestParser.ReadRequest(requestId, envelope);
+            if (request.Cursor is not null && request.Operation != "preview.read")
+                return Failure(requestId, "query_cursor_intent_invalid", false);
             deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(TimeSpan.FromMilliseconds(request.TimeoutMilliseconds));
             var operationToken = deadline.Token;
@@ -170,12 +172,15 @@ internal sealed class SqlServerExecuteHostHandler
                 nullable = column.Nullable,
             }).ToArray();
             var continuation = hasMore
+                && request.Operation == "preview.read"
                 ? SqlServerQueryCursorRegistry.Issue(request.SessionId, session.Generation,
                     request.PlanId, cursorScope, allRows, start + pageRows.Count, planLimitReached)
                 : null;
             issuedCursor = continuation;
-            if (hasMore && continuation is null)
+            if (hasMore && request.Operation == "preview.read" && continuation is null)
                 return Failure(requestId, "query_cursor_capacity", true);
+            if (hasMore && request.Operation != "preview.read")
+                return Failure(requestId, "query_page_requires_preview", false);
             var result = new
             {
                 schemaVersion = 2,
@@ -192,6 +197,7 @@ internal sealed class SqlServerExecuteHostHandler
                 {
                     if (continuation is not null) SqlServerQueryCursorRegistry.RevokeToken(continuation);
                     return Failure(requestId, "query_byte_budget_exceeded", false);
+                }
             }
             finally
             {
