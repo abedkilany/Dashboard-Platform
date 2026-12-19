@@ -3,8 +3,9 @@
 ## Scope delivered
 
 - SQL Server grant observation now runs each multi-result provider batch once and reads the initial result plus its permission-name result from the same reader. The database branch reads permission names from the second result set rather than trying to read them from the first.
-- Database and table checks execute in the target database context, use database-local object names for `HAS_PERMS_BY_NAME` / `fn_my_permissions`, and restore the connection's original database in `finally`. The host session operation gate serializes this context switch.
-- Native database discovery and schema disclosure recheck current provider catalog grants while holding the existing operation gate. Failure or unknown permission evidence fails closed.
+- Database and table checks execute through a bounded, fully qualified `database.sys.sp_executesql` call with bound object parameters. The procedure executes in the target database's securable context and returns without changing the host connection's selected database.
+- Native database discovery and schema disclosure recheck current provider catalog grants both before and after reading metadata while holding the existing operation gate. Failure or unknown permission evidence fails closed.
+- If final page sizing rejects a response after a continuation token was allocated, the unused opaque token is bounded by the existing cursor registry's 2-minute lifetime, pruning, and 10,000-entry capacity. It carries no authority without a live session, matching generation, resource, fingerprint, and page limit.
 - Session bindings capture the application principal and role from the successful connect context. Requests and closes recheck project/principal/role and that the same binding remains registered across asynchronous profile-generation reads. Ordinary typed provider errors no longer discard an otherwise current host session; stale generation/session and host/protocol failures still invalidate it.
 
 ## F-ID status
@@ -15,6 +16,6 @@
 
 ## Tests and checks
 
-- Authored production source changes only; no test files changed in this worker branch. W1 owns the connection AC test/fixture paths; the required distinct application-principal versus SQL-login case was sent to the manager for W1's source-test handoff because the existing fixture currently uses a null application principal.
-- Tests, builds, application execution, DB access, restore, and Actions: NOT RUN, per assignment.
+- Added W2-owned source tests for app-principal/provider-login separation, callback invalidation binding, and fail-closed preview authorization when grant revisions change. Existing discovery preview tests also cover current schema handoff and stale-result release. Tests, builds, application execution, DB access, restore, and Actions: NOT RUN, per assignment.
+- `CallbackPermissionSessionInvalidator` implements the existing permission session invalidation port without importing a connector package. D02 composition can bind it to `SqlServerSessionRegistry.invalidateSession(event.session, context)` and fail the callback if it returns false. The existing `CompositePermissionStateInvalidator` then attempts sessions, result discard, and cache invalidation in order; D03 owns the result and cache callbacks and must discard/reject R2 result leases and cached materializations for the event's resource/session scope.
 - `git diff --check` and ownership guard are run before checkpointing.

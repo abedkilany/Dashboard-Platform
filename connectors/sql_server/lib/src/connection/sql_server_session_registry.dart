@@ -140,6 +140,17 @@ final class SqlServerSessionRegistry {
 
   Future<void> discard(String sessionId) => _discard(sessionId);
 
+  /// Closes the exact session invalidated by a permission transition. The
+  /// caller scope is checked before removing its binding.
+  Future<bool> invalidateSession(SessionRef session, OperationContext context) async {
+    final binding = _sessions[session.value];
+    if (binding == null) return true;
+    _validateCaller(binding, context);
+    if (!identical(_sessions[session.value], binding)) return false;
+    await _discard(session.value);
+    return true;
+  }
+
   Future<void> _requireCurrent(SqlServerSessionBinding binding, OperationContext context) async {
     try {
       if (!identical(_sessions[binding.session.value], binding)) {

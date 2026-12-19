@@ -59,57 +59,44 @@ internal sealed partial class SqlServerPermissionHostHandler
 
         if (scope.Kind == "database")
         {
-            var originalDatabase = connection.Database;
-            try
+            command.CommandText = $"""
+                SELECT HAS_DBACCESS(@database),
+                       HAS_PERMS_BY_NAME(@database, 'DATABASE', 'VIEW DEFINITION');
+                EXEC {SqlServerCatalogIdentity.QuoteIdentifier(scope.DatabaseName!)}.sys.sp_executesql
+                    N'SELECT permission_name FROM sys.fn_my_permissions(NULL, ''DATABASE'');';
+                """;
+            command.Parameters.Add(new SqlParameter("@database", SqlDbType.NVarChar, 128)
             {
-                connection.ChangeDatabase(scope.DatabaseName!);
-                command.CommandText = """
-                    SELECT HAS_DBACCESS(DB_NAME()),
-                           HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION');
-                    SELECT permission_name FROM sys.fn_my_permissions(NULL, 'DATABASE');
-                    """;
-                await using var reader = await command.ExecuteReaderAsync(cancellationToken)
-                    .ConfigureAwait(false);
-                if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                    throw new InvalidDataException("Permission metadata was unavailable.");
-                bool? accessible = reader.IsDBNull(0) ? null : reader.GetInt32(0) == 1;
-                bool? catalogRead = reader.IsDBNull(1) ? null : reader.GetInt32(1) == 1;
-                var permissions = await ReadPermissionNamesAsync(reader, cancellationToken)
-                    .ConfigureAwait(false);
-                return new ProviderPermissions(null, accessible, catalogRead, null, permissions);
-            }
-            finally
-            {
-                if (!StringComparer.Ordinal.Equals(connection.Database, originalDatabase))
-                    connection.ChangeDatabase(originalDatabase);
-            }
+                Value = scope.DatabaseName!,
+            });
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                throw new InvalidDataException("Permission metadata was unavailable.");
+            bool? accessible = reader.IsDBNull(0) ? null : reader.GetInt32(0) == 1;
+            bool? catalogRead = reader.IsDBNull(1) ? null : reader.GetInt32(1) == 1;
+            var permissions = await ReadPermissionNamesAsync(reader, cancellationToken)
+                .ConfigureAwait(false);
+            return new ProviderPermissions(null, accessible, catalogRead, null, permissions);
         }
 
-        var originalObjectDatabase = connection.Database;
-        try
+        command.CommandText = $"""
+            EXEC {SqlServerCatalogIdentity.QuoteIdentifier(scope.DatabaseName!)}.sys.sp_executesql
+                N'SELECT HAS_PERMS_BY_NAME(@object, ''OBJECT'', ''SELECT'');
+                  SELECT permission_name FROM sys.fn_my_permissions(@object, ''OBJECT'');',
+                N'@object nvarchar(776)', @object=@object;
+            """;
+        command.Parameters.Add(new SqlParameter("@object", SqlDbType.NVarChar, 776)
         {
-            connection.ChangeDatabase(scope.DatabaseName!);
-            command.CommandText = """
-                SELECT HAS_PERMS_BY_NAME(@object, 'OBJECT', 'SELECT');
-                SELECT permission_name FROM sys.fn_my_permissions(@object, 'OBJECT');
-                """;
-            command.Parameters.Add(new SqlParameter("@object", SqlDbType.NVarChar, 776)
-            {
-                Value = scope.ObjectName!,
-            });
-            await using var objectReader = await command.ExecuteReaderAsync(cancellationToken)
-                .ConfigureAwait(false);
-            var objectSelect = await ReadNullableBitAsync(objectReader, cancellationToken)
-                .ConfigureAwait(false);
-            var objectPermissions = await ReadPermissionNamesAsync(objectReader, cancellationToken)
-                .ConfigureAwait(false);
-            return new ProviderPermissions(null, null, null, objectSelect, objectPermissions);
-        }
-        finally
-        {
-            if (!StringComparer.Ordinal.Equals(connection.Database, originalObjectDatabase))
-                connection.ChangeDatabase(originalObjectDatabase);
-        }
+            Value = scope.ObjectName!,
+        });
+        await using var objectReader = await command.ExecuteReaderAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var objectSelect = await ReadNullableBitAsync(objectReader, cancellationToken)
+            .ConfigureAwait(false);
+        var objectPermissions = await ReadPermissionNamesAsync(objectReader, cancellationToken)
+            .ConfigureAwait(false);
+        return new ProviderPermissions(null, null, null, objectSelect, objectPermissions);
     }
 
     private static async Task<bool?> ReadNullableBitAsync(
