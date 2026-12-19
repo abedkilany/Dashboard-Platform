@@ -119,25 +119,40 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   ) async {
     context.checkActive();
     final stored = _pages[ref.value];
-    if (stored == null || !_matchesContext(stored.page, context) ||
-        !stored.page.expiresAt.isAfter(DateTime.now().toUtc())) {
-      _revokeTree(ref.value, QueryResultRevocationReason.expired);
+    if (stored == null || !_matchesContext(stored.page, context)) {
+      // A reference is not authority. In particular, a caller with a forged
+      // or mismatched context must not be able to revoke the owner's entry.
+      return _denied('result.reference_unavailable');
+    }
+    if (!stored.page.expiresAt.isAfter(DateTime.now().toUtc())) {
+      _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.expired);
       return _denied('result.reference_unavailable');
     }
     final authority = reauthorize;
-    if (authority == null ||
-        await authority(stored.page, context) is! EngineSuccess<void>) {
-      _revokeTree(ref.value, QueryResultRevocationReason.grantChanged);
+    final authorized = authority != null &&
+        await authority(stored.page, context) is EngineSuccess<void>;
+    // The async authority callback may race with release and reuse of the
+    // same opaque ref. Never apply its answer to a different registry entry.
+    if (!_isCurrent(ref.value, stored)) {
+      return _denied('result.reference_unavailable');
+    }
+    if (!authorized) {
+      _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.grantChanged);
       return _denied('result.current_authority_unavailable');
     }
     for (final parent in stored.page.parentResults) {
       final result = await resolveCurrentResultPage(parent, context);
       if (result is! EngineSuccess<ResultPageLease>) {
-        _revokeTree(ref.value, QueryResultRevocationReason.profileChanged);
+        _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.profileChanged);
         return _denied('result.parent_authority_unavailable');
       }
     }
     context.checkActive();
+    if (!_isCurrent(ref.value, stored) ||
+        !stored.page.expiresAt.isAfter(DateTime.now().toUtc())) {
+      _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.expired);
+      return _denied('result.reference_unavailable');
+    }
     return EngineResult.success(stored.page);
   }
 
@@ -336,6 +351,17 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
     for (final child in stored.children.toList()) {
       _revokeTree(child, reason);
     }
+  }
+
+  bool _isCurrent(String value, _StoredPage expected) =>
+      identical(_pages[value], expected);
+
+  void _revokeIfCurrent(
+    String value,
+    _StoredPage expected,
+    QueryResultRevocationReason reason,
+  ) {
+    if (_isCurrent(value, expected)) _revokeTree(value, reason);
   }
 
   EngineResult<T> _denied<T>(String code) => EngineResult.failure(

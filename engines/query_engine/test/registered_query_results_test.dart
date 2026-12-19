@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/src/registered_query_results.dart';
 import 'package:test/test.dart';
@@ -82,6 +84,50 @@ void main() {
     expect(foreignEvents, isEmpty);
     await matching.cancel();
     await foreign.cancel();
+  });
+
+  test('mismatched caller cannot revoke another caller result', () async {
+    final registry = RegisteredQueryResults(
+      reauthorize: (page, context) async => const EngineResult.success(null),
+    );
+    final ownerContext = _context();
+    final registered = await registry.registerCurrentPage(
+      _page('opaque_result_owner_only_001'), ownerContext);
+    final ref = (registered as EngineSuccess<QueryResultRef>).value;
+
+    final attempted = await registry.resolveCurrentResultPage(
+      ref, _context(principal: 'other'));
+    expect(attempted, isA<EngineFailed<ResultPageLease>>());
+    expect(await registry.resolveCurrentResultPage(ref, ownerContext),
+        isA<EngineSuccess<ResultPageLease>>());
+  });
+
+  test('authority reply cannot revoke a replacement entry with reused ref', () async {
+    final authorityPending = Completer<void>();
+    var authorityCalls = 0;
+    final registry = RegisteredQueryResults(
+      reauthorize: (page, context) async {
+        authorityCalls++;
+        if (authorityCalls == 2) await authorityPending.future;
+        return const EngineResult.success(null);
+      },
+    );
+    final context = _context();
+    final ref = QueryResultRef('opaque_result_reused_after_release_001');
+    final first = await registry.registerCurrentPage(_page(ref.value), context);
+    expect(first, isA<EngineSuccess<QueryResultRef>>());
+
+    final pendingResolution = registry.resolveCurrentResultPage(ref, context);
+    await Future<void>.delayed(Duration.zero);
+    await registry.releaseResult(ref, context);
+    final replacement = await registry.registerCurrentPage(
+      _page(ref.value), context);
+    expect(replacement, isA<EngineSuccess<QueryResultRef>>());
+
+    authorityPending.complete();
+    expect(await pendingResolution, isA<EngineFailed<ResultPageLease>>());
+    expect(await registry.resolveCurrentResultPage(ref, context),
+        isA<EngineSuccess<ResultPageLease>>());
   });
 
   test('denies preview pages as derived inputs', () async {
