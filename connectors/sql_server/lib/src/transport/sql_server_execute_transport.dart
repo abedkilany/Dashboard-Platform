@@ -125,7 +125,8 @@ final class SqlServerExecuteTransport {
           (batch.continuation != null && !batch.partial) ||
           (batch.partial && batch.continuation == null &&
               !batch.warnings.contains('query_limit_reached')) ||
-          (batch.partial && batch.rows.length != page.limit)) {
+          (batch.partial && batch.rows.isEmpty) ||
+          (batch.continuation != null && batch.rows.length != page.limit)) {
         throw const HostTransportException('provider_protocol_error');
       }
 

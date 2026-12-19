@@ -52,6 +52,7 @@ internal static class SqlServerExecuteResultCodec
             DateTime dateTime => DateTime.SpecifyKind(dateTime, DateTimeKind.Utc),
             _ => throw new InvalidDataException(),
         };
+        if (utc.Ticks % 10 != 0) throw new InvalidDataException();
         return utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
     }
 
@@ -60,14 +61,10 @@ internal static class SqlServerExecuteResultCodec
         int ordinal,
         CancellationToken cancellationToken)
     {
-        var raw = reader.GetValue(ordinal);
-        if (raw is Guid guid) return guid.ToString("D", CultureInfo.InvariantCulture);
-        if (raw is string text)
-        {
-            if (text.Length > MaximumTextChars) throw new InvalidDataException();
-            cancellationToken.ThrowIfCancellationRequested();
-            return text;
-        }
+        if (reader.GetDataTypeName(ordinal).Equals("uniqueidentifier", StringComparison.OrdinalIgnoreCase))
+            return reader.GetGuid(ordinal).ToString("D", CultureInfo.InvariantCulture);
+        if (reader.GetDataTypeName(ordinal).Equals("xml", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException("SQL Server XML values are not enabled for bounded streaming.");
         var length = reader.GetChars(ordinal, 0, null, 0, 0);
         if (length is < 0 or > MaximumTextChars) throw new InvalidDataException();
         var buffer = new char[(int)length];

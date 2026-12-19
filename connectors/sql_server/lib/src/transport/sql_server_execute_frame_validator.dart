@@ -81,22 +81,33 @@ abstract final class SqlServerExecuteFrameValidator {
     final projection = payload['projection'];
     final order = payload['order'];
     final parameters = payload['parameters'];
+    final scopesForIntent = payload['grantScopes'];
+    if (scopesForIntent is! List<Object?> || scopesForIntent.length != 1 ||
+        scopesForIntent.single is! Map<String, Object?> ||
+        (scopesForIntent.single as Map<String, Object?>)['operations'] is! List<Object?>) return false;
+    final operationsForIntent = (scopesForIntent.single as Map<String, Object?>)['operations']! as List<Object?>;
+    final preview = operationsForIntent.length == 1 && operationsForIntent.single == 'preview.read';
     if (projection is! List<Object?> ||
         projection.isEmpty ||
         projection.length > 256 ||
         projection.any((id) => id is! String || !_columnId.hasMatch(id)) ||
         projection.toSet().length != projection.length ||
         order is! List<Object?> ||
-        order.isNotEmpty ||
         parameters is! List<Object?> ||
-        parameters.isNotEmpty) {
+        (preview && (order.isNotEmpty || parameters.isNotEmpty))) {
       return false;
     }
 
-    final tableId = _scanProjectTable(payload['ast']);
+    final tableId = _scanProjectTable(payload['ast'], preview: preview);
     if (tableId == null || !_objectId.hasMatch(tableId)) return false;
     final astProjection = _projectedColumns(payload['ast']);
     if (astProjection != null && !_sameList(astProjection, projection)) return false;
+    if (parameters.length > 100 || order.length > 128 ||
+        parameters.any((item) => !_parameter(item)) ||
+        order.any((item) => item is! Map<String, Object?> ||
+            !_keys(item, const {'columnId', 'ascending'}) ||
+            item['columnId'] is! String || !_columnId.hasMatch(item['columnId'] as String) ||
+            item['ascending'] is! bool)) return false;
     final encodedSource = _sourceIdPart(tableId);
     if (encodedSource == null ||
         _decodePart(encodedSource) != generation.sourceId) return false;
@@ -146,7 +157,9 @@ abstract final class SqlServerExecuteFrameValidator {
         (scope['resource']! as Map<String, Object?>)['kind'] != 'table' ||
         (scope['resource']! as Map<String, Object?>)['id'] != tableId ||
         scope['operations'] is! List<Object?> ||
-        !(scope['operations'] as List<Object?>).lengthEquals(['query.read']) ||
+        (!(scope['operations'] as List<Object?>).lengthEquals(['query.read']) &&
+            !(scope['operations'] as List<Object?>).lengthEquals(['preview.read']) &&
+            !(scope['operations'] as List<Object?>).lengthEquals(['import.read'])) ||
         scope['policyRevision'] is! int ||
         (scope['policyRevision'] as int) < 1 ||
         scope['grantRevision'] is! int ||
@@ -160,15 +173,16 @@ abstract final class SqlServerExecuteFrameValidator {
         wirePage['limit'] == page.limit &&
         page.limit >= 1 &&
         page.limit <= (payload['limit'] as int) &&
+        (!preview || page.limit == payload['limit']) &&
         wirePage['cursor'] == page.cursor &&
-        page.cursor == null;
+        (page.cursor == null ||
+            (page.cursor!.isNotEmpty && page.cursor!.length <= 2048 &&
+                !page.cursor!.contains(RegExp(r'[\x00-\x1f\x7f]'))));
   }
 
-  static String? _scanProjectTable(Object? ast) {
-    if (ast is! Map<String, Object?> ||
-        !_keys(ast, const {'schemaVersion', 'fields'}) ||
-        ast['schemaVersion'] != 2) return null;
-    var node = ast['fields'];
+  static String? _scanProjectTable(Object? ast, {required bool preview}) {
+    if (ast is! Map<String, Object?>) return null;
+    var node = ast;
     var depth = 0;
     while (node is Map<String, Object?> && ++depth <= 8) {
       final op = node['op'];
@@ -176,19 +190,48 @@ abstract final class SqlServerExecuteFrameValidator {
         if (!_keys(node, const {'op', 'tableId'}) || node['tableId'] is! String) return null;
         return node['tableId'] as String;
       }
-      if (op != 'project' || !_keys(node, const {'op', 'input', 'columns'})) return null;
-      if (node['columns'] is! List<Object?> ||
-          (node['columns'] as List<Object?>).isEmpty ||
-          (node['columns'] as List<Object?>).length > 256 ||
-          (node['columns'] as List<Object?>).any((id) => id is! String || !_columnId.hasMatch(id))) return null;
+      if (op == 'project') {
+        if (!_keys(node, const {'op', 'input', 'columns'}) ||
+            node['columns'] is! List<Object?> ||
+            (node['columns'] as List<Object?>).isEmpty ||
+            (node['columns'] as List<Object?>).length > 256 ||
+            (node['columns'] as List<Object?>).any((id) => id is! String || !_columnId.hasMatch(id))) return null;
+      } else if (!preview && op == 'filter') {
+        if (!_keys(node, const {'op', 'input', 'predicate'}) || node['predicate'] is! Map<String, Object?>) return null;
+      } else if (!preview && op == 'limit') {
+        if (!_keys(node, const {'op', 'input', 'count'}) || node['count'] is! int || (node['count'] as int) < 1 || (node['count'] as int) > 1000) return null;
+      } else if (!preview && op == 'sort') {
+        if (depth != 1 || !_keys(node, const {'op', 'input', 'keys'}) || node['keys'] is! List<Object?>) return null;
+      } else {
+        return null;
+      }
       node = node['input'];
     }
     return null;
   }
 
+  static bool _parameter(Object? value) {
+    if (value is! Map<String, Object?> || !_keys(value, const {'name', 'value'}) ||
+        value['name'] is! String || (value['name'] as String).isEmpty ||
+        (value['name'] as String).length > 128 || value['value'] is! Map<String, Object?>) return false;
+    final scalar = value['value']! as Map<String, Object?>;
+    final kind = scalar['kind'];
+    if (kind == 'null') return _keys(scalar, const {'kind'});
+    if (!_keys(scalar, const {'kind', 'value'})) return false;
+    final raw = scalar['value'];
+    return switch (kind) {
+      'boolean' => raw is bool,
+      'integer' => raw is String && RegExp(r'^(0|-?[1-9][0-9]*)$').hasMatch(raw),
+      'decimal' => raw is String && raw.length <= 512 && RegExp(r'^-?(0|[1-9][0-9]*)(\.[0-9]+)?$').hasMatch(raw),
+      'text' => raw is String && raw.length <= 4096,
+      'datetime' => raw is String && raw.endsWith('Z') && DateTime.tryParse(raw)?.isUtc == true,
+      _ => false,
+    };
+  }
+
   static List<String>? _projectedColumns(Object? ast) {
     if (ast is! Map<String, Object?>) return null;
-    var node = ast['fields'];
+    var node = ast;
     List<String>? found;
     var depth = 0;
     while (node is Map<String, Object?> && ++depth <= 8) {
