@@ -46,6 +46,15 @@ void main() {
       expect(result.wasCapped, isTrue);
     });
 
+    test('preserves a complete empty result as an empty state', () {
+      final result = TableViewData.fromVisualData(
+        _tableData(state: 'empty', rows: const <List<TypedValue>>[]),
+      );
+
+      expect(result.batch.rows, isEmpty);
+      expect(result.batch.partial, isFalse);
+    });
+
     test('retains safe masked cell issues for accessible rendering', () {
       final result = TableViewData.fromVisualData(
         _tableData(

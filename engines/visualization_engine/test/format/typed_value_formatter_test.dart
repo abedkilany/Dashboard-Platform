@@ -113,6 +113,23 @@ void main() {
       );
     });
 
+    test('currency display leaves the typed decimal unchanged', () {
+      final value = const DecimalValue('1234.50');
+      final configuration = FormatConfiguration.fromSpec(
+        spec(
+          kind: 'currency',
+          currency: <String, Object?>{'code': 'USD'},
+          number: <String, Object?>{
+            'minimumFractionDigits': 2,
+            'maximumFractionDigits': 2,
+          },
+        ),
+      );
+
+      expect(formatter.format(value, configuration), '\$1,234.50');
+      expect(value.value, '1234.50');
+    });
+
     test('keeps negative signs ahead of suffix currency tokens', () {
       final configuration = FormatConfiguration.fromSpec(
         spec(

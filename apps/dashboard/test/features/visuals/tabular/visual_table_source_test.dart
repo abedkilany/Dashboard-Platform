@@ -69,5 +69,55 @@ void main() {
 
       source.dispose();
     });
+
+    test('partial rows are approximate and keep matched literal styling', () {
+      final source = VisualTableDataSource.fromBatch(
+        QueryBatch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'amount', name: 'Amount', logicalType: 'integer'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[IntegerValue(5)],
+          ],
+          partial: true,
+        ),
+        const <ColumnId>{'amount'},
+        const <ColumnId, FormatSpec>{},
+        const LocaleTag('en-US'),
+        (_, _, _) => '5',
+        (_, value) => value is IntegerValue
+            ? const VisualCellStyle(fillColor: '#00FF00')
+            : null,
+        null,
+      );
+
+      expect(source.isRowCountApproximate, isTrue);
+      final cell = source.getRow(0)!.cells.single.child as Container;
+      expect((cell.decoration! as BoxDecoration).color, const Color(0xff00ff00));
+      source.dispose();
+    });
+
+    test('malformed rows remain an explicit table source failure', () {
+      final source = VisualTableDataSource.fromBatch(
+        QueryBatch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'amount', name: 'Amount', logicalType: 'integer'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[IntegerValue(5), IntegerValue(6)],
+          ],
+        ),
+        const <ColumnId>{'amount'},
+        const <ColumnId, FormatSpec>{},
+        const LocaleTag('en-US'),
+        (_, _, _) => 'value',
+        (_, _) => null,
+        null,
+      );
+
+      expect(source.failure, isNotNull);
+      expect(source.rowCount, 0);
+      source.dispose();
+    });
   });
 }

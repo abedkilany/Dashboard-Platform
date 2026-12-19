@@ -262,6 +262,33 @@ void main() {
       expect(result.rowTotals.values, everyElement(isA<NullValue>()));
     });
 
+    test('currency totals read only an explicitly authorized code binding', () {
+      final currencyFormat = FormatSpec(
+        schemaVersion: 1,
+        fields: <String, Object?>{
+          'kind': 'currency',
+          'currency': <String, Object?>{'code': 'USD'},
+        },
+      );
+      final result = MatrixProjection.fromBatch(
+        batch: batch(),
+        rowColumnId: 'region',
+        columnColumnId: 'period',
+        valueColumnId: 'amount',
+        authorizedBindingColumnIds: const <ColumnId>{
+          'region',
+          'period',
+          'amount',
+          'currency',
+        },
+        aggregation: MatrixAggregation.sum,
+        valueFormat: currencyFormat,
+        currencyCodeColumnId: 'currency',
+      );
+
+      expect(result.grandTotal, const DecimalValue('7.5'));
+    });
+
     test('rejects currency bindings supplied for non-currency sums', () {
       expect(
         () => MatrixProjection.fromBatch(
