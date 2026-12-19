@@ -26,6 +26,31 @@ void main() {
     expect(result, isA<EngineFailed<DerivedResultDraft>>());
     expect(results.resolveCalls, 0);
   });
+
+  test('accepts an independently constructed structurally equal plan', () async {
+    final stored = StoredTransformPipeline(
+      projectId: 'project-1', pipelineId: 'pipeline-1', projectRevision: 3,
+      plan: _plan(operator: 'select'),
+    );
+    final results = _Results();
+    final evaluator = AuthorizedDerivedResultEvaluator(
+      pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+        repository: _Repository(stored),
+      ),
+      results: results,
+      transformation: _Transformation(),
+    );
+    final result = await evaluator.deriveAuthorized(
+      identity: stored.identity,
+      callerPlan: _plan(operator: 'select'),
+      declaredInputs: const {},
+      context: _context(),
+    );
+    expect(result, isA<EngineFailed<DerivedResultDraft>>());
+    expect((result as EngineFailed<DerivedResultDraft>).failure.code,
+        'result.declared_inputs_mismatch');
+    expect(results.resolveCalls, 0);
+  });
 }
 
 TransformPlan _plan({required String operator}) => TransformPlan(

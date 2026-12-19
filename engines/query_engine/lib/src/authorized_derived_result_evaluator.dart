@@ -1,5 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+import 'current_transform_pipeline_resolver.dart';
+
 final class DerivedResultDraft {
   DerivedResultDraft({
     required this.planIdentity,
@@ -73,6 +75,8 @@ final class AuthorizedDerivedResultEvaluator {
       }
       final pages = <String, ErrorAwareResultPage>{};
       final inputLeases = <ResultPageLease>[];
+      final inputRefs = <String>{};
+      var ancestryCount = 0;
       ResultReadIntent? intent;
       for (final inputId in declared) {
         context.checkActive();
@@ -89,6 +93,7 @@ final class AuthorizedDerivedResultEvaluator {
         }
         final current = currentResult.value;
         if (current.ref.value != supplied.single.ref.value ||
+            !inputRefs.add(current.ref.value) ||
             current.intent != ResultReadIntent.query ||
             (intent != null && intent != current.intent) ||
             !current.page.complete ||
@@ -97,6 +102,15 @@ final class AuthorizedDerivedResultEvaluator {
             current.roleId != context.roleId ||
             current.modelRevision != context.modelRevision) {
           return _denied('result.input_authority_unavailable');
+        }
+        if (current.parentResults.length > 64) {
+          return _denied('result.input_lineage_invalid');
+        }
+        final chainRefs = <String>{};
+        for (final ancestor in [...current.parentResults, current.ref]) {
+          if (++ancestryCount > 4096 || !chainRefs.add(ancestor.value)) {
+            return _denied('result.input_lineage_invalid');
+          }
         }
         intent = current.intent;
         final revalidated = await results.revalidateResult(current.ref, context);
@@ -225,7 +239,7 @@ final class AuthorizedDerivedResultEvaluator {
       return _sameValue(a.value, b.value);
     }
     if (a is ListTransformArgument && b is ListTransformArgument) {
-      return _sameList(a.values, b.values);
+      return _sameArgumentList(a.values, b.values);
     }
     if (a is RecordTransformArgument && b is RecordTransformArgument) {
       return _sameArgumentMap(a.fields, b.fields);
@@ -233,9 +247,14 @@ final class AuthorizedDerivedResultEvaluator {
     return false;
   }
 
+  bool _sameArgumentList(List<TransformArgument> a, List<TransformArgument> b) =>
+      a.length == b.length &&
+      List.generate(a.length, (i) => _sameArgument(a[i], b[i])).every((same) => same);
+
   bool _sameValue(Object? a, Object? b) {
     if (identical(a, b)) return true;
     if (a is TransformInputRef && b is TransformInputRef) return a.kind == b.kind && a.id == b.id;
+    if (a is String && b is String) return a == b;
     if (a is NullValue && b is NullValue) return true;
     if (a is BooleanValue && b is BooleanValue) return a.value == b.value;
     if (a is IntegerValue && b is IntegerValue) return a.value == b.value;
