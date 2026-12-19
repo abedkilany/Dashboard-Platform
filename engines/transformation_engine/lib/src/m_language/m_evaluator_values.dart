@@ -101,19 +101,30 @@ typedef MInputBatchValidator = EngineResult<QueryBatch> Function(
 );
 
 final class MExecutionResult {
-  MExecutionResult._({this.page, required this.diagnostics});
+  MExecutionResult._({
+    this.page,
+    this.qualityReport,
+    required this.diagnostics,
+  });
 
   factory MExecutionResult.success(TransformErrorPage page) =>
       MExecutionResult._(page: page, diagnostics: const []);
+
+  factory MExecutionResult.qualityReportSuccess(QualityReportResult report) =>
+      MExecutionResult._(qualityReport: report, diagnostics: const []);
 
   factory MExecutionResult.failure(MParseDiagnostic diagnostic) =>
       MExecutionResult._(diagnostics: [diagnostic]);
 
   final TransformErrorPage? page;
+  final QualityReportResult? qualityReport;
+  bool get isQualityReportSuccess =>
+      qualityReport != null && page == null && diagnostics.isEmpty;
   QueryBatch? get batch => page?.batch;
   List<TransformCellIssue> get issues => page?.issues ?? const [];
   final List<MParseDiagnostic> diagnostics;
-  bool get isSuccess => batch != null && diagnostics.isEmpty;
+  bool get isSuccess =>
+      diagnostics.isEmpty && (batch != null || qualityReport != null);
 }
 
 /// Evaluates bounded let/in programs through injected reviewed operators only.

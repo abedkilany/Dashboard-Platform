@@ -67,8 +67,8 @@ The M compiler now lowers the reviewed standard call forms for
 `Table.TransformColumnTypes`, `Table.SplitColumn`, `Table.CombineColumns`,
 `Table.ReplaceValue`, `Table.Group` with `Table.RowCount`, `List.Sum`,
 `List.Min`, `List.Max`, and `List.Count([column])` within `Table.Group`, plus
-`Table.Combine`, `Table.Pivot` with explicit `pivotValues`, and
-`Table.Unpivot`. `List.Count` lowers to D04-local `countListItems`, preserving
+`Table.Combine`, `Table.Pivot` with explicit `pivotValues`, `Table.Unpivot`, and
+`Table.Profile` on its typed result path. `List.Count` lowers to D04-local `countListItems`, preserving
 M's null-inclusive item count. Existing lowering covers
 `SelectColumns`, `RenameColumns`, `SelectRows`, `Sort`, `Distinct`, and
 `SelectRowsWithErrors`. The parser/evaluator accept the required literal,
@@ -94,10 +94,14 @@ escaped, transformed-source joins, unsupported comparers, missing/duplicate
 keys, missing expansion columns, and trailing operations after expansion fail
 closed. The source schema maps are supplied per named input; key types must be
 known and equal or compatible integer/decimal. `nullsEqual` is enabled to match
-M's null key equality. `Table.Profile`
-currently requires a typed `QualityReportResult` port, so the table-call M
-evaluator rejects it before a `QueryBatch` resolver can run; it is not coerced
-to `QueryBatch`. Other `List.Count` shapes
+M's null key equality. The direct M `Table.Profile` path accepts an authorized
+`ErrorAwareResultPage` and calls `QualityReportTransformationPort`, returning
+`QualityReportResult` without a `QueryBatch` conversion or result reference.
+It requires explicit bounded column names and null/empty `additionalAggregates`;
+other aggregates and non-terminal shapes fail with source spans. The shared
+result type has no numeric min/max/average fields, so those wider R1 statistics
+remain unavailable. The persisted-plan compiler and ordinary table resolver
+continue to reject Profile because their result type is `QueryBatch`. Other `List.Count` shapes
 are rejected; the supported column form uses `countListItems`, which counts
 group rows including null values and returns zero for an empty global group.
 Date and time-only conversion types, timezone and duration semantics are
@@ -105,8 +109,9 @@ rejected; `DateTime.Type` remains mapped to the supported `datetime` coercion.
 The public folding binding supports projection only.
 
 Focused source tests cover M join plan inputs/arguments/order/names, unsupported
-join and expansion forms, List.Count null-inclusive evaluation, and folding
-rejection before delegation. F034 and D03 page-chain tests remain authored.
+join and expansion forms, List.Count null-inclusive evaluation, the direct
+typed Profile result and rejection cases, and folding rejection before
+delegation. F034 and D03 page-chain tests remain authored.
 Implementation files between 251 and 400 lines retain cohesive single units: the
 compiler's reviewed operator-lowering switch, typed scalar/predicate conversion
 helpers, and evaluator preflight/runtime boundary. The join lowering and fold
