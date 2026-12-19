@@ -85,12 +85,11 @@ final class ProviderExecuteFrameBinder {
       final maxRows = min(page.limit, min(checked.limit, budget?.maxRows ?? 1000));
       final maxBytes = min(maxProviderExecuteFrameBytes, budget?.maxBytes ?? maxProviderExecuteFrameBytes);
       final deadline = context.deadlineUtc;
-      final remaining = deadline.difference(DateTime.now().toUtc());
-      final timeout = min(30000, min(
-        budget?.timeout.inMilliseconds ?? 30000,
-        remaining.inMilliseconds,
-      ));
-      if (maxRows < page.limit || maxRows < 1 || maxBytes < 1 || timeout < 1) {
+      final now = DateTime.now().toUtc();
+      final remaining = deadline.difference(now);
+      final timeout = min(30000, budget?.timeout.inMilliseconds ?? 30000);
+      if (maxRows < page.limit || maxRows < 1 || maxBytes < 1 || timeout < 1 ||
+          remaining <= Duration.zero || remaining.inMilliseconds > timeout) {
         return _denied('execute.budget_exceeded');
       }
       final requestId = context.requestId;

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/src/provider_execute_frame_binder.dart';
 import 'package:dashboard_query_engine/src/relational_plan_validator.dart';
@@ -40,6 +42,17 @@ void main() {
     ]);
     expect(() => (frame['payload']! as Map)['planId'] = 'changed',
         throwsUnsupportedError);
+    final repeated = await f.binder().resolveFrame(
+      f.session,
+      f.authorized,
+      const PageRequest(limit: 25),
+      f.context,
+    );
+    expect(repeated, isA<EngineSuccess<ContractPayload>>());
+    expect(
+      jsonEncode((repeated as EngineSuccess<ContractPayload>).value.fields),
+      jsonEncode(frame),
+    );
   });
 
   test('rejects composite input and caller cursors before provider frame', () async {
@@ -69,7 +82,7 @@ final class _Fixture {
           correlationId: 'request-child-1',
           requestId: 'child-request-1',
           cancellation: CancellationToken(),
-          deadline: DateTime.now().toUtc().add(const Duration(seconds: 20)),
+          deadline: DateTime.now().toUtc().add(const Duration(seconds: 5)),
           projectId: 'project-1',
           principalId: 'principal-1',
           roleId: 'role-1',
