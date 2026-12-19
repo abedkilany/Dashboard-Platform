@@ -141,7 +141,9 @@
         "engines/query_engine/test/relational_plan_v2_test.dart",
         "engines/query_engine/test/relational_plan_validator_test.dart",
         "engines/query_engine/lib/src/trusted_query_plan_registry.dart",
-        "engines/query_engine/test/trusted_query_plan_registry_test.dart"
+        "engines/query_engine/test/trusted_query_plan_registry_test.dart",
+        "engines/query_engine/lib/src/registered_query_execution.dart",
+        "engines/query_engine/test/registered_query_execution_test.dart"
       ]
     }
   ]
