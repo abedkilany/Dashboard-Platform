@@ -51,10 +51,40 @@ void main() {
         'result.declared_inputs_mismatch');
     expect(results.resolveCalls, 0);
   });
+
+  test('rejects a pipeline revision changed during D04 evaluation', () async {
+    final stored = StoredTransformPipeline(
+      projectId: 'project-1', pipelineId: 'pipeline-1', projectRevision: 3,
+      plan: _plan(operator: 'select'),
+    );
+    final repository = _Repository(stored);
+    final input = _inputLease();
+    final results = _Results()..lease = input;
+    final transformation = _Transformation()..onEvaluate = () {
+      repository.stored = StoredTransformPipeline(
+        projectId: 'project-1', pipelineId: 'pipeline-1', projectRevision: 4,
+        plan: _plan(operator: 'select', revision: 2),
+      );
+    };
+    final evaluator = AuthorizedDerivedResultEvaluator(
+      pipelineResolver: RepositoryCurrentTransformPipelineResolver(repository: repository),
+      transformation: transformation,
+    );
+    final result = await evaluator.deriveAuthorized(
+      identity: stored.identity,
+      callerPlan: _plan(operator: 'select'),
+      declaredInputs: {'source-1': [input]},
+      results: results,
+      context: _context(),
+    );
+    expect(result, isA<EngineFailed<DerivedResultDraft>>());
+    expect((result as EngineFailed<DerivedResultDraft>).failure.code,
+        'query.transform_pipeline_stale');
+  });
 }
 
-TransformPlan _plan({required String operator}) => TransformPlan(
-  schemaVersion: 2, revision: 1, declaredInputs: const ['source-1'],
+TransformPlan _plan({required String operator, int revision = 1}) => TransformPlan(
+  schemaVersion: 2, revision: revision, declaredInputs: const ['source-1'],
   steps: [TransformStep.structured(
     id: 'step-1', operator: operator, structuredArgs: const {},
     inputRefs: const [TransformInputRef(kind: TransformInputKind.source, id: 'source-1')],
@@ -70,7 +100,7 @@ OperationContext _context() => OperationContext(
 
 final class _Repository implements TransformPipelineRepositoryPort {
   _Repository(this.stored);
-  final StoredTransformPipeline stored;
+  StoredTransformPipeline stored;
   @override
   Future<EngineResult<StoredTransformPipeline>> loadPipeline(String id, OperationContext context) async => EngineResult.success(stored);
   @override
@@ -79,10 +109,11 @@ final class _Repository implements TransformPipelineRepositoryPort {
 
 final class _Results implements ErrorAwareQueryResultsPort {
   int resolveCalls = 0;
+  late ResultPageLease lease;
   @override
   Future<EngineResult<ResultPageLease>> resolveCurrentResultPage(QueryResultRef ref, OperationContext context) async {
     resolveCalls++;
-    return const EngineResult.failure(EngineFailure(code: 'unused', message: 'unused'));
+    return EngineResult.success(lease);
   }
   @override
   Future<EngineResult<void>> revalidateResult(QueryResultRef ref, OperationContext context) async => const EngineResult.success(null);
@@ -103,6 +134,43 @@ final class _Results implements ErrorAwareQueryResultsPort {
 }
 
 final class _Transformation implements ErrorAwareTransformationPort {
+  void Function()? onEvaluate;
   @override
-  Stream<EngineResult<ErrorAwareResultPage>> evaluateErrorAware(TransformPlan plan, Map<String, ErrorAwareResultPage> declaredInputs, OperationContext context) async* {}
+  Stream<EngineResult<ErrorAwareResultPage>> evaluateErrorAware(TransformPlan plan, Map<String, ErrorAwareResultPage> declaredInputs, OperationContext context) async* {
+    onEvaluate?.call();
+    yield EngineResult.success(declaredInputs.values.single);
+  }
+}
+
+ResultPageLease _inputLease() {
+  const generation = SourceGenerationStamp(
+    projectId: 'project-1', profileId: 'profile-1',
+    incarnationId: '0123456789abcdef0123456789abcdef',
+    profileRevision: 1, sourceId: 'source-1',
+  );
+  final privacy = SourcePrivacyStamp(
+    generation: generation, label: SourcePrivacyLabel.internal,
+    policyRevision: 1, labelRevision: 1, purposeId: 'dashboard',
+    audienceId: 'analyst', evidenceId: 'evidence-1',
+  );
+  final page = ErrorAwareResultPage(
+    maskedBatch: QueryBatch(
+      columns: const [QueryColumn(id: 'column-1', name: 'Value', logicalType: 'text')],
+      rows: const [[TextValue('ok')]], partial: false,
+    ),
+    issues: const [],
+  );
+  return ResultPageLease(
+    ref: QueryResultRef('opaque_result_reference_001'),
+    requestId: 'request-1', projectId: 'project-1', principalId: 'principal-1',
+    roleId: null, modelRevision: 1, intent: ResultReadIntent.query,
+    schemas: [ResultSchemaProvenance(
+      session: const SessionRef('opaque_session_reference_001'),
+      generation: generation, databaseId: 'database-1', schemaRevision: 1,
+      schemaFingerprint: 'fingerprint-1', privacy: privacy,
+      grants: [PermissionGrantRef('opaque_grant_reference_001')],
+    )],
+    authorizedColumnIds: const {'column-1'}, parentResults: const [], page: page,
+    expiresAt: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+  );
 }

@@ -151,6 +151,17 @@ final class AuthorizedDerivedResultEvaluator {
         return _denied('result.output_columns_unavailable');
       }
       context.checkActive();
+      final finalPipelineResult = await pipelineResolver.resolve(
+        identity.pipelineId, expectedRevision: identity.revision, context: context,
+      );
+      context.checkActive();
+      if (finalPipelineResult is! EngineSuccess<StoredTransformPipeline> ||
+          finalPipelineResult.value.identity.pipelineId != stored.identity.pipelineId ||
+          finalPipelineResult.value.identity.revision != stored.identity.revision ||
+          finalPipelineResult.value.identity.schemaVersion != stored.identity.schemaVersion ||
+          !_samePlan(finalPipelineResult.value.plan, plan)) {
+        return _denied('result.transform_plan_changed');
+      }
       return EngineResult.success(DerivedResultDraft(
         planIdentity: stored.identity,
         page: output,
