@@ -9,13 +9,15 @@ import 'sql_server_profile_generation_guard.dart';
 import 'sql_server_authenticated_identity.dart';
 import 'sql_server_session_registry.dart';
 import '../transport/sql_server_execute_transport.dart';
+import '../catalog/sql_server_provider_response_decoder.dart';
+import '../permissions/sql_server_permission_response_decoder.dart';
 
 const String sqlServerProviderId = 'sql_server';
 const String sqlPasswordAuthMode = 'sqlPassword';
 const String windowsIntegratedAuthMode = 'windowsIntegrated';
 
 /// Opens a profile-scoped SQL Server provider session using a fixed host process.
-final class SqlServerConnectionClient {
+final class SqlServerConnectionClient implements ConnectorPort {
   SqlServerConnectionClient({
     required SqlServerProfileGenerationGuard generationGuard,
     required SqlServerSessionRegistry sessions,
@@ -40,8 +42,12 @@ final class SqlServerConnectionClient {
   final TlsCertificateConsentPort? _tlsCertificateConsent;
   late final SqlServerExecuteTransport _executeTransport;
   final Random _random;
+  final SqlServerProviderResponseDecoder _decoder = const SqlServerProviderResponseDecoder();
+  final SqlServerPermissionResponseDecoder _permissionDecoder =
+      const SqlServerPermissionResponseDecoder();
 
   /// Executes one bounded page from the current D03 registered plan.
+  @override
   Stream<EngineResult<QueryBatch>> execute(
     SessionRef session,
     AuthorizedPlan plan,
@@ -49,6 +55,125 @@ final class SqlServerConnectionClient {
     PageRequest page = const PageRequest(limit: 100),
   }) => _executeTransport.execute(session, plan, context, page: page);
 
+  @override
+  Future<EngineResult<Page<CatalogDatabase>>> listDatabases(
+    SessionRef session,
+    PageRequest page,
+    OperationContext context,
+  ) => _catalogCall<Page<CatalogDatabase>>(
+    operation: 'listDatabases',
+    session: session,
+    context: context,
+    payload: <String, Object?>{'page': _decoder.pagePayload(page)},
+    decode: (payload, sourceId) => _decoder.decodeDatabases(payload, sourceId, page),
+  );
+
+  @override
+  Future<EngineResult<SchemaSnapshot>> schema(
+    SessionRef session,
+    DatabaseId database,
+    PageRequest page,
+    OperationContext context,
+  ) => _catalogCall<SchemaSnapshot>(
+    operation: 'schema',
+    session: session,
+    context: context,
+    payload: <String, Object?>{
+      'databaseId': database,
+      'page': _decoder.pagePayload(page),
+    },
+    decode: (payload, sourceId) => _decoder.decodeSchema(payload, sourceId, database, page),
+  );
+
+  @override
+  Future<EngineResult<ObservedGrants>> grants(
+    SessionRef session,
+    SecurityResource scope,
+    OperationContext context,
+  ) => _catalogCall<ObservedGrants>(
+    operation: 'grants',
+    session: session,
+    context: context,
+    payload: <String, Object?>{
+      'resource': <String, Object?>{'kind': scope.kind, 'id': scope.id},
+    },
+    decode: (payload, sourceId) => _permissionDecoder.decodeGrants(payload, sourceId, scope),
+  );
+
+  @override
+  Future<EngineResult<void>> cancel(
+    SessionRef session,
+    RequestId requestId,
+    OperationContext context,
+  ) async {
+    try {
+      final response = await _sessions.request(
+        session,
+        'cancel',
+        <String, Object?>{'targetRequestId': requestId},
+        context,
+      );
+      if (response.isNotEmpty) throw const FormatException('Invalid cancel response.');
+      return const EngineResult<void>.success(null);
+    } on HostTransportException catch (error) {
+      return _providerFailure<void>(error.code);
+    } on Object {
+      return _providerFailure<void>('provider_unavailable');
+    }
+  }
+
+  @override
+  Future<EngineResult<void>> close(
+    SessionRef session,
+    OperationContext context,
+  ) => _sessions.close(session, context);
+
+  Future<EngineResult<T>> _catalogCall<T>({
+    required String operation,
+    required SessionRef session,
+    required OperationContext context,
+    required Map<String, Object?> payload,
+    required T Function(Map<String, Object?> payload, String sourceId) decode,
+  }) async {
+    try {
+      context.checkActive();
+      if (operation == 'listDatabases' || operation == 'schema') {
+        _decoder.validatePage(payload['page'], operation == 'listDatabases'
+            ? CatalogPageLimits.databases : CatalogPageLimits.schemaObjects);
+      }
+      final generation = await _sessions.generationForSession(session, context);
+      final sourceId = generation?.sourceId;
+      if (sourceId == null || sourceId.isEmpty) {
+        return _providerFailure<T>('source_generation_changed');
+      }
+      if (operation == 'schema') {
+        _decoder.decodeDatabaseId(_decoder.readString(payload['databaseId'], maximum: 4096), sourceId);
+      } else if (operation == 'grants') {
+        _permissionDecoder.validateResource(payload['resource'], sourceId);
+      }
+      final response = await _sessions.request(session, operation, payload, context);
+      return EngineResult<T>.success(decode(response, sourceId));
+    } on HostTransportException catch (error) {
+      return _providerFailure<T>(error.code);
+    } on ArgumentError {
+      return _providerFailure<T>('catalog.request.invalid');
+    } on OperationCancelled {
+      return _providerFailure<T>('operation_cancelled');
+    } on OperationDeadlineExceeded {
+      return _providerFailure<T>('operation_timeout', retryable: true);
+    } on Object {
+      return _providerFailure<T>('provider_protocol_error');
+    }
+  }
+
+  EngineFailed<T> _providerFailure<T>(String code, {bool retryable = false}) =>
+      EngineFailed<T>(EngineFailure(
+        code: code,
+        message: 'SQL Server provider request failed.',
+        retryable: retryable,
+      ));
+
+  @override
   Future<EngineResult<SessionRef>> connect(
     ConnectionProfile profile,
     SecretMaterial? secret,
@@ -213,3 +338,59 @@ final class SqlServerConnectionClient {
       return false;
     }
   }
+
+  String _sourceId(ConnectionProfile profile) =>
+      '$sqlServerProviderId:${profile.projectId}:${profile.id}:${profile.incarnationId}';
+
+  void _validateProfile(ConnectionProfile profile, OperationContext context) {
+    if (profile.providerId != sqlServerProviderId ||
+        profile.projectId.isEmpty || context.projectId != profile.projectId ||
+        !isValidProfileIncarnationId(profile.incarnationId) || profile.revision < 1 ||
+        profile.endpoint.scheme != 'sqlserver' ||
+        profile.endpoint.host.isEmpty || profile.endpoint.port < 1 ||
+        profile.endpoint.port > 65535 || context.principalId == null ||
+        context.principalId!.isEmpty) {
+      throw const FormatException('Invalid SQL Server connection scope.');
+    }
+  }
+
+  String _requiredText(ConnectionProfile profile, String key) {
+    final value = profile.parameters[key];
+    if (value is! TextParameterValue || value.value.isEmpty ||
+        value.value.length > 128 || value.value.contains('\u0000')) {
+      throw const FormatException('Invalid SQL Server profile parameter.');
+    }
+    return value.value;
+  }
+
+  String? _optionalText(ConnectionProfile profile, String key) {
+    final value = profile.parameters[key];
+    if (value == null) return null;
+    if (value is! TextParameterValue || value.value.length > 128 ||
+        value.value.contains('\u0000')) {
+      throw const FormatException('Invalid SQL Server profile parameter.');
+    }
+    return value.value;
+  }
+
+  SqlServerAuthenticatedIdentity? _parseIdentity(Object? raw) {
+    if (raw is! Map || raw.keys.any((key) => key is! String)) return null;
+    final value = raw.cast<String, Object?>();
+    if (value.keys.toSet().difference(const {'kind', 'principal'}).isNotEmpty ||
+        !value.keys.toSet().containsAll(const {'kind', 'principal'})) return null;
+    final kind = value['kind'];
+    final principal = value['principal'];
+    if (kind is! String || principal is! String || kind.isEmpty ||
+        kind.length > 64 || principal.isEmpty || principal.length > 256 ||
+        kind.contains('\u0000') || principal.contains('\u0000')) return null;
+    return SqlServerAuthenticatedIdentity(kind: kind, principal: principal);
+  }
+
+  EngineFailed<T> _failure<T>(String code, String message, {bool retryable = false}) =>
+      EngineFailed<T>(EngineFailure(code: code, message: message, retryable: retryable));
+
+  EngineFailed<T> _stale<T>() => _failure<T>(
+    'source_generation_changed',
+    'SQL Server connection profile changed.',
+  );
+}
