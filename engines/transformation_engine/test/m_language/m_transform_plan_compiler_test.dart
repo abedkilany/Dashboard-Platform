@@ -1,6 +1,8 @@
 // Authored Part A source tests; do not execute until Part B is authorized.
+import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_parser.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_transform_plan_compiler.dart';
+import 'package:dashboard_transformation_engine/src/pipeline/structured_transformation_engine.dart';
 import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:test/test.dart';
 
@@ -44,9 +46,20 @@ void main() {
         'sortRows',
       ]);
       expect(compiled.plan!.steps.last.inputRefs.single.id, 'Renamed');
+      final sortKeys = compiled.plan!.steps.last.structuredArgs['keys']!
+          as ListTransformArgument;
+      final descending = sortKeys.values.single as RecordTransformArgument;
+      expect(
+        (descending.fields['ascending'] as ScalarTransformArgument).value,
+        const BooleanValue(false),
+      );
+      expect(
+        (descending.fields['nullsFirst'] as ScalarTransformArgument).value,
+        const BooleanValue(false),
+      );
     });
 
-    test('compiles the actual error discovery and profile functions', () {
+    test('compiles error discovery and keeps typed profiling out of QueryBatch plans', () {
       final errorQuery = MParser().parse(
         'let Errors = Table.SelectRowsWithErrors(Source, {"amount"}) in Errors',
       );
@@ -58,7 +71,6 @@ void main() {
       );
 
       expect(errorQuery.isSuccess, isTrue);
-      expect(profileQuery.isSuccess, isTrue);
       expect(
         compiler
             .compile(errorQuery.query!, revision: 0)
@@ -68,15 +80,13 @@ void main() {
             .operator,
         'selectRowsWithErrors',
       );
-      expect(
-        compiler
-            .compile(profileQuery.query!, revision: 0)
-            .plan!
-            .steps
-            .single
-            .operator,
-        'profile',
-      );
+      expect(profileQuery.isSuccess, isTrue);
+      final profile = compiler.compile(profileQuery.query!, revision: 0);
+      expect(profile.isSuccess, isFalse);
+      expect(profile.diagnostics.single.code,
+          'm.compileProfileRequiresTypedQualityPort');
+      expect(profile.diagnostics.single.span.startOffset,
+          'let Stats = Table.Profile(Source) in Stats'.indexOf('Table.Profile'));
     });
 
     test('rejects unresolved stable column IDs and unsupported semantics', () {
@@ -90,5 +100,7 @@ void main() {
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'm.compileUnknownColumn');
     });
+
+
   });
 }

@@ -5,7 +5,7 @@
 - Branch: `d04/W02/s04/w3`.
 - Pinned parent and starting HEAD: `106ec2e694ef20c6d9e50449b5062eb1af9b0ab6`.
 - Ownership manifest: `/workspace/scratch/D04-W02-S04-ownership.json`.
-- Anchored manifest SHA-256 verified before edits: `bf3a0aca466b61cc05fb5bf3af101644a4d010728067dc9384cf1ab72c8ea913`.
+- Anchored manifest SHA-256 verified before edits: `b820bc9b1793ee30a0ef5761dbd07dcfb732ccbaa9125258d4a3751501c2c568` (re-anchored; grants unchanged).
 - Starting worktree was clean. All edits are within W3's pipeline implementation and test grants plus this report.
 
 ## F034 — PARTIAL
@@ -60,3 +60,37 @@ cases only; they do not establish runtime acceptance.
 - `git diff --check` passed.
 - No analyzer, formatter, build, app, database, restore, Actions or runtime
   checks were run.
+
+## F035 conformance slice added in this branch
+
+The M compiler now lowers the reviewed standard call forms for
+`Table.TransformColumnTypes`, `Table.SplitColumn`, `Table.CombineColumns`,
+`Table.ReplaceValue`, `Table.Group` with `Table.RowCount`, `List.Sum`,
+`List.Min`, or `List.Max`, `Table.Combine`, `Table.Pivot` with explicit
+`pivotValues`, and `Table.Unpivot`. Existing lowering covers
+`SelectColumns`, `RenameColumns`, `SelectRows`, `Sort`, `Distinct`, and
+`SelectRowsWithErrors`. The parser/evaluator accept the required literal,
+identifier, helper-call, and `each` forms within those contexts. New lowering
+and value helpers live in `m_transform_plan_compiler_lowering.dart` and
+`m_transform_plan_compiler_values.dart` to keep each implementation source
+below the review size limit.
+
+Mappings are deliberately narrower than all legal M overloads: split/combine
+text helpers require literal delimiters and `QuoteStyle.None`; replacement
+requires literal values, `Replacer.ReplaceValue`, and one target column; Group
+requires schema-bound aggregate types and the supported aggregate bodies;
+Unpivot requires known homogeneous value types; Pivot requires explicit pivot
+values to preserve declared category order. Unsupported forms return a
+source-located diagnostic. `Table.NestedJoin` remains unsupported because the
+D04 handler protocol cannot represent M's nested-table output. `Table.Profile`
+requires a typed `QualityReportResult` port, so it is rejected before a table
+resolver can run; it is not coerced to `QueryBatch`. `List.Count` is rejected
+because D04 `countValues` excludes nulls while M list counting does not. Date
+and time-only conversion types are rejected; `DateTime.Type` remains mapped to
+the supported `datetime` coercion. No production folding delegate is claimed.
+
+Added authored conformance/failure cases in
+`m_transform_plan_compiler_conformance_test.dart`,
+`m_evaluator_failure_test.dart`, and `m_evaluator_value_test.dart`.
+All test sources remain **NOT RUN**. The `dart` executable was unavailable, so
+no formatter, analyzer, build, or test command was run in this environment.

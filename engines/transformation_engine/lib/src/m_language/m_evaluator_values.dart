@@ -27,6 +27,20 @@ final class MRuntimeTable extends MRuntimeValue {
   QueryBatch get batch => page.batch;
 }
 
+final class MRuntimeAggregate extends MRuntimeValue {
+  const MRuntimeAggregate({required this.function, this.columnName});
+
+  final String function;
+  final String? columnName;
+}
+
+final class MRuntimeTextHelper extends MRuntimeValue {
+  const MRuntimeTextHelper({required this.function, required this.delimiter});
+
+  final String function;
+  final String delimiter;
+}
+
 sealed class MRuntimePredicate extends MRuntimeValue {
   const MRuntimePredicate();
 }
