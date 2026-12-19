@@ -494,6 +494,7 @@ enum TransformArgumentShape {
   nullableInteger,
   boolean,
   textList,
+  scalarList,
   textRecord,
   predicate,
   sortKeys,
@@ -573,6 +574,13 @@ final class TransformOperatorDescriptor {
             value.values.every(
               (item) =>
                   item is ScalarTransformArgument && item.value is TextValue,
+            );
+      case TransformArgumentShape.scalarList:
+        return value is ListTransformArgument &&
+            value.values.every(
+              (item) =>
+                  item is ScalarTransformArgument &&
+                  item.value is! BinaryValue,
             );
       case TransformArgumentShape.textRecord:
         return value is RecordTransformArgument &&
@@ -868,7 +876,10 @@ abstract final class TransformOperatorCatalog {
         'valueColumnId': TransformArgumentShape.text,
         'maxPivotColumns': TransformArgumentShape.integer,
       },
-      optionalFields: {'aggregate': TransformArgumentShape.nullableScalar},
+      optionalFields: {
+        'aggregate': TransformArgumentShape.nullableScalar,
+        'pivotValues': TransformArgumentShape.scalarList,
+      },
       minInputs: 1,
       maxInputs: 1,
     ),

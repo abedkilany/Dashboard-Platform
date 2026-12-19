@@ -87,24 +87,14 @@ abstract final class SplitAdvancedOperator {
         context: context,
       );
       List<String>? parts;
-      if (value is TextValue) parts = value.value.split(spec.delimiter);
+      if (value is TextValue) {
+        parts = _boundedSplitParts(value.value, spec);
+      }
       if (value is! TextValue && value is! NullValue) {
         AdvancedOperatorSupport.fail(
           'D04_TYPE_MISMATCH',
           'Split source contains a non-text value.',
         );
-      }
-      if (parts != null && parts.length > spec.outputs.length) {
-        if (spec.remainderOutputIndex == null) {
-          AdvancedOperatorSupport.fail(
-            'D04_SPLIT_EXTRA_PART',
-            'Split produced more parts than outputs.',
-          );
-        }
-        final remainderIndex = spec.remainderOutputIndex!;
-        final prefix = parts.take(remainderIndex).toList();
-        final remainder = parts.skip(remainderIndex).join(spec.delimiter);
-        parts = <String>[...prefix, remainder];
       }
       final outputValues = <TypedValue>[];
       for (var index = 0; index < spec.outputs.length; index++) {
@@ -144,4 +134,46 @@ abstract final class SplitAdvancedOperator {
       partial: input.partial,
     );
   });
+
+  /// Splits only far enough to fill the declared outputs and determine
+  /// whether overflow exists. When a remainder output is configured, it
+  /// reconstructs that suffix directly from the source text instead of
+  /// allocating an unbounded list of every split part.
+  static List<String> _boundedSplitParts(
+    String text,
+    SplitColumnSpec spec,
+  ) {
+    final parts = <String>[];
+    var cursor = 0;
+    for (var index = 0; index <= spec.outputs.length; index++) {
+      final delimiterIndex = text.indexOf(spec.delimiter, cursor);
+      if (delimiterIndex < 0) {
+        parts.add(text.substring(cursor));
+        break;
+      }
+      parts.add(text.substring(cursor, delimiterIndex));
+      cursor = delimiterIndex + spec.delimiter.length;
+      if (index == spec.outputs.length) break;
+    }
+
+    if (parts.length <= spec.outputs.length) return parts;
+    final remainderIndex = spec.remainderOutputIndex;
+    if (remainderIndex == null) {
+      AdvancedOperatorSupport.fail(
+        'D04_SPLIT_EXTRA_PART',
+        'Split produced more parts than outputs.',
+      );
+    }
+
+    cursor = 0;
+    for (var index = 0; index < remainderIndex; index++) {
+      final delimiterIndex = text.indexOf(spec.delimiter, cursor);
+      if (delimiterIndex < 0) return parts;
+      cursor = delimiterIndex + spec.delimiter.length;
+    }
+    return <String>[
+      ...parts.take(remainderIndex),
+      text.substring(cursor),
+    ];
+  }
 }

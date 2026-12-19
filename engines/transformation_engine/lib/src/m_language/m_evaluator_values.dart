@@ -27,6 +27,20 @@ final class MRuntimeTable extends MRuntimeValue {
   QueryBatch get batch => page.batch;
 }
 
+final class MRuntimeAggregate extends MRuntimeValue {
+  const MRuntimeAggregate({required this.function, this.columnName});
+
+  final String function;
+  final String? columnName;
+}
+
+final class MRuntimeTextHelper extends MRuntimeValue {
+  const MRuntimeTextHelper({required this.function, required this.delimiter});
+
+  final String function;
+  final String delimiter;
+}
+
 sealed class MRuntimePredicate extends MRuntimeValue {
   const MRuntimePredicate();
 }
@@ -87,19 +101,30 @@ typedef MInputBatchValidator = EngineResult<QueryBatch> Function(
 );
 
 final class MExecutionResult {
-  MExecutionResult._({this.page, required this.diagnostics});
+  MExecutionResult._({
+    this.page,
+    this.qualityReport,
+    required this.diagnostics,
+  });
 
   factory MExecutionResult.success(TransformErrorPage page) =>
       MExecutionResult._(page: page, diagnostics: const []);
+
+  factory MExecutionResult.qualityReportSuccess(QualityReportResult report) =>
+      MExecutionResult._(qualityReport: report, diagnostics: const []);
 
   factory MExecutionResult.failure(MParseDiagnostic diagnostic) =>
       MExecutionResult._(diagnostics: [diagnostic]);
 
   final TransformErrorPage? page;
+  final QualityReportResult? qualityReport;
+  bool get isQualityReportSuccess =>
+      qualityReport != null && page == null && diagnostics.isEmpty;
   QueryBatch? get batch => page?.batch;
   List<TransformCellIssue> get issues => page?.issues ?? const [];
   final List<MParseDiagnostic> diagnostics;
-  bool get isSuccess => batch != null && diagnostics.isEmpty;
+  bool get isSuccess =>
+      diagnostics.isEmpty && (batch != null || qualityReport != null);
 }
 
 /// Evaluates bounded let/in programs through injected reviewed operators only.

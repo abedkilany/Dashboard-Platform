@@ -7,6 +7,10 @@ import 'structured_transformation_engine.dart';
 final class TransformPlanFoldingAdapter {
   const TransformPlanFoldingAdapter({required this.engine});
 
+  // S04's public foldTransformPlan binding currently represents projection
+  // only. Every other operator stays on the bounded local evaluation path.
+  static const Set<String> _foldableOperators = <String>{'selectColumns'};
+
   final StructuredTransformationEngine engine;
 
   Future<EngineResult<QueryPlan>> foldStructured(
@@ -24,6 +28,16 @@ final class TransformPlanFoldingAdapter {
         return EngineResult<QueryPlan>.failure(failure);
       case EngineSuccess<TransformValidation>():
         break;
+    }
+    if (plan.steps.any(
+      (step) => !_foldableOperators.contains(step.operator),
+    )) {
+      return const EngineResult<QueryPlan>.failure(
+        EngineFailure(
+          code: 'transform.foldingUnsupported',
+          message: 'The transformation plan is not supported for folding.',
+        ),
+      );
     }
     final fold = engine.foldPlan;
     if (fold == null) {
