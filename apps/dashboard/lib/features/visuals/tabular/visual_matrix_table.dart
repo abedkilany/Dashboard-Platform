@@ -58,26 +58,25 @@ final class VisualMatrixTable extends StatelessWidget {
       );
     }
 
-    late final MatrixViewData matrix;
     try {
-      matrix = MatrixViewData.fromVisualData(visualData);
-    } on FormatException {
+      final matrix = MatrixViewData.fromVisualData(visualData);
+      if (visualData.fields['state'] == 'empty' ||
+          matrix.rowHeaders.isEmpty ||
+          matrix.columnHeaders.isEmpty) {
+        return const VisualStatePanel(
+          state: VisualLoadState.empty,
+          message: 'No matrix groups',
+          child: SizedBox.shrink(),
+        );
+      }
+      return _table(matrix);
+    } on Exception {
       return const VisualStatePanel(
         state: VisualLoadState.error,
-        message: 'Matrix data is invalid or incomplete.',
+        message: 'Matrix data or format is invalid.',
         child: SizedBox.shrink(),
       );
     }
-    if (visualData.fields['state'] == 'empty' ||
-        matrix.rowHeaders.isEmpty ||
-        matrix.columnHeaders.isEmpty) {
-      return const VisualStatePanel(
-        state: VisualLoadState.empty,
-        message: 'No matrix groups',
-        child: SizedBox.shrink(),
-      );
-    }
-    return _table(matrix);
   }
 
   Widget _table(MatrixViewData data) {

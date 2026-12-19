@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:flutter/material.dart';
 
+import '../interaction/decomposition_tree_intent.dart';
+
 /// R2 live renderer boundary. The widget owns no visual data or selection
 /// authority; it accepts only leases resolved by the injected D08 registry.
 final class RegisteredAuthorizedVisualView extends StatefulWidget {
@@ -146,14 +148,23 @@ final class _RegisteredAuthorizedVisualViewState
 
   Future<void> _select(VisualSelectionRef ref) async {
     final generation = _generation;
-    final result = await widget.visualPort
-        .resolveSelection(widget.visual, ref, widget.context)
-        .timeout(const Duration(milliseconds: 900));
-    if (!mounted || generation != _generation) return;
-    if (result is EngineSuccess<FilterIntent>) {
-      widget.onFilterIntent?.call(result.value);
-    } else {
+    try {
+      widget.context.checkActive();
+      final result = await widget.visualPort
+          .resolveSelection(widget.visual, ref, widget.context)
+          .timeout(const Duration(milliseconds: 900));
+      if (!mounted || generation != _generation) return;
+      if (result is EngineSuccess<FilterIntent> &&
+          VisualSelectionIntent.isValidResolvedIntent(
+            result.value,
+            visualId: _lease?.visualId ?? '',
+          )) {
+        widget.onFilterIntent?.call(result.value);
+        return;
+      }
       _hideAndRelease();
+    } on Object {
+      if (mounted && generation == _generation) _hideAndRelease();
     }
   }
 
@@ -198,7 +209,13 @@ final class _RegisteredAuthorizedVisualViewState
   @override
   Widget build(BuildContext context) {
     if (widget.isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: Semantics(
+          liveRegion: true,
+          label: 'Loading visual',
+          child: CircularProgressIndicator(),
+        ),
+      );
     }
     if (widget.hasError || _invalidated) {
       return const _RegisteredVisualStatus(
