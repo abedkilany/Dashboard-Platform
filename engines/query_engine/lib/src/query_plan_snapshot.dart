@@ -116,6 +116,47 @@ final class QueryPlanSnapshot {
 final class QueryPlanBindingChecks {
   const QueryPlanBindingChecks();
 
+  bool matchesResultLease(
+    ResultPageLease page,
+    QueryPlanIdentity identity,
+    RegisteredQueryPlanBinding binding,
+    OperationContext context,
+  ) {
+    final schema = binding.authority.schema;
+    if (page.queryPlanIdentity?.planId != identity.planId ||
+        page.queryPlanIdentity?.revision != identity.revision ||
+        page.queryPlanIdentity?.schemaFingerprint != identity.schemaFingerprint ||
+        page.intent != ResultReadIntent.query ||
+        page.transformPlanIdentity != null || page.parentResults.isNotEmpty ||
+        page.projectId != context.projectId ||
+        page.principalId != context.principalId || page.roleId != context.roleId ||
+        page.modelRevision != context.modelRevision ||
+        identity.revision != binding.plan.revision ||
+        identity.schemaFingerprint != schema.fingerprint ||
+        page.authorizedColumnIds.length != binding.plan.projection.length ||
+        !page.authorizedColumnIds.containsAll(binding.plan.projection) ||
+        page.schemas.length != 1 || context.sourceScope.length != 1 ||
+        context.sourceScope.single != binding.generation.sourceId) return false;
+    final provenance = page.schemas.single;
+    final privacy = binding.authority.privacy;
+    return provenance.session.value == binding.session.value &&
+        provenance.generation == binding.generation &&
+        provenance.databaseId == binding.databaseId &&
+        provenance.schemaRevision == schema.revision &&
+        provenance.schemaFingerprint == schema.fingerprint &&
+        provenance.privacy.generation == privacy.generation &&
+        provenance.privacy.label == privacy.label &&
+        provenance.privacy.policyRevision == privacy.policyRevision &&
+        provenance.privacy.labelRevision == privacy.labelRevision &&
+        provenance.privacy.purposeId == privacy.purposeId &&
+        provenance.privacy.audienceId == privacy.audienceId &&
+        provenance.privacy.evidenceId == privacy.evidenceId &&
+        provenance.grants.length == binding.authority.grants.length &&
+        List<bool>.generate(provenance.grants.length, (i) =>
+          provenance.grants[i].value == binding.authority.grants[i].ref.value)
+            .every((same) => same);
+  }
+
   bool sameStrings(List<String> left, List<String> right) =>
       left.length == right.length &&
       List<bool>.generate(left.length, (i) => left[i] == right[i]).every((v) => v);

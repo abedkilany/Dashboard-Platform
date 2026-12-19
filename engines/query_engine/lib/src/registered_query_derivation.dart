@@ -29,6 +29,46 @@ final class RegisteredQueryDerivation {
   final ResolveDerivedResultExpiry resolveExpiry;
   final Random _random = Random.secure();
 
+  static EngineResult<Map<String, List<QueryResultRef>>> snapshotInputs({
+    required TransformPlanIdentity identity,
+    required TransformPlan plan,
+    required Map<String, List<QueryResultRef>> declaredInputs,
+  }) {
+    if (identity.schemaVersion != 2 || plan.schemaVersion != 2 ||
+        identity.revision != plan.revision || plan.declaredInputs.isEmpty ||
+        plan.declaredInputs.length > 64 ||
+        plan.declaredInputs.toSet().length != plan.declaredInputs.length ||
+        declaredInputs.length > 64) {
+      return _invalidInputs('result.declared_inputs_mismatch');
+    }
+    final entries = declaredInputs.entries.take(65).toList(growable: false);
+    if (entries.length != declaredInputs.length || entries.length > 64 ||
+        entries.length != plan.declaredInputs.length) {
+      return _invalidInputs('result.declared_inputs_mismatch');
+    }
+    final expected = plan.declaredInputs.toSet();
+    final snapshot = <String, List<QueryResultRef>>{};
+    final refs = <String>{};
+    for (final entry in entries) {
+      if (!expected.contains(entry.key) || snapshot.containsKey(entry.key)) {
+        return _invalidInputs('result.declared_inputs_mismatch');
+      }
+      final supplied = entry.value.take(2).toList(growable: false);
+      if (supplied.length != 1) {
+        return _invalidInputs('result.input_page_shape_unsupported');
+      }
+      if (!refs.add(supplied.single.value)) {
+        return _invalidInputs('result.declared_inputs_mismatch');
+      }
+      snapshot[entry.key] = List<QueryResultRef>.unmodifiable(supplied);
+    }
+    if (snapshot.keys.toSet().length != expected.length ||
+        !snapshot.keys.toSet().containsAll(expected)) {
+      return _invalidInputs('result.declared_inputs_mismatch');
+    }
+    return EngineResult.success(Map<String, List<QueryResultRef>>.unmodifiable(snapshot));
+  }
+
   Future<EngineResult<QueryResultRef>> derive({
     required TransformPlanIdentity identity,
     required TransformPlan plan,
@@ -36,8 +76,17 @@ final class RegisteredQueryDerivation {
     required ErrorAwareQueryResultsPort results,
     required OperationContext context,
   }) async {
+    final validated = snapshotInputs(
+      identity: identity, plan: plan, declaredInputs: declaredInputs,
+    );
+    if (validated is! EngineSuccess<Map<String, List<QueryResultRef>>>) {
+      return EngineResult.failure(
+        (validated as EngineFailed<Map<String, List<QueryResultRef>>>).failure,
+      );
+    }
+    final inputs = validated.value;
     final inputLeases = <String, List<ResultPageLease>>{};
-    for (final entry in declaredInputs.entries) {
+    for (final entry in inputs.entries) {
       final leases = <ResultPageLease>[];
       for (final ref in entry.value) {
         final resolved = await results.resolveCurrentResultPage(ref, context);
@@ -62,6 +111,18 @@ final class RegisteredQueryDerivation {
       );
     }
     final draft = draftResult.value;
+    final currentPlan = await evaluator.pipelineResolver.resolve(
+      draft.planIdentity.pipelineId,
+      expectedRevision: draft.planIdentity.revision,
+      context: context,
+    );
+    context.checkActive();
+    if (currentPlan is! EngineSuccess<StoredTransformPipeline> ||
+        currentPlan.value.identity.schemaVersion != draft.planIdentity.schemaVersion ||
+        currentPlan.value.identity.revision != draft.planIdentity.revision ||
+        !_samePlan(currentPlan.value.plan, plan)) {
+      return _denied('result.transform_plan_changed');
+    }
     final expiry = resolveExpiry(draft.parents, context);
     if (!expiry.isAfter(DateTime.now().toUtc())) return _denied('result.derivation_expired');
     final page = ResultPageLease(
@@ -89,4 +150,68 @@ final class RegisteredQueryDerivation {
   EngineResult<T> _denied<T>(String code) => EngineResult.failure(
     EngineFailure(code: code, message: 'Current derived result authority is unavailable.'),
   );
+
+  static EngineResult<Map<String, List<QueryResultRef>>> _invalidInputs(
+    String code,
+  ) => EngineResult.failure(EngineFailure(
+    code: code,
+    message: 'Declared query result inputs are unavailable.',
+  ));
+
+  bool _samePlan(TransformPlan left, TransformPlan right) =>
+      left.schemaVersion == right.schemaVersion && left.revision == right.revision &&
+      _sameStrings(left.declaredInputs, right.declaredInputs) &&
+      left.steps.length == right.steps.length &&
+      List<bool>.generate(left.steps.length, (index) =>
+        _sameStep(left.steps[index], right.steps[index])).every((same) => same);
+
+  bool _sameStep(TransformStep left, TransformStep right) =>
+      left.id == right.id && left.operator == right.operator &&
+      left.isStructured == right.isStructured && left.inputRef == right.inputRef &&
+      _sameTypedMap(left.args, right.args) &&
+      _sameArgumentMap(left.structuredArgs, right.structuredArgs) &&
+      left.inputRefs.length == right.inputRefs.length &&
+      List<bool>.generate(left.inputRefs.length, (index) =>
+        left.inputRefs[index].kind == right.inputRefs[index].kind &&
+        left.inputRefs[index].id == right.inputRefs[index].id).every((same) => same);
+
+  bool _sameStrings(List<String> left, List<String> right) =>
+      left.length == right.length &&
+      List<bool>.generate(left.length, (index) => left[index] == right[index])
+          .every((same) => same);
+
+  bool _sameTypedMap(Map<String, TypedValue> left, Map<String, TypedValue> right) =>
+      left.length == right.length && left.keys.toSet().containsAll(right.keys) &&
+      right.entries.every((entry) => _sameTyped(left[entry.key]!, entry.value));
+
+  bool _sameArgumentMap(
+    Map<String, TransformArgument> left,
+    Map<String, TransformArgument> right,
+  ) => left.length == right.length && left.keys.toSet().containsAll(right.keys) &&
+      right.entries.every((entry) => _sameArgument(left[entry.key]!, entry.value));
+
+  bool _sameArgument(TransformArgument left, TransformArgument right) => switch ((left, right)) {
+    (ScalarTransformArgument(value: final a), ScalarTransformArgument(value: final b)) =>
+      _sameTyped(a, b),
+    (ListTransformArgument(values: final a), ListTransformArgument(values: final b)) =>
+      a.length == b.length && List<bool>.generate(a.length, (i) =>
+        _sameArgument(a[i], b[i])).every((same) => same),
+    (RecordTransformArgument(fields: final a), RecordTransformArgument(fields: final b)) =>
+      _sameArgumentMap(a, b),
+    _ => false,
+  };
+
+  bool _sameTyped(TypedValue left, TypedValue right) => switch ((left, right)) {
+    (NullValue(), NullValue()) => true,
+    (BooleanValue(value: final a), BooleanValue(value: final b)) => a == b,
+    (IntegerValue(value: final a), IntegerValue(value: final b)) => a == b,
+    (DecimalValue(value: final a), DecimalValue(value: final b)) => a == b,
+    (TextValue(value: final a), TextValue(value: final b)) => a == b,
+    (DateTimeValue(value: final a), DateTimeValue(value: final b)) =>
+      a.toUtc() == b.toUtc(),
+    (BinaryValue(value: final a), BinaryValue(value: final b)) =>
+      a.length == b.length && List<bool>.generate(a.length, (i) => a[i] == b[i])
+          .every((same) => same),
+    _ => false,
+  };
 }

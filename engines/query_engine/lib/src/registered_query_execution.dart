@@ -196,6 +196,25 @@ final class RegisteredQueryExecution {
     context: context,
   );
 
+  Future<EngineResult<void>> reauthorizeResultIdentity({
+    required ResultPageLease page,
+    required OperationContext context,
+    required bool requireBoundPlan,
+  }) async {
+    final identity = page.queryPlanIdentity;
+    if (identity == null || !planRegistry.hasPlanIdentity(identity)) {
+      return requireBoundPlan
+          ? _denied('query.plan_identity_unavailable')
+          : const EngineResult.success(null);
+    }
+    return planRegistry.resolveCurrentIdentity(
+      identity: identity,
+      page: page,
+      authorityResolver: authorityResolver,
+      context: context,
+    );
+  }
+
   Future<EngineResult<CurrentQueryAuthority>> _reauthorize(
     RegisteredQueryExecutionBinding binding,
     OperationContext context,
@@ -240,12 +259,16 @@ final class RegisteredQueryExecution {
     for (final grant in grants) {
       if (grant.expiresAt.isBefore(deadline)) deadline = grant.expiresAt;
     }
+    final remainingMillis = deadline.difference(DateTime.now().toUtc()).inMilliseconds;
+    final effectiveTimeout = Duration(
+      milliseconds: max(1, min(timeout.inMilliseconds, remainingMillis)),
+    );
     final childBudget = ExecutionBudget(
       maxRows: budget == null
           ? min(requestedRows, 1000)
           : min(min(budget.maxRows, 1000), requestedRows),
       maxBytes: budget == null ? maxPageBytes : min(budget.maxBytes, maxPageBytes),
-      timeout: timeout,
+      timeout: effectiveTimeout,
       maxConcurrency: budget?.maxConcurrency ?? 1,
     );
     return OperationContext(

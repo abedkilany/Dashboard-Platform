@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
@@ -117,6 +118,7 @@ final class TrustedQueryPlanRegistry {
 
   Future<EngineResult<void>> resolveCurrentIdentity({
     required QueryPlanIdentity identity,
+    required ResultPageLease page,
     required OperationContext context,
     required CurrentQueryAuthorityResolver authorityResolver,
   }) async {
@@ -127,7 +129,8 @@ final class TrustedQueryPlanRegistry {
     final stored = match.single.value;
     final binding = stored.binding;
     if (binding == null || binding.plan.revision != identity.revision ||
-        binding.authority.schema.fingerprint != identity.schemaFingerprint) {
+        binding.authority.schema.fingerprint != identity.schemaFingerprint ||
+        !_bindingChecks.matchesResultLease(page, identity, binding, context)) {
       return _denied('query.plan_identity_unavailable');
     }
     final authorized = AuthorizedPlan(schemaVersion: 2,
@@ -156,6 +159,9 @@ final class TrustedQueryPlanRegistry {
     }
     return const EngineResult.success(null);
   }
+
+  bool hasPlanIdentity(QueryPlanIdentity identity) =>
+      _plans.values.where((entry) => entry.planIdentity == identity.planId).length == 1;
 
   Future<EngineResult<RegisteredQueryPlanBinding>> resolveExecutionBinding({
     required AuthorizedPlan authorized,
