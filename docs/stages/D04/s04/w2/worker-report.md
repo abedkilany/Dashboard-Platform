@@ -5,8 +5,9 @@ Status: **partial source delivery; authored tests NOT RUN; no stage acceptance o
 ## Ownership and baseline
 
 - Worker: W2; branch `d04/W02/s04/w2`; worktree pinned to `106ec2e694ef20c6d9e50449b5062eb1af9b0ab6` before edits.
-- External ownership manifest `/workspace/scratch/D04-W02-S04-ownership.json` SHA-256: `bf3a0aca466b61cc05fb5bf3af101644a4d010728067dc9384cf1ab72c8ea913`.
-- The initial worktree status was clean, the branch and pinned parent matched the assignment, and the only edits are within W2's advanced source, advanced test, and W2 report grants.
+- Original external ownership manifest `/workspace/scratch/D04-W02-S04-ownership.json` SHA-256: `bf3a0aca466b61cc05fb5bf3af101644a4d010728067dc9384cf1ab72c8ea913`. It granted W2 `advanced/**`, `test/advanced/**`, and `docs/stages/D04/s04/w2/**`; the initial zero-change check passed before edits.
+- Ownership was later re-anchored in Issue #1 comment `7867331779`. The corrected manifest SHA-256 is `b820bc9b1793ee30a0ef5761dbd07dcfb732ccbaa9125258d4a3751501c2c568`; it added sole W2 write ownership of `engines/transformation_engine/lib/src/operator_protocol.dart`. The `pivotValues` descriptor/catalog extension and the follow-up `countListItems` work were done after this re-anchor.
+- The pinned parent, branch, and manifest digest were rechecked; the W2 ownership guard passed for the re-anchored scope. All changed paths stayed within W2's grants.
 
 ## F026–F032 status
 
@@ -32,6 +33,6 @@ For the W3 M `List.Count([column])` group-aggregate seam, D04 now accepts the in
 
 ## Verification limits
 
-- `git diff --check` passed; no tests, analyzer, formatter, build, application, database, restore, or Actions were run.
-- Authored test files: `engines/transformation_engine/test/advanced/basic_advanced_transformations_test.dart`, `engines/transformation_engine/test/advanced/group_join_advanced_transformations_test.dart`, `engines/transformation_engine/test/advanced/advanced_error_page_adapter_test.dart`, and `engines/transformation_engine/test/advanced/pivot_advanced_transformations_test.dart` (**NOT RUN**).
+- Ownership guard and `git diff --check` passed for the re-anchored changes; no tests, analyzer, formatter, build, application, database, restore, or Actions were run.
+- Authored test files: `engines/transformation_engine/test/advanced/basic_advanced_transformations_test.dart`, `engines/transformation_engine/test/advanced/group_join_advanced_transformations_test.dart`, `engines/transformation_engine/test/advanced/advanced_error_page_adapter_test.dart`, `engines/transformation_engine/test/advanced/pivot_advanced_transformations_test.dart`, and `engines/transformation_engine/test/advanced/operator_protocol_pivot_test.dart` (**NOT RUN**).
 - Remaining risk: changes are statically reviewed only. Existing S02/S03 advanced cases remain unexecuted, so no runtime acceptance is claimed. Architect review is still required.
