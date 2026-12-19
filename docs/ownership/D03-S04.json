@@ -133,7 +133,9 @@
         "engines/query_engine/test/parameterized_sql_compiler_test.dart",
         "engines/query_engine/test/registered_query_results_test.dart",
         "engines/query_engine/test/relational_plan_v2_test.dart",
-        "engines/query_engine/test/relational_plan_validator_test.dart"
+        "engines/query_engine/test/relational_plan_validator_test.dart",
+        "engines/query_engine/lib/src/trusted_query_plan_registry.dart",
+        "engines/query_engine/test/trusted_query_plan_registry_test.dart"
       ]
     }
   ]
