@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/src/provider_execute_frame_binder.dart';
 import 'package:dashboard_query_engine/src/relational_plan_validator.dart';
+import 'package:dashboard_query_engine/src/registered_query_execution_checks.dart';
 import 'package:dashboard_query_engine/src/trusted_query_plan_registry.dart';
 import 'package:test/test.dart';
 
@@ -22,7 +23,7 @@ void main() {
     expect(frame['operation'], 'execute');
     expect(frame, isNot(contains('sessionId')));
     final payload = frame['payload']! as Map<String, Object?>;
-    expect(payload['planId'], f.authorizationRef);
+    expect(payload['planId'], f.planIdentity);
     expect(payload['modelRevision'], 8);
     expect(payload['ast'], <String, Object?>{
       'schemaVersion': 2,
@@ -52,6 +53,16 @@ void main() {
     expect(
       jsonEncode((repeated as EngineSuccess<ContractPayload>).value.fields),
       jsonEncode(frame),
+    );
+    expect(
+      const RegisteredQueryExecutionChecks().validFrame(
+        (repeated as EngineSuccess<ContractPayload>).value,
+        f.context,
+        f.binding,
+        f.authorized,
+        1024 * 1024,
+      ),
+      isTrue,
     );
   });
 
@@ -106,6 +117,7 @@ final class _Fixture {
   );
   final OperationContext context;
   final String authorizationRef = List<String>.filled(43, 'A').join();
+  final String planIdentity = List<String>.filled(43, 'B').join();
   final String databaseId = 'database-1';
   final String tableId = 'table-1';
   final SchemaSnapshot schema = SchemaSnapshot(
@@ -148,7 +160,11 @@ final class _Fixture {
     session: session,
     generation: generation,
     schema: schema,
-    grants: <PermissionGrantSnapshot>[queryGrant],
+    grants: <PermissionGrantSnapshot>[
+      _grant('source', 'source-1', 'catalog.read', 0),
+      _grant('database', databaseId, 'catalog.read', 1),
+      queryGrant,
+    ],
     privacy: SourcePrivacyStamp(
       generation: generation,
       label: SourcePrivacyLabel.internal,
@@ -170,7 +186,7 @@ final class _Fixture {
     filters: const <QueryPredicate>[],
     aggregates: const <QueryAggregate>[],
     order: const <QuerySort>[],
-    limit: 50,
+    limit: 25,
     securityScope: const SecurityScope(principalId: 'principal-1', roleId: 'role-1'),
     revision: 8,
   );
@@ -182,11 +198,37 @@ final class _Fixture {
     tableIds: <String>[tableId],
     page: const PageRequest(limit: 25),
     authority: authority,
+    planIdentity: planIdentity,
   );
   late final AuthorizedPlan authorized = AuthorizedPlan(
     schemaVersion: 2,
     fields: <String, Object?>{'authorizationRef': authorizationRef},
   );
+
+  PermissionGrantSnapshot _grant(
+    String kind,
+    String id,
+    String operation,
+    int index,
+  ) {
+    final checkedAt = DateTime.now().toUtc();
+    return PermissionGrantSnapshot(
+      ref: PermissionGrantRef('grant-reference-$kind-000$index'),
+      session: session,
+      generation: generation,
+      principalId: 'principal-1',
+      roleId: 'role-1',
+      scope: RequiredScope(
+        schemaVersion: 1,
+        resource: SecurityResource(kind: kind, id: id),
+        operations: <String>[operation],
+      ),
+      policyRevision: 1,
+      grantRevision: 1,
+      checkedAt: checkedAt,
+      expiresAt: checkedAt.add(const Duration(seconds: 15)),
+    );
+  }
 
   ProviderExecuteFrameBinder binder() => ProviderExecuteFrameBinder(
     resolveBinding: (authorized, context) async => EngineResult.success(binding),

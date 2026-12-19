@@ -54,8 +54,10 @@ final class ProviderExecuteFrameBinder {
           binding.authority.generation != binding.generation) {
         return _denied('execute.binding_mismatch');
       }
-      final planId = _authorizationRef(authorized);
-      if (planId == null) return _denied('execute.binding_unavailable');
+      if (_authorizationRef(authorized) == null ||
+          !_validPlanIdentity(binding.planIdentity)) {
+        return _denied('execute.binding_unavailable');
+      }
 
       final schema = _querySchema(binding);
       final checked = const RelationalPlanValidator().validateV2(binding.plan, schema);
@@ -82,20 +84,21 @@ final class ProviderExecuteFrameBinder {
       if (grant == null) return _denied('execute.grant_unavailable');
 
       final budget = context.budget;
-      final maxRows = min(page.limit, min(checked.limit, budget?.maxRows ?? 1000));
+      final maxRows = min(page.limit, budget?.maxRows ?? 1000);
       final maxBytes = min(maxProviderExecuteFrameBytes, budget?.maxBytes ?? maxProviderExecuteFrameBytes);
       final deadline = context.deadlineUtc;
       final now = DateTime.now().toUtc();
       final remaining = deadline.difference(now);
-      final timeout = min(30000, budget?.timeout.inMilliseconds ?? 30000);
+      final timeout = budget?.timeout.inMilliseconds ?? 30000;
       if (maxRows < page.limit || maxRows < 1 || maxBytes < 1 || timeout < 1 ||
-          remaining <= Duration.zero || remaining.inMilliseconds > timeout) {
+          timeout > 30000 || remaining <= Duration.zero ||
+          remaining.inMilliseconds > timeout) {
         return _denied('execute.budget_exceeded');
       }
       final requestId = context.requestId;
       final payload = <String, Object?>{
         'planVersion': 2,
-        'planId': planId,
+        'planId': binding.planIdentity,
         'modelRevision': binding.plan.revision,
         'schema': <String, Object?>{
           'databaseId': binding.databaseId,
@@ -112,7 +115,7 @@ final class ProviderExecuteFrameBinder {
           for (final sort in checked.order)
             <String, Object?>{'columnId': sort.columnId, 'ascending': sort.ascending},
         ],
-        'limit': maxRows,
+        'limit': checked.limit,
         'budget': <String, Object?>{
           'maxRows': maxRows,
           'maxBytes': maxBytes,
@@ -256,6 +259,9 @@ final class ProviderExecuteFrameBinder {
         ? ref
         : null;
   }
+
+  bool _validPlanIdentity(String value) =>
+      RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(value);
 
   bool _validPage(PageRequest page) =>
       page.limit >= 1 && page.limit <= 1000 && page.cursor == null;
