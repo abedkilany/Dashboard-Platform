@@ -14,6 +14,7 @@ internal sealed class SqlServerQuerySqlBuilder
     private readonly SqlServerQueryPredicateCompiler _predicates;
     private int _limit;
     private int _nodeCount;
+    private bool _explicitLimitProvesBound;
     private readonly Dictionary<string, SqlServerQueryOutput> _aggregateOutputs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _aggregateExpressions = new(StringComparer.Ordinal);
     private readonly HashSet<string> _aggregateNames = new(StringComparer.OrdinalIgnoreCase);
@@ -32,16 +33,21 @@ internal sealed class SqlServerQuerySqlBuilder
         IReadOnlyList<SqlServerCatalogColumn> projection, IReadOnlyList<SqlServerCatalogColumn> allColumns)
     {
         var builder = new SqlServerQuerySqlBuilder(request, allColumns);
-        var isAggregate = RequiredString(request.Ast, "op", 16) == "aggregate";
+        var isAggregate = request.HasAggregate;
         var visible = builder.ValidateNode(request.Ast, 1, out _);
         if (request.Projection.Any(id => !visible.Contains(id))) throw new InvalidDataException();
         var where = new List<string>();
-        var node = isAggregate ? request.Ast.GetProperty("input") : request.Ast;
+        var node = request.Ast;
         var depth = 0;
         while (node.ValueKind == JsonValueKind.Object && ++depth <= 32)
         {
             var operation = RequiredString(node, "op", 16);
             if (operation == "scan") break;
+            if (operation == "aggregate")
+            {
+                node = node.GetProperty("input");
+                continue;
+            }
             switch (operation)
             {
                 case "project":
@@ -85,8 +91,9 @@ internal sealed class SqlServerQuerySqlBuilder
             sql += " GROUP BY " + string.Join(", ", builder._groupExpressions);
         if (order.Count > 0) sql += " ORDER BY " + string.Join(", ", order);
         sql += ";";
+        var ungroupedAggregate = isAggregate && builder._groupExpressions.Count == 0;
         return new SqlServerCompiledQuery(sql, builder._limit, builder._predicates.Parameters,
-            builder._limit == request.PlanLimit, outputs);
+            builder._limit == request.PlanLimit && !builder._explicitLimitProvesBound && !ungroupedAggregate, outputs);
     }
 
     private List<string> Order(JsonElement root)
@@ -101,14 +108,23 @@ internal sealed class SqlServerQuerySqlBuilder
         {
             var key = keys[index];
             Exact(key, "columnId", "ascending", "nullsFirst");
-            var column = ResolveColumn(RequiredString(key, "columnId", 4096));
-            if (!seen.Add(RequiredString(key, "columnId", 4096))) throw new InvalidDataException();
+            var columnId = RequiredString(key, "columnId", 4096);
+            if (!seen.Add(columnId)) throw new InvalidDataException();
             var declaredKey = declared[index];
             Exact(declaredKey, "columnId", "ascending");
             if (RequiredString(declaredKey, "columnId", 4096) != RequiredString(key, "columnId", 4096)
                 || declaredKey.GetProperty("ascending").GetBoolean() != key.GetProperty("ascending").GetBoolean())
                 throw new InvalidDataException();
-            var quoted = SqlServerCatalogIdentity.QuoteIdentifier(column.Name);
+            string quoted;
+            if (_request.HasAggregate)
+            {
+                if (!_aggregateExpressions.TryGetValue(columnId, out quoted!)) throw new InvalidDataException();
+            }
+            else
+            {
+                var column = ResolveColumn(columnId);
+                quoted = SqlServerCatalogIdentity.QuoteIdentifier(column.Name);
+            }
             var ascending = key.GetProperty("ascending").GetBoolean();
             var nullsFirst = key.GetProperty("nullsFirst").GetBoolean();
             result.Add($"CASE WHEN {quoted} IS NULL THEN {(nullsFirst ? 0 : 1)} ELSE {(nullsFirst ? 1 : 0)} END ASC");
@@ -215,7 +231,10 @@ internal sealed class SqlServerQuerySqlBuilder
                 return visible;
             case "limit":
                 Exact(node, "op", "input", "count");
-                _limit = Math.Min(_limit, ReadInt(node.GetProperty("count"), 1, 1000));
+                var explicitCount = ReadInt(node.GetProperty("count"), 1, 1000);
+                _limit = Math.Min(_limit, explicitCount);
+                if (explicitCount <= _request.PlanLimit)
+                    _explicitLimitProvesBound = true;
                 hasLimit = true;
                 return visible;
             default:
@@ -254,10 +273,12 @@ internal sealed class SqlServerQuerySqlBuilder
                 "sum" when type == "integer" => $"SUM(CONVERT(bigint, {quoted}))",
                 "sum" when type == "decimal" => $"SUM({quoted})",
                 "average" when type == "decimal" => $"AVG({quoted})",
+                "average" when type == "integer" => $"AVG(CONVERT(decimal(38,0), {quoted}))",
                 "min" or "max" when (type is "integer" or "decimal" or "text" or "date" or "datetime") && physical is not ("text" or "ntext" or "xml" or "image" or "uniqueidentifier") => $"{(fn == "min" ? "MIN" : "MAX")}({quoted})",
                 _ => throw new NotSupportedException("Aggregate is outside the exact SQL Server output subset."),
             };
-            logicalType = fn is "count" or "countDistinct" ? "integer" : type;
+            logicalType = fn is "count" or "countDistinct" ? "integer"
+                : fn == "average" && type == "integer" ? "decimal" : type;
             nullable = fn is not ("count" or "countDistinct");
         }
         if (_aggregateOutputs.ContainsKey(alias) || !_aggregateNames.Add(alias)) throw new InvalidDataException();

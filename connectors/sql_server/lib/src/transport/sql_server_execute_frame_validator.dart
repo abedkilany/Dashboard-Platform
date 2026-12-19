@@ -88,8 +88,9 @@ abstract final class SqlServerExecuteFrameValidator {
     final operationsForIntent = (scopesForIntent.single as Map<String, Object?>)['operations']! as List<Object?>;
     final preview = operationsForIntent.length == 1 && operationsForIntent.single == 'preview.read';
     final astValue = payload['ast'];
-    final aggregate = astValue is Map<String, Object?> && astValue['op'] == 'aggregate';
-    final validOutputs = aggregate ? _aggregateOutputs(astValue) : null;
+    final aggregateNode = _aggregateNode(astValue);
+    final aggregate = aggregateNode != null;
+    final validOutputs = aggregate ? _aggregateOutputs(aggregateNode!) : null;
     if (projection is! List<Object?> ||
         projection.isEmpty ||
         projection.length > 256 ||
@@ -110,7 +111,9 @@ abstract final class SqlServerExecuteFrameValidator {
         parameters.any((item) => !_parameter(item)) ||
         order.any((item) => item is! Map<String, Object?> ||
             !_keys(item, const {'columnId', 'ascending'}) ||
-            item['columnId'] is! String || !_columnId.hasMatch(item['columnId'] as String) ||
+            item['columnId'] is! String ||
+            (aggregate ? !(validOutputs?.contains(item['columnId']) ?? false)
+                : !_columnId.hasMatch(item['columnId'] as String)) ||
             item['ascending'] is! bool)) return false;
     final encodedSource = _sourceIdPart(tableId);
     if (encodedSource == null ||
@@ -195,7 +198,9 @@ abstract final class SqlServerExecuteFrameValidator {
         return node['tableId'] as String;
       }
       if (!preview && op == 'aggregate') {
-        if (depth != 1 || !_keys(node, const {'op', 'input', 'groups', 'measures'}) ||
+        final rootOp = ast is Map<String, Object?> ? ast['op'] : null;
+        if ((depth != 1 && !(depth == 2 && (rootOp == 'sort' || rootOp == 'limit'))) ||
+            !_keys(node, const {'op', 'input', 'groups', 'measures'}) ||
             node['groups'] is! List<Object?> || node['measures'] is! List<Object?>) return null;
         node = node['input'];
         continue;
@@ -246,6 +251,19 @@ abstract final class SqlServerExecuteFrameValidator {
     return outputs;
   }
 
+  static Map<String, Object?>? _aggregateNode(Object? ast) {
+    if (ast is! Map<String, Object?>) return null;
+    var node = ast;
+    var depth = 0;
+    while (++depth <= 3) {
+      if (node['op'] == 'aggregate') return node;
+      if (depth > 1 || (node['op'] != 'sort' && node['op'] != 'limit') ||
+          node['input'] is! Map<String, Object?>) return null;
+      node = node['input']! as Map<String, Object?>;
+    }
+    return null;
+  }
+
   static bool _parameter(Object? value) {
     if (value is! Map<String, Object?> || !_keys(value, const {'name', 'value'}) ||
         value['name'] is! String || (value['name'] as String).isEmpty ||
@@ -272,6 +290,7 @@ abstract final class SqlServerExecuteFrameValidator {
     var depth = 0;
     while (node is Map<String, Object?> && ++depth <= 8) {
       if (node['op'] == 'scan') return found;
+      if (node['op'] == 'aggregate') return null;
       if (node['op'] != 'project' || node['columns'] is! List<Object?> || found != null) return null;
       found = (node['columns']! as List<Object?>).cast<String>();
       node = node['input'];

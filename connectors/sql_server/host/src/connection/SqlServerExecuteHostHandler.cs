@@ -65,7 +65,7 @@ internal sealed class SqlServerExecuteHostHandler
                     StringComparison.Ordinal))
                 return Failure(requestId, "query_scope_invalid", false);
 
-            var isAggregate = request.Ast.GetProperty("op").GetString() == "aggregate";
+            var isAggregate = request.HasAggregate;
             var selected = new List<SqlServerCatalogColumn>();
             if (!isAggregate) foreach (var columnId in request.Projection)
             {

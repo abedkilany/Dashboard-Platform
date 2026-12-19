@@ -64,7 +64,7 @@ internal static class SqlServerExecuteRequestParser
         var projection = ReadStringArray(payload.GetProperty("projection"), 256);
         if (projection.Count is 0 or > 256 || projection.Distinct(StringComparer.Ordinal).Count() != projection.Count)
             throw new InvalidDataException();
-        if (ast.RootOperation != "aggregate" && ast.Projection is not null
+        if (!ast.HasAggregate && ast.Projection is not null
             && !ast.Projection.SequenceEqual(projection, StringComparer.Ordinal))
             throw new InvalidDataException();
         if (payload.GetProperty("parameters").ValueKind != JsonValueKind.Array
@@ -114,7 +114,7 @@ internal static class SqlServerExecuteRequestParser
         var operation = operations[0].GetString()!;
         if (operation == "preview.read" && (payload.GetProperty("parameters").GetArrayLength() != 0
             || payload.GetProperty("order").GetArrayLength() != 0
-            || ast.RootOperation is not ("scan" or "project")))
+            || ast.RootOperation is not ("scan" or "project") || ast.HasAggregate))
             throw new InvalidDataException();
 
         var page = payload.GetProperty("page");
@@ -141,16 +141,17 @@ internal static class SqlServerExecuteRequestParser
         return new SqlServerExecuteRequest(sessionId, planId, databaseId, schemaRevision, fingerprint,
             ast.TableId, projection, limit, maxBytes, Math.Max(1, (int)Math.Ceiling(remaining.TotalMilliseconds)),
             pageLimit, modelRevision, cursor, cursorBinding, operation, payload.GetProperty("ast"),
-            payload.GetProperty("parameters"), payload.GetProperty("order"));
+            payload.GetProperty("parameters"), payload.GetProperty("order"), ast.HasAggregate);
     }
 
-    private static (string TableId, IReadOnlyList<string>? Projection, string RootOperation) ParseScanProject(JsonElement ast)
+    private static (string TableId, IReadOnlyList<string>? Projection, string RootOperation, bool HasAggregate) ParseScanProject(JsonElement ast)
     {
         if (ast.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException();
         var node = ast;
         var depth = 0;
         var rootOperation = HostPayloadValidator.RequiredString(node, "op", 16);
+        var hasAggregate = false;
         IReadOnlyList<string>? projection = null;
         while (true)
         {
@@ -160,7 +161,7 @@ internal static class SqlServerExecuteRequestParser
             {
                 HostPayloadValidator.RequireExactProperties(node, "op", "tableId");
                 var tableId = HostPayloadValidator.RequiredString(node, "tableId", 4096);
-                return (tableId, projection, rootOperation);
+                return (tableId, projection, rootOperation, hasAggregate);
             }
             switch (op)
             {
@@ -184,7 +185,9 @@ internal static class SqlServerExecuteRequestParser
                     _ = ReadInt(node.GetProperty("count"), 1, 1000);
                     break;
                 case "aggregate":
-                    if (depth != 1) throw new InvalidDataException();
+                    if (depth != 1 && !(depth == 2 && (rootOperation is "sort" or "limit")))
+                        throw new InvalidDataException();
+                    hasAggregate = true;
                     HostPayloadValidator.RequireExactProperties(node, "op", "input", "groups", "measures");
                     var groups = node.GetProperty("groups");
                     var measures = node.GetProperty("measures");
@@ -291,7 +294,7 @@ internal sealed record SqlServerExecuteRequest(
     string SchemaFingerprint, string TableId, IReadOnlyList<string> Projection,
     int PlanLimit, int MaximumBytes, int TimeoutMilliseconds, int PageLimit, long ModelRevision,
     string? Cursor, string CursorBinding, string Operation, JsonElement Ast,
-    JsonElement Parameters, JsonElement Order);
+    JsonElement Parameters, JsonElement Order, bool HasAggregate);
 
 internal sealed record SqlServerObjectIdentity(
     string DatabaseId, string DatabaseName, string SchemaName, string ObjectName);
