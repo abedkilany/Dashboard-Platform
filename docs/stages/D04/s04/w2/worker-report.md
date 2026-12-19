@@ -14,6 +14,10 @@ S02/S03 already supplied the advanced implementations and baseline cases. This c
 
 The final test-only pass compared the stage acceptance matrix and S01–S03 cases. It adds focused cases for F026 empty delimiter rejection, F027 missing selected input, F028 ordinal versus case-insensitive matching, F029 configured group cap, F030 structured full-join rejection, and F032 empty pivot output and all-null unpivot omission. Existing S03 cases already covered the remaining listed acceptance behaviors, including F030 key/fanout/row limits and F031 append ordering/schema/partial handling.
 
+## F035 pivot support handoff
+
+For the W3 M `Table.Pivot` seam, `PivotSpec`, the structured pivot adapter, and the D04-local operator catalog now accept optional `pivotValues: List<TypedValue>`. In structured arguments this is the optional `pivotValues` list of scalar arguments. If omitted, the existing dynamic, sorted category behavior is unchanged. If supplied, declared values are type-checked against the pivot column, must be unique, retain caller order, count toward the pivot column and memory limits, produce sparse nullable columns, and reject rows with undeclared categories. The existing aggregate behavior applies to declared categories as well. W3 should map M `pivotValues` to this exact argument name and shape. Direct and adapter cases cover order, sparse output, null category handling, declaration validation, and omitted-argument compatibility; descriptor cases cover valid absent/present values and malformed list shapes. Tests are authored but NOT RUN. This is only advanced operator support, not M parser/compiler integration or stage acceptance.
+
 | Feature | Source status | Test source status |
 |---|---|---|
 | F026 split | Bounded segment materialization; split argument/type checks and configured missing/remainder semantics retained | Existing S02/S03 cases plus remainder and empty-delimiter cases; NOT RUN |
