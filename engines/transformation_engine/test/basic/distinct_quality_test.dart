@@ -34,6 +34,114 @@ void main() {
       ]);
       expect(input.rows, hasLength(3));
     });
+
+    test('deduplicates null keys without merging zero or empty text', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'n', name: 'N', logicalType: 'integer'),
+          QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[NullValue(), TextValue('')],
+          <TypedValue>[NullValue(), TextValue('')],
+          <TypedValue>[IntegerValue(0), TextValue('zero')],
+          <TypedValue>[IntegerValue(0), NullValue()],
+        ],
+      );
+
+      final byNumber = BasicDistinctQuality.distinctRows(
+        input: input,
+        keyColumnIds: const <String>['n'],
+        context: context(),
+      );
+      expect(byNumber.rows, const <List<TypedValue>>[
+        <TypedValue>[NullValue(), TextValue('')],
+        <TypedValue>[IntegerValue(0), TextValue('zero')],
+      ]);
+
+      final byLabel = BasicDistinctQuality.distinctRows(
+        input: input,
+        keyColumnIds: const <String>['label'],
+        context: context(),
+      );
+      expect(byLabel.rows, const <List<TypedValue>>[
+        <TypedValue>[NullValue(), TextValue('')],
+        <TypedValue>[IntegerValue(0), TextValue('zero')],
+        <TypedValue>[IntegerValue(0), NullValue()],
+      ]);
+
+      final exactDistinctCap = BasicDistinctQuality.analyzeQuality(
+        input: input,
+        columnIds: const <String>['n'],
+        context: context(),
+        maxDistinctValues: 2,
+      );
+      expect(exactDistinctCap.columns.single.distinctCount, 2);
+    });
+
+    test('fails closed when any distinct input cell has an error marker', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'key', name: 'Key', logicalType: 'integer'),
+          QueryColumn(id: 'value', name: 'Value', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[IntegerValue(1), NullValue()],
+        ],
+      );
+      final page = BasicErrorSideChannel.fromBasicIssues(
+        input,
+        const <BasicRowIssue>[
+          BasicRowIssue(
+            rowIndex: 0,
+            columnId: 'value',
+            code: 'conversion_invalid_value',
+          ),
+        ],
+        context: context(),
+      );
+
+      expect(
+        () => BasicErrorAwareOperators.distinctRows(
+          input: page,
+          keyColumnIds: const <String>['key'],
+          context: context(),
+        ),
+        throwsA(
+          isA<BasicOperatorFailure>().having(
+            (failure) => failure.code,
+            'code',
+            'error_cell_distinct_unsupported',
+          ),
+        ),
+      );
+
+      final keyMarkedPage = BasicErrorSideChannel.fromBasicIssues(
+        input,
+        const <BasicRowIssue>[
+          BasicRowIssue(
+            rowIndex: 0,
+            columnId: 'key',
+            code: 'conversion_invalid_value',
+          ),
+        ],
+        context: context(),
+      );
+      expect(
+        () => BasicErrorAwareOperators.distinctRows(
+          input: keyMarkedPage,
+          keyColumnIds: const <String>['key'],
+          context: context(),
+        ),
+        throwsA(
+          isA<BasicOperatorFailure>().having(
+            (failure) => failure.code,
+            'code',
+            'error_cell_distinct_key_unsupported',
+          ),
+        ),
+      );
+    });
   });
 
   group('AC-F025/F033 quality', () {
@@ -336,6 +444,27 @@ void main() {
         ),
         throwsA(isA<BasicOperatorFailure>()),
       );
+    });
+
+    test('accepts error discovery exactly at row and issue limits', () {
+      final input = batch(
+        columns: integerColumn,
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('invalid-1')],
+          <TypedValue>[TextValue('invalid-2')],
+        ],
+      );
+      final report = BasicDistinctQuality.discoverRowsWithErrors(
+        input: input,
+        maxErrorRows: 2,
+        maxIssueRecords: 2,
+        context: context(),
+      );
+
+      expect(report.errorRowCount, 2);
+      expect(report.errorRows.map((row) => row.rowIndex).toList(), <int>[0, 1]);
+      expect(report.issues, hasLength(2));
+      expect(report.errorReasons, const <String, int>{'type_mismatch': 2});
     });
 
     test(
