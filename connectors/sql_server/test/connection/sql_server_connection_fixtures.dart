@@ -19,7 +19,7 @@ OperationContext _context({
   CancellationToken? cancellation,
   Duration timeout = const Duration(seconds: 10),
   List<String> sourceScope = const <String>[],
-  String? principalId,
+  String? principalId = 'app-principal-fixture',
   int? modelRevision,
   ExecutionBudget? budget,
 }) => OperationContext(

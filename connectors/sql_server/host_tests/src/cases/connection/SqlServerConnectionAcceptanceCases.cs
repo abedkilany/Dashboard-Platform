@@ -60,15 +60,12 @@ internal static class SqlServerConnectionAcceptanceCases
         {
             (IReadOnlyList<object?>)new object?[] { new Dictionary<string, object?> { ["kind"] = "null" } },
         };
-        var token = SqlServerQueryCursorRegistry.Issue("session", generation, "plan", "scope", rows, 0);
+        var token = SqlServerQueryCursorRegistry.Issue("session", generation, "plan", "scope", rows, 0, true);
         Require(token is not null);
-        Require(!SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "other-plan", "scope", out _, out _));
-        Require(!SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "plan", "scope", out _, out _));
-        token = SqlServerQueryCursorRegistry.Issue("session", generation, "plan", "scope", rows, 0);
-        Require(token is not null);
-        Require(SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "plan", "scope", out var restored, out var offset));
-        Require(restored.Count == 1 && offset == 0);
-        Require(!SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "plan", "scope", out _, out _));
+        Require(!SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "other-plan", "scope", out _, out _, out _));
+        Require(SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "plan", "scope", out var restored, out var offset, out var limitReached));
+        Require(restored.Count == 1 && offset == 0 && limitReached);
+        Require(!SqlServerQueryCursorRegistry.TryConsume(token!, "session", generation, "plan", "scope", out _, out _, out _));
     }
 
     internal static async Task F001_LocalSqlPasswordValid_ReturnsScopedIdentity(

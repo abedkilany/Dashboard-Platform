@@ -292,7 +292,7 @@ void main() {
       for (final response in <Map<String, Object?>>[
         _executeResponse(rowCount: 2),
         _executeResponse(columnId: '${_columnId()}_forged'),
-        _executeResponse(partial: true, continuation: 'unsupported-cursor'),
+        _executeResponse(partial: true),
       ]) {
         final host = _FixtureHostFactory(executeResponse: response);
         final profile = _profile(host: 'localhost');

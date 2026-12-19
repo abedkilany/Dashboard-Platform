@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Security.Cryptography;
 
 namespace DashboardPlatform.Connectors.SqlServer.Host;
 
@@ -122,9 +124,14 @@ internal static class SqlServerExecuteRequestParser
         {
             throw new InvalidDataException();
         }
+        var cursorPayload = JsonNode.Parse(payload.GetRawText())!.AsObject();
+        cursorPayload["page"]!.AsObject().Remove("cursor");
+        cursorPayload.Remove("deadlineUtc");
+        var cursorBinding = Convert.ToHexString(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(cursorPayload)));
         return new SqlServerExecuteRequest(sessionId, planId, databaseId, schemaRevision, fingerprint,
             ast.TableId, projection, limit, maxBytes, Math.Max(1, (int)Math.Ceiling(remaining.TotalMilliseconds)),
-            pageLimit, modelRevision, cursor);
+            pageLimit, modelRevision, cursor, cursorBinding);
     }
 
     private static (string TableId, IReadOnlyList<string>? Projection) ParseScanProject(JsonElement ast)
@@ -236,7 +243,7 @@ internal sealed record SqlServerExecuteRequest(
     string SessionId, string PlanId, string DatabaseId, int SchemaRevision,
     string SchemaFingerprint, string TableId, IReadOnlyList<string> Projection,
     int PlanLimit, int MaximumBytes, int TimeoutMilliseconds, int PageLimit, long ModelRevision,
-    string? Cursor);
+    string? Cursor, string CursorBinding);
 
 internal sealed record SqlServerObjectIdentity(
     string DatabaseId, string DatabaseName, string SchemaName, string ObjectName);

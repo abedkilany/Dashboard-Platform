@@ -122,7 +122,9 @@ final class SqlServerExecuteTransport {
           !List<int>.generate(expectedColumns.length, (index) => index).every(
             (index) => expectedColumns[index] == batch.columns[index].id,
           ) ||
-          (batch.partial != (batch.continuation != null)) ||
+          (batch.continuation != null && !batch.partial) ||
+          (batch.partial && batch.continuation == null &&
+              !batch.warnings.contains('query_limit_reached')) ||
           (batch.partial && batch.rows.length != page.limit)) {
         throw const HostTransportException('provider_protocol_error');
       }

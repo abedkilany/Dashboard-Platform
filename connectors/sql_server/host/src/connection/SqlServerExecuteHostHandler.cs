@@ -27,14 +27,19 @@ internal sealed class SqlServerExecuteHostHandler
         CancellationToken cancellationToken)
     {
         SemaphoreSlim? operationGate = null;
+        CancellationTokenSource? deadline = null;
+        string? issuedCursor = null;
         try
         {
             var request = SqlServerExecuteRequestParser.ReadRequest(requestId, envelope);
+            deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromMilliseconds(request.TimeoutMilliseconds));
+            var operationToken = deadline.Token;
             if (!SqlServerHostSessionRegistry.TryGet(
                     request.SessionId, envelope.GetProperty("generation"), out var session))
                 return SqlServerConnectionHostHandler.Failure(requestId, "session_unknown", false);
 
-            await session.OperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await session.OperationGate.WaitAsync(operationToken).ConfigureAwait(false);
             operationGate = session.OperationGate;
             if (!SqlServerHostSessionRegistry.TryGet(
                     request.SessionId, envelope.GetProperty("generation"), out var current)
@@ -48,7 +53,7 @@ internal sealed class SqlServerExecuteHostHandler
             var database = identity.DatabaseName;
             var quotedDatabase = SqlServerCatalogIdentity.QuoteIdentifier(database);
             var catalog = await SqlServerCatalogReader.ReadAsync(
-                session.Connection, database, quotedDatabase, cancellationToken).ConfigureAwait(false);
+                session.Connection, database, quotedDatabase, operationToken).ConfigureAwait(false);
             if (catalog.Revision != request.SchemaRevision
                 || !string.Equals(catalog.Fingerprint, request.SchemaFingerprint, StringComparison.Ordinal))
                 return Failure(requestId, "schema_revision_changed", false);
@@ -83,22 +88,22 @@ internal sealed class SqlServerExecuteHostHandler
             }
 
             if (!await HasSelectPermissionAsync(
-                    session.Connection, database, table.Schema, table.Name, cancellationToken)
+                    session.Connection, database, table.Schema, table.Name, operationToken)
                 .ConfigureAwait(false))
             {
                 SqlServerQueryCursorRegistry.RevokeSession(request.SessionId);
                 return Failure(requestId, "permission_denied", false);
             }
 
-            var cursorScope = string.Join("|", request.DatabaseId, request.SchemaRevision,
-                request.SchemaFingerprint, request.TableId, string.Join(",", request.Projection), request.PlanLimit,
-                request.ModelRevision);
+            var cursorScope = request.CursorBinding;
             IReadOnlyList<IReadOnlyList<object?>> allRows;
             var start = 0;
+            var planLimitReached = false;
             if (request.Cursor is not null)
             {
                 if (!SqlServerQueryCursorRegistry.TryConsume(request.Cursor, request.SessionId,
-                        session.Generation, request.PlanId, cursorScope, out allRows, out start))
+                        session.Generation, request.PlanId, cursorScope, out allRows, out start,
+                        out planLimitReached))
                     return Failure(requestId, "query_cursor_invalid", false);
             }
             else
@@ -113,11 +118,9 @@ internal sealed class SqlServerExecuteHostHandler
                     command.CommandText = commandText;
                     command.CommandTimeout = Math.Clamp(request.TimeoutMilliseconds / 1000, 1, 30);
                     command.Parameters.Add("@take", SqlDbType.Int).Value = take;
-                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    deadline.CancelAfter(TimeSpan.FromMilliseconds(request.TimeoutMilliseconds));
                     await using var reader = await command.ExecuteReaderAsync(
-                        CommandBehavior.SequentialAccess, deadline.Token).ConfigureAwait(false);
-                    while (await reader.ReadAsync(deadline.Token).ConfigureAwait(false))
+                        CommandBehavior.SequentialAccess, operationToken).ConfigureAwait(false);
+                    while (await reader.ReadAsync(operationToken).ConfigureAwait(false))
                     {
                         if (queryRows.Count >= take)
                             return Failure(requestId, "query_page_overflow", false);
@@ -126,7 +129,7 @@ internal sealed class SqlServerExecuteHostHandler
                         {
                             var value = await SqlServerExecuteResultCodec.ReadTypedValueAsync(
                                 reader, ordinal, SqlServerCatalogReader.LogicalType(selected[ordinal].TypeName),
-                                deadline.Token).ConfigureAwait(false);
+                                operationToken).ConfigureAwait(false);
                             estimatedBytes = checked(estimatedBytes + SqlServerExecuteResultCodec.EstimateJsonBytes(value));
                             if (estimatedBytes > request.MaximumBytes || estimatedBytes > MaximumPageBytes)
                                 return Failure(requestId, "query_byte_budget_exceeded", false);
@@ -138,19 +141,21 @@ internal sealed class SqlServerExecuteHostHandler
                 allRows = queryRows;
             }
 
-            if (allRows.Count > request.PlanLimit)
+            var initialOverflow = request.Cursor is null && allRows.Count > request.PlanLimit;
+            planLimitReached |= initialOverflow;
+            if (initialOverflow)
                 allRows = allRows.Take(request.PlanLimit).ToArray();
 
             var hasMore = allRows.Count > start + request.PageLimit;
             var pageRows = allRows.Skip(start).Take(request.PageLimit).ToList();
 
-            cancellationToken.ThrowIfCancellationRequested();
+            operationToken.ThrowIfCancellationRequested();
             if (!SqlServerHostSessionRegistry.TryGet(
                     request.SessionId, envelope.GetProperty("generation"), out var after)
                 || !ReferenceEquals(session, after))
                 return Failure(requestId, "session_unknown", false);
             if (!await HasSelectPermissionAsync(
-                    session.Connection, database, table.Schema, table.Name, cancellationToken)
+                    session.Connection, database, table.Schema, table.Name, operationToken)
                 .ConfigureAwait(false))
             {
                 SqlServerQueryCursorRegistry.RevokeSession(request.SessionId);
@@ -166,8 +171,9 @@ internal sealed class SqlServerExecuteHostHandler
             }).ToArray();
             var continuation = hasMore
                 ? SqlServerQueryCursorRegistry.Issue(request.SessionId, session.Generation,
-                    request.PlanId, cursorScope, allRows, start + pageRows.Count)
+                    request.PlanId, cursorScope, allRows, start + pageRows.Count, planLimitReached)
                 : null;
+            issuedCursor = continuation;
             if (hasMore && continuation is null)
                 return Failure(requestId, "query_cursor_capacity", true);
             var result = new
@@ -176,36 +182,44 @@ internal sealed class SqlServerExecuteHostHandler
                 columns,
                 rows = pageRows,
                 continuation,
-                partial = continuation is not null,
-                warnings = Array.Empty<string>(),
+                partial = continuation is not null || planLimitReached,
+                warnings = planLimitReached ? new[] { "query_limit_reached" } : Array.Empty<string>(),
             };
             var encoded = JsonSerializer.SerializeToUtf8Bytes(result);
             try
             {
                 if (encoded.Length > request.MaximumBytes || encoded.Length > MaximumPageBytes)
+                {
+                    if (continuation is not null) SqlServerQueryCursorRegistry.RevokeToken(continuation);
                     return Failure(requestId, "query_byte_budget_exceeded", false);
             }
             finally
             {
                 System.Security.Cryptography.CryptographicOperations.ZeroMemory(encoded);
             }
+            operationToken.ThrowIfCancellationRequested();
             return SqlServerConnectionHostHandler.Success(requestId, result);
         }
         catch (OperationCanceledException)
         {
-            return Failure(requestId, "operation_cancelled", true);
+            if (issuedCursor is not null) SqlServerQueryCursorRegistry.RevokeToken(issuedCursor);
+            return Failure(requestId, cancellationToken.IsCancellationRequested
+                ? "operation_cancelled" : "operation_timeout", true);
         }
         catch (SqlException)
         {
+            if (issuedCursor is not null) SqlServerQueryCursorRegistry.RevokeToken(issuedCursor);
             return Failure(requestId, "query_provider_denied", false);
         }
         catch (Exception)
         {
+            if (issuedCursor is not null) SqlServerQueryCursorRegistry.RevokeToken(issuedCursor);
             return Failure(requestId, "query_request_invalid", false);
         }
         finally
         {
             operationGate?.Release();
+            deadline?.Dispose();
         }
     }
 

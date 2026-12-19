@@ -62,13 +62,6 @@ internal static class SqlServerExecuteResultCodec
     {
         var raw = reader.GetValue(ordinal);
         if (raw is Guid guid) return guid.ToString("D", CultureInfo.InvariantCulture);
-        if (raw is System.Data.SqlTypes.SqlXml sqlXml)
-        {
-            var xml = sqlXml.Value;
-            if (xml.Length > MaximumTextChars) throw new InvalidDataException();
-            cancellationToken.ThrowIfCancellationRequested();
-            return xml;
-        }
         if (raw is string text)
         {
             if (text.Length > MaximumTextChars) throw new InvalidDataException();
