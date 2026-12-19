@@ -1,88 +1,177 @@
 part of 'm_evaluator.dart';
 
 /// Direct typed F033 path for the bounded Table.Profile columns form.
-base mixin _MEvaluatorProfile on _MEvaluatorRuntimeHost {
+base mixin _MEvaluatorProfile on _MEvaluatorRuntime {
+  static const Set<String> _profilePrecedingOperators = <String>{
+    'SelectColumns',
+    'RenameColumns',
+    'SelectRows',
+    'SelectRowsWithErrors',
+    'Sort',
+    'ReplaceValue',
+    'TransformColumnTypes',
+    'Distinct',
+    'SplitColumn',
+    'CombineColumns',
+    'Group',
+    'Combine',
+    'Pivot',
+    'Unpivot',
+  };
+
   Future<MExecutionResult> evaluateProfile({
     required MQuery query,
     required ErrorAwareResultPage authorizedInput,
     required QualityReportTransformationPort qualityReportPort,
     required OperationContext context,
   }) async {
-    final profile = _profileCall(query);
-    if (profile is MParseDiagnostic) {
-      return MExecutionResult.failure(profile);
+    final profileResult = _profileCall(query);
+    if (profileResult is MParseDiagnostic) {
+      return MExecutionResult.failure(profileResult);
     }
-    final call = profile as MTableCall;
-    if (call.args.length != 3 || call.args[0] is! MIdentifier) {
+    final call = profileResult as MTableCall;
+    if (call.args.isEmpty ||
+        call.args.length > 3 ||
+        call.args[0] is! MIdentifier) {
       return _profileFailure('runtime.profileShapeUnsupported', call.span);
     }
-    final aliases = <String>{'Source'};
-    for (final binding in query.bindings) {
-      if (binding.value is MIdentifier) {
-        if (!aliases.contains((binding.value as MIdentifier).name)) {
-          return _profileFailure('runtime.profileSourceUnsupported', binding.span);
-        }
-        aliases.add(binding.name);
-      } else if (identical(binding.value, call)) {
-        if (!aliases.contains((call.args[0] as MIdentifier).name)) {
-          return _profileFailure('runtime.profileSourceUnsupported', call.span);
-        }
-      } else {
-        return _profileFailure('runtime.profileShapeUnsupported', binding.span);
-      }
-    }
-    final profileBindings = query.bindings
-        .where((binding) => identical(binding.value, call))
-        .toList();
-    if (profileBindings.length != 1 ||
-        profileBindings.single != query.bindings.last ||
-        query.result is! MIdentifier ||
-        (query.result as MIdentifier).name != profileBindings.single.name) {
-      return _profileFailure('runtime.profileMustBeTerminal', call.span);
+    final additionalAggregates = call.args.length > 1 ? call.args[1] : null;
+    if (additionalAggregates != null &&
+        !(additionalAggregates is MLiteral &&
+                additionalAggregates.kind == MLiteralKind.nullValue) &&
+        !(additionalAggregates is MList &&
+            additionalAggregates.values.isEmpty)) {
+      return _profileFailure(
+        'runtime.profileAdditionalAggregatesUnsupported',
+        additionalAggregates.span,
+      );
     }
 
-    final additionalAggregates = call.args[1];
-    if (additionalAggregates is! MLiteral ||
-        additionalAggregates.kind != MLiteralKind.nullValue) {
-      if (additionalAggregates is! MList ||
-          additionalAggregates.values.isNotEmpty) {
+    final explicitColumns = call.args.length == 3 ? call.args[2] : null;
+    List<String>? selectedNames;
+    if (explicitColumns != null &&
+        !(explicitColumns is MLiteral &&
+            explicitColumns.kind == MLiteralKind.nullValue)) {
+      if (explicitColumns is! MList || explicitColumns.values.isEmpty) {
         return _profileFailure(
-          'runtime.profileAdditionalAggregatesUnsupported',
-          additionalAggregates.span,
+          'runtime.profileColumnsShapeUnsupported',
+          explicitColumns.span,
         );
       }
-    }
-    final selected = call.args[2];
-    if (selected is! MList || selected.values.isEmpty) {
-      return _profileFailure('runtime.profileColumnsRequired', selected.span);
-    }
-    final names = <String>[];
-    for (final expression in selected.values) {
-      if (expression is! MLiteral ||
-          expression.kind != MLiteralKind.text) {
-        return _profileFailure('runtime.profileColumnNameRequired', expression.span);
+      selectedNames = <String>[];
+      for (final expression in explicitColumns.values) {
+        if (expression is! MLiteral ||
+            expression.kind != MLiteralKind.text) {
+          return _profileFailure(
+            'runtime.profileColumnNameRequired',
+            expression.span,
+          );
+        }
+        final name = expression.value as String;
+        if (selectedNames.contains(name)) {
+          return _profileFailure(
+            'runtime.profileColumnsDuplicate',
+            expression.span,
+          );
+        }
+        selectedNames.add(name);
       }
-      final name = expression.value as String;
-      if (names.contains(name)) {
-        return _profileFailure('runtime.profileColumnsDuplicate', expression.span);
-      }
-      names.add(name);
     }
-    final inputColumns =
-        authorizedInput.maskedBatchForErrorAwareProcessing.columns;
+
+    Object profileBindingResult;
+    try {
+      context.checkActive();
+      profileBindingResult = _preflightProfileSequence(query, call);
+    } on _MEvaluationFailure catch (error) {
+      return MExecutionResult.failure(error.diagnostic);
+    } on OperationCancelled {
+      return _profileFailure('runtime.cancelled', call.span);
+    } on OperationDeadlineExceeded {
+      return _profileFailure('runtime.deadlineExceeded', call.span);
+    }
+    if (profileBindingResult is MParseDiagnostic) {
+      return MExecutionResult.failure(profileBindingResult);
+    }
+    final profileBinding = profileBindingResult as MLetBinding;
+
+    TransformErrorPage profileInput;
+    try {
+      context.checkActive();
+      final sourceBatch = authorizedInput.maskedBatchForErrorAwareProcessing;
+      _checkInputBudget(sourceBatch, context);
+      final sourcePage = TransformErrorPage(
+        batch: sourceBatch,
+        issues: <TransformCellIssue>[
+          for (final issue in authorizedInput.issues)
+            TransformCellIssue(
+              rowIndex: issue.rowIndex,
+              columnId: issue.columnId,
+              code: issue.code,
+            ),
+        ],
+      );
+      final environment = <String, MRuntimeValue>{
+        'Source': MRuntimeTable(sourcePage),
+      };
+      for (final binding in query.bindings) {
+        context.checkActive();
+        if (identical(binding, profileBinding)) break;
+        if (binding.value case MIdentifier(:final name)) {
+          environment[binding.name] = environment[name]!;
+          continue;
+        }
+        final evaluated = _evaluate(binding.value, environment, context);
+        if (evaluated is! MRuntimeTable) {
+          return _profileFailure(
+            'runtime.profileSourceUnsupported',
+            binding.span,
+          );
+        }
+        environment[binding.name] = evaluated;
+      }
+      final sourceName = (call.args[0] as MIdentifier).name;
+      final table = environment[sourceName];
+      if (table is! MRuntimeTable) {
+        return _profileFailure('runtime.profileSourceUnsupported', call.span);
+      }
+      profileInput = table.page;
+    } on _MEvaluationFailure catch (error) {
+      return MExecutionResult.failure(error.diagnostic);
+    } on OperationCancelled {
+      return _profileFailure('runtime.cancelled', call.span);
+    } on OperationDeadlineExceeded {
+      return _profileFailure('runtime.deadlineExceeded', call.span);
+    } on Object {
+      return _profileFailure('runtime.operatorFailure', call.span);
+    }
+
+    final columns = profileInput.batch.columns;
     final columnIds = <ColumnId>[];
-    for (final name in names) {
-      final matchingColumns =
-          inputColumns.where((column) => column.name == name).toList();
-      if (matchingColumns.length != 1) {
-        return _profileFailure('runtime.profileColumnUnknown', call.span);
+    if (selectedNames == null) {
+      columnIds.addAll(columns.map((column) => column.id));
+    } else {
+      for (final name in selectedNames) {
+        final matching = columns.where((column) => column.name == name).toList();
+        if (matching.length != 1) {
+          return _profileFailure('runtime.profileColumnUnknown', call.span);
+        }
+        columnIds.add(matching.single.id);
       }
-      columnIds.add(matchingColumns.single.id);
     }
     try {
       context.checkActive();
       final result = await qualityReportPort.profileErrorAware(
-        input: authorizedInput,
+        input: ErrorAwareResultPage(
+          maskedBatch: profileInput.batch,
+          issues: <ResultCellIssue>[
+            for (final issue in profileInput.issues)
+              ResultCellIssue(
+                rowIndex: issue.rowIndex,
+                columnId: issue.columnId,
+                code: issue.code,
+              ),
+          ],
+        ),
         columnIds: columnIds,
         context: context,
       );
@@ -100,6 +189,130 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntimeHost {
     } on Object {
       return _profileFailure('runtime.qualityReportUnavailable', call.span);
     }
+  }
+
+  Object _preflightProfileSequence(MQuery query, MTableCall profile) {
+    final matches = query.bindings
+        .where((binding) => identical(binding.value, profile))
+        .toList();
+    if (matches.length != 1 ||
+        matches.single != query.bindings.last ||
+        query.result is! MIdentifier ||
+        (query.result as MIdentifier).name != matches.single.name) {
+      return _profileFailure('runtime.profileMustBeTerminal', profile.span)
+          .diagnostic!;
+    }
+    final known = <String>{'Source'};
+    var calls = 0;
+    for (final binding in query.bindings) {
+      if (identical(binding, matches.single)) {
+        calls++;
+        if (calls > 256) {
+          return _profileFailure('runtime.operatorLimit', binding.span).diagnostic!;
+        }
+        final source = profile.args.first as MIdentifier;
+        if (!known.contains(source.name)) {
+          return _profileFailure(
+            'runtime.profileSourceUnsupported',
+            source.span,
+          ).diagnostic!;
+        }
+        continue;
+      }
+      switch (binding.value) {
+        case MIdentifier(:final name):
+          if (!known.contains(name)) {
+            return _profileFailure(
+              'runtime.identifierUnknown',
+              binding.value.span,
+            ).diagnostic!;
+          }
+          known.add(binding.name);
+          break;
+        case MTableCall(:final function):
+          if (!_profilePrecedingOperators.contains(function)) {
+            return _profileFailure(
+              'runtime.profileResolverOperatorUnsupported',
+              binding.value.span,
+            ).diagnostic!;
+          }
+          _validateExecutableShape(
+            binding.value,
+            allowEach: false,
+            onCall: () {
+              calls++;
+              if (calls > 256) {
+                _fail(
+                  'runtime.operatorLimit',
+                  'M query exceeds the operator-call limit.',
+                  binding.span,
+                );
+              }
+            },
+          );
+          final references = _validateProfileReferences(
+            binding.value,
+            known,
+          );
+          if (references != null) return references;
+          known.add(binding.name);
+          break;
+        default:
+          return _profileFailure(
+            'runtime.profileShapeUnsupported',
+            binding.span,
+          ).diagnostic!;
+      }
+    }
+    return matches.single;
+  }
+
+  MParseDiagnostic? _validateProfileReferences(
+    MExpression expression,
+    Set<String> known,
+  ) {
+    MParseDiagnostic? fail(MSourceSpan span) =>
+        _profileFailure('runtime.identifierUnknown', span).diagnostic;
+    switch (expression) {
+      case MIdentifier(:final name, :final span):
+        if (!known.contains(name) && !_isBuiltInIdentifier(name)) return fail(span);
+        break;
+      case MTableCall(:final args):
+        for (final argument in args) {
+          final diagnostic = _validateProfileReferences(argument, known);
+          if (diagnostic != null) return diagnostic;
+        }
+        break;
+      case MFunctionCall(:final args):
+        for (final argument in args) {
+          final diagnostic = _validateProfileReferences(argument, known);
+          if (diagnostic != null) return diagnostic;
+        }
+        break;
+      case MList(:final values):
+        for (final value in values) {
+          final diagnostic = _validateProfileReferences(value, known);
+          if (diagnostic != null) return diagnostic;
+        }
+        break;
+      case MRecord(:final fields):
+        for (final field in fields) {
+          final diagnostic = _validateProfileReferences(field.value, known);
+          if (diagnostic != null) return diagnostic;
+        }
+        break;
+      case MEach(:final body):
+        return _validateProfileReferences(body, known);
+      case MBinary(:final left, :final right):
+        final leftDiagnostic = _validateProfileReferences(left, known);
+        if (leftDiagnostic != null) return leftDiagnostic;
+        return _validateProfileReferences(right, known);
+      case MUnary(:final operand):
+        return _validateProfileReferences(operand, known);
+      case MLiteral() || MFieldReference():
+        break;
+    }
+    return null;
   }
 
   Object _profileCall(MQuery query) {
