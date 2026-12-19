@@ -51,7 +51,6 @@
     "connectors/sql_server/lib/sql_server.dart",
     "engines/discovery_engine/lib/discovery_engine.dart",
     "engines/permission_engine/lib/permission_engine.dart",
-    "engines/permission_engine/pubspec.yaml",
     "engines/query_engine/**",
     "engines/cache_engine/**"
   ],
