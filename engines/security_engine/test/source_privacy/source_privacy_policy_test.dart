@@ -117,11 +117,34 @@ void main() {
       throwsA(isA<SourcePrivacyPolicyException>()),
     );
   });
+
+  test('denies ambient scope and revocation during authorization', () async {
+    final a = stamp(generationA);
+    final b = stamp(generationB);
+    final authority = _FakeAuthority({'source-a': a, 'source-b': b});
+    await expectLater(
+      SourcePrivacyPolicy(authority).authorizeMaterialization(
+        [a], context(),
+      ),
+      throwsA(isA<SourcePrivacyPolicyException>()),
+    );
+
+    authority.onAuthorize = () {
+      authority.stamps.remove('source-a');
+    };
+    await expectLater(
+      SourcePrivacyPolicy(authority).authorizeMaterialization(
+        [a, b], context(),
+      ),
+      throwsA(isA<SourcePrivacyPolicyException>()),
+    );
+  });
 }
 
 final class _FakeAuthority implements SourcePrivacyAuthority {
   _FakeAuthority(this.stamps);
   final Map<String, SourcePrivacyStamp> stamps;
+  void Function()? onAuthorize;
 
   @override
   Future<SourcePrivacyStamp?> resolveCurrent(
@@ -133,9 +156,12 @@ final class _FakeAuthority implements SourcePrivacyAuthority {
   Future<SourcePrivacyAuthorization> authorizeMaterialization(
     SourcePrivacyStamp stamp,
     OperationContext context,
-  ) async => SourcePrivacyAuthorization(
-    state: SourcePrivacyAuthorizationState.granted,
-    evidenceId: 'materialization-${stamp.generation.sourceId}',
-    policyRevision: stamp.policyRevision,
-  );
+  ) async {
+    onAuthorize?.call();
+    return SourcePrivacyAuthorization(
+      state: SourcePrivacyAuthorizationState.granted,
+      evidenceId: 'materialization-${stamp.generation.sourceId}',
+      policyRevision: stamp.policyRevision,
+    );
+  }
 }

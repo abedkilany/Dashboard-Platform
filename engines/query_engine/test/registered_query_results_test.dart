@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_query_engine/src/authorized_derived_result_evaluator.dart';
+import 'package:dashboard_query_engine/src/current_transform_pipeline_resolver.dart';
 import 'package:dashboard_query_engine/src/registered_query_results.dart';
 import 'package:test/test.dart';
 
@@ -84,6 +88,50 @@ void main() {
     await foreign.cancel();
   });
 
+  test('mismatched caller cannot revoke another caller result', () async {
+    final registry = RegisteredQueryResults(
+      reauthorize: (page, context) async => const EngineResult.success(null),
+    );
+    final ownerContext = _context();
+    final registered = await registry.registerCurrentPage(
+      _page('opaque_result_owner_only_001'), ownerContext);
+    final ref = (registered as EngineSuccess<QueryResultRef>).value;
+
+    final attempted = await registry.resolveCurrentResultPage(
+      ref, _context(principal: 'other'));
+    expect(attempted, isA<EngineFailed<ResultPageLease>>());
+    expect(await registry.resolveCurrentResultPage(ref, ownerContext),
+        isA<EngineSuccess<ResultPageLease>>());
+  });
+
+  test('authority reply cannot revoke a replacement entry with reused ref', () async {
+    final authorityPending = Completer<void>();
+    var authorityCalls = 0;
+    final registry = RegisteredQueryResults(
+      reauthorize: (page, context) async {
+        authorityCalls++;
+        if (authorityCalls == 2) await authorityPending.future;
+        return const EngineResult.success(null);
+      },
+    );
+    final context = _context();
+    final ref = QueryResultRef('opaque_result_reused_after_release_001');
+    final first = await registry.registerCurrentPage(_page(ref.value), context);
+    expect(first, isA<EngineSuccess<QueryResultRef>>());
+
+    final pendingResolution = registry.resolveCurrentResultPage(ref, context);
+    await Future<void>.delayed(Duration.zero);
+    await registry.releaseResult(ref, context);
+    final replacement = await registry.registerCurrentPage(
+      _page(ref.value), context);
+    expect(replacement, isA<EngineSuccess<QueryResultRef>>());
+
+    authorityPending.complete();
+    expect(await pendingResolution, isA<EngineFailed<ResultPageLease>>());
+    expect(await registry.resolveCurrentResultPage(ref, context),
+        isA<EngineSuccess<ResultPageLease>>());
+  });
+
   test('denies preview pages as derived inputs', () async {
     final registry = RegisteredQueryResults(
       reauthorize: (page, context) async => const EngineResult.success(null),
@@ -154,6 +202,96 @@ void main() {
     expect(await registry.releaseResultOwnership(secondHandle, context),
         isA<EngineSuccess<void>>());
   });
+
+  test('public root registration rejects caller-constructed derived pages', () async {
+    final registry = RegisteredQueryResults(
+      reauthorize: (page, context) async => const EngineResult.success(null),
+    );
+    final context = _context();
+    final rootResult = await registry.registerCurrentPage(
+      _page('opaque_query_result_derived_root_001'), context);
+    final root = (rootResult as EngineSuccess<QueryResultRef>).value;
+    final childResult = await registry.registerCurrentPage(
+      _page(
+        'opaque_query_result_derived_child_001',
+        parentResults: [root],
+        transformPlanIdentity: _transformIdentity(),
+      ),
+      context,
+    );
+    expect(childResult, isA<EngineFailed<QueryResultRef>>());
+    expect(await registry.resolveCurrentResultPage(root, context),
+        isA<EngineSuccess<ResultPageLease>>());
+  });
+
+  test('derived result resolves and is revoked with its ancestor', () async {
+    final plan = _transformPlan();
+    final repository = _PipelineRepository(StoredTransformPipeline(
+      projectId: 'project-1', pipelineId: 'pipeline-1',
+      plan: plan, projectRevision: 1,
+    ));
+    final evaluator = AuthorizedDerivedResultEvaluator(
+      pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+        repository: repository,
+      ),
+      transformation: _PassThroughTransformation(),
+    );
+    final registry = RegisteredQueryResults(
+      reauthorize: (page, context) async => const EngineResult.success(null),
+      derivedEvaluator: evaluator,
+    );
+    final context = _context();
+    final rootResult = await registry.registerCurrentPage(
+      _page('opaque_query_ancestor_001'), context,
+    );
+    final parent = (rootResult as EngineSuccess<QueryResultRef>).value;
+    final derived = await registry.deriveAuthorized(
+      _transformIdentity(), plan, {'source': [parent]}, context,
+    ).first;
+    expect(derived, isA<EngineSuccess<QueryResultRef>>());
+    final child = (derived as EngineSuccess<QueryResultRef>).value;
+    final resolved = await registry.resolveCurrentResultPage(child, context);
+    expect(resolved, isA<EngineSuccess<ResultPageLease>>());
+    expect((resolved as EngineSuccess<ResultPageLease>).value.parentResults,
+        [parent]);
+    expect(await registry.releaseResult(parent, context), isA<EngineSuccess<void>>());
+    expect(await registry.resolveCurrentResultPage(child, context),
+        isA<EngineFailed<ResultPageLease>>());
+  });
+
+  test('does not publish derived output after the stored plan changes in evaluation', () async {
+    final plan = _transformPlan();
+    final repository = _PipelineRepository(StoredTransformPipeline(
+      projectId: 'project-1', pipelineId: 'pipeline-1',
+      plan: plan, projectRevision: 1,
+    ));
+    final evaluator = AuthorizedDerivedResultEvaluator(
+      pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+        repository: repository,
+      ),
+      transformation: _PassThroughTransformation(onEvaluate: () {
+        repository.pipeline = StoredTransformPipeline(
+          projectId: 'project-1', pipelineId: 'pipeline-1',
+          plan: _transformPlan(stepId: 'changed-step'), projectRevision: 1,
+        );
+      }),
+    );
+    final registry = RegisteredQueryResults(
+      reauthorize: (page, context) async => const EngineResult.success(null),
+      derivedEvaluator: evaluator,
+    );
+    final context = _context();
+    final rootResult = await registry.registerCurrentPage(
+      _page('opaque_query_mutation_parent_001'), context,
+    );
+    final parent = (rootResult as EngineSuccess<QueryResultRef>).value;
+    final derived = await registry.deriveAuthorized(
+      _transformIdentity(), plan, {'source': [parent]}, context,
+    ).first;
+    expect(derived, isA<EngineFailed<QueryResultRef>>());
+    expect((derived as EngineFailed<QueryResultRef>).failure.code,
+        'result.transform_plan_changed');
+  });
 }
 
 TransformPlanIdentity _transformIdentity() => TransformPlanIdentity(
@@ -176,6 +314,7 @@ ResultPageLease _page(
   String reference, {
   ResultReadIntent intent = ResultReadIntent.query,
   List<QueryResultRef> parentResults = const [],
+  TransformPlanIdentity? transformPlanIdentity,
   bool withPlanIdentity = true,
 }) {
   final generation = SourceGenerationStamp(
@@ -222,6 +361,7 @@ ResultPageLease _page(
             schemaFingerprint: 'schema-fingerprint-1',
           )
         : null,
+    transformPlanIdentity: transformPlanIdentity,
     page: ErrorAwareResultPage(
       maskedBatch: QueryBatch(
         columns: const [
@@ -236,13 +376,13 @@ ResultPageLease _page(
   );
 }
 
-TransformPlan _transformPlan() => TransformPlan(
+TransformPlan _transformPlan({String stepId = 'step-1'}) => TransformPlan(
   schemaVersion: 2,
   revision: 1,
   declaredInputs: const ['source'],
   steps: [
     TransformStep.structured(
-      id: 'step-1',
+      id: stepId,
       operator: 'select',
       structuredArgs: const {},
       inputRefs: const [
@@ -251,3 +391,43 @@ TransformPlan _transformPlan() => TransformPlan(
     ),
   ],
 );
+
+final class _PipelineRepository implements TransformPipelineRepositoryPort {
+  _PipelineRepository(this.pipeline);
+  StoredTransformPipeline pipeline;
+
+  @override
+  Future<EngineResult<StoredTransformPipeline>> loadPipeline(
+    String pipelineId, OperationContext context,
+  ) async => pipelineId == pipeline.pipelineId
+      ? EngineResult.success(pipeline)
+      : EngineResult.failure(const EngineFailure(
+          code: 'test.pipeline_missing', message: 'Test pipeline missing.',
+        ));
+
+  @override
+  Future<EngineResult<StoredTransformPipeline>> savePipeline(
+    String pipelineId,
+    TransformPlan plan,
+    int? expectedPipelineRevision,
+    int expectedProjectRevision,
+    OperationContext context,
+  ) async => const EngineResult.failure(EngineFailure(
+    code: 'test.pipeline_read_only', message: 'Test repository is read only.',
+  ));
+}
+
+final class _PassThroughTransformation implements ErrorAwareTransformationPort {
+  _PassThroughTransformation({this.onEvaluate});
+  final void Function()? onEvaluate;
+
+  @override
+  Stream<EngineResult<ErrorAwareResultPage>> evaluateErrorAware(
+    TransformPlan plan,
+    Map<String, ErrorAwareResultPage> declaredInputs,
+    OperationContext context,
+  ) {
+    onEvaluate?.call();
+    return Stream.value(EngineResult.success(declaredInputs.values.single));
+  }
+}
