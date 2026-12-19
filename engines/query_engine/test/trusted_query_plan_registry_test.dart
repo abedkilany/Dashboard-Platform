@@ -39,6 +39,23 @@ void main() {
     ), isA<EngineFailed<QueryPlan>>());
   });
 
+  test('requires plan source scopes to equal the caller scope', () async {
+    final registry = TrustedQueryPlanRegistry(
+      authorize: (plan, context) async => EngineResult.success(plan),
+    );
+    final context = OperationContext(
+      correlationId: 'query-plan-test',
+      cancellation: CancellationToken(),
+      deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+      projectId: 'project-1',
+      principalId: 'principal-1',
+      sourceScope: const ['source-1', 'source-2'],
+      modelRevision: 3,
+    );
+    expect(await registry.issue(_plan(), context),
+        isA<EngineFailed<AuthorizedPlan>>());
+  });
+
   test('rechecks the complete canonical plan identity', () async {
     var calls = 0;
     final registry = TrustedQueryPlanRegistry(
@@ -51,6 +68,30 @@ void main() {
     final authorized = (issued as EngineSuccess<AuthorizedPlan>).value;
     expect(await registry.resolveCurrent(authorized, _context()),
         isA<EngineFailed<QueryPlan>>());
+  });
+
+  test('nested caller payload mutation cannot alter the stored issued plan', () async {
+    final nested = <String, Object?>{
+      'selection': <Object?>['original'],
+    };
+    var calls = 0;
+    final registry = TrustedQueryPlanRegistry(
+      authorize: (plan, context) async {
+        calls++;
+        return EngineResult.success(calls == 1
+            ? _plan(astValue: nested)
+            : _plan(astValue: {'selection': ['original']}));
+      },
+    );
+    final issued = await registry.issue(_plan(), _context());
+    final authorized = (issued as EngineSuccess<AuthorizedPlan>).value;
+    nested['selection'] = ['mutated after issue'];
+
+    final resolved = await registry.resolveCurrent(authorized, _context());
+    expect(resolved, isA<EngineSuccess<QueryPlan>>());
+    final plan = (resolved as EngineSuccess<QueryPlan>).value;
+    final ast = plan.ast.fields['table'] as Map<String, Object?>;
+    expect(ast['selection'], ['original']);
   });
 
   test('revoke requires matching context and invalidates the issued ref', () async {

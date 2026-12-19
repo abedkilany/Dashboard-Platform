@@ -61,8 +61,7 @@ final class TrustedQueryPlanRegistry {
       if (!_sameStrings(initialScope, context.sourceScope) ||
           context.projectId != project || context.principalId != principal ||
           context.roleId != role ||
-          context.modelRevision != modelRevision ||
-          !_planInScope(result.value, initialScope, principal)) {
+          context.modelRevision != modelRevision) {
         return _denied('query.plan_context_changed');
       }
       final canonicalPlan = _snapshotPlan(result.value);
@@ -236,7 +235,7 @@ final class TrustedQueryPlanRegistry {
   ) =>
       plan.sourceScopes.isNotEmpty &&
       plan.sourceScopes.toSet().length == plan.sourceScopes.length &&
-      plan.sourceScopes.every(scope.contains) &&
+      _sameStrings(plan.sourceScopes, scope) &&
       plan.securityScope.principalId == principal &&
       plan.securityScope.roleId == role;
 
