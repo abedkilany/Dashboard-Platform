@@ -228,6 +228,8 @@ final class QueryPlanBindingChecks {
       sameStrings(context.sourceScope, sourceScope);
 }
 
+enum RegisteredQueryPlanIntent { query, preview }
+
 final class RegisteredQueryPlanBinding {
   RegisteredQueryPlanBinding({
     required this.plan,
@@ -238,6 +240,7 @@ final class RegisteredQueryPlanBinding {
     required this.page,
     required this.authority,
     required this.planIdentity,
+    this.intent = RegisteredQueryPlanIntent.query,
   }) : tableIds = List<TableId>.unmodifiable(tableIds);
 
   final QueryPlan plan;
@@ -248,6 +251,7 @@ final class RegisteredQueryPlanBinding {
   final PageRequest page;
   final CurrentQueryAuthority authority;
   final String planIdentity;
+  final RegisteredQueryPlanIntent intent;
 }
 
 final class RegisteredQueryPlanEntry {

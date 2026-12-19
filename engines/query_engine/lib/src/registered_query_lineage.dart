@@ -19,7 +19,7 @@ final class RegisteredQueryLineage {
   }) async {
     if (child.intent != ResultReadIntent.query ||
         child.transformPlanIdentity == null ||
-        child.parentResults.isEmpty || child.parentResults.length > 64 ||
+        child.parentResults.isEmpty || child.parentResults.length > 256 ||
         child.parentResults.map((ref) => ref.value).toSet().length !=
             child.parentResults.length ||
         child.parentResults.any((ref) => ref.value == child.ref.value)) return null;

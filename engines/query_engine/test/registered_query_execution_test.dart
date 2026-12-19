@@ -21,6 +21,36 @@ void main() {
         .requireCleanBatch().rows, hasLength(1));
   });
 
+  test('follows provider cursors into one ordered page lease chain', () async {
+    final fixture = await _Fixture.create();
+    fixture.multiplePages = true;
+    final results = fixture.results();
+    final issued = await results.executeWithProvenance(
+      fixture.authorized, fixture.context,
+    ).toList();
+    expect(issued, hasLength(2));
+    expect(issued, everyElement(isA<EngineSuccess<QueryResultRef>>()));
+    final refs = issued
+        .cast<EngineSuccess<QueryResultRef>>()
+        .map((item) => item.value)
+        .toList();
+    final pages = <ResultPageLease>[];
+    for (final ref in refs) {
+      final resolved = await results.resolveCurrentResultPage(ref, fixture.context);
+      expect(resolved, isA<EngineSuccess<ResultPageLease>>());
+      pages.add((resolved as EngineSuccess<ResultPageLease>).value);
+    }
+    expect(pages[0].pageOrdinal, 0);
+    expect(pages[1].pageOrdinal, 1);
+    expect(pages[0].executionId, pages[1].executionId);
+    expect(pages[0].page.maskedBatchForErrorAwareProcessing.continuation,
+        pages[1].requestedCursor);
+    expect(fixture.providerRequestIds.toSet(), hasLength(2));
+    expect(fixture.providerTimeouts.toSet(), hasLength(1));
+    expect(pages.map((page) => page.requestId).toSet(),
+        <String>{fixture.context.requestId});
+  });
+
   test('rejects authority changed while the provider page is in flight', () async {
     final fixture = await _Fixture.create();
     fixture.changePrivacyDuringProviderCall = true;
@@ -30,6 +60,27 @@ void main() {
     expect(result, isA<EngineFailed<QueryResultRef>>());
     expect((result as EngineFailed<QueryResultRef>).failure.code,
         'query.current_authority_changed');
+  });
+
+  test('session invalidation revokes result leases and their plan binding', () async {
+    final fixture = await _Fixture.create();
+    final results = fixture.results();
+    final issuedResult = await results.executeWithProvenance(
+      fixture.authorized, fixture.context,
+    ).first;
+    expect(issuedResult, isA<EngineSuccess<QueryResultRef>>());
+    final issued = issuedResult as EngineSuccess<QueryResultRef>;
+    fixture.planRegistry.invalidateSession(fixture.session, fixture.generation);
+    final invalidated = results.invalidateSession(
+      session: fixture.session,
+      generation: fixture.generation,
+      context: fixture.context,
+    );
+    expect(invalidated, 1);
+    final resolved = await results.resolveCurrentResultPage(
+      issued.value, fixture.context,
+    );
+    expect(resolved, isA<EngineFailed<ResultPageLease>>());
   });
 }
 
@@ -122,7 +173,7 @@ final class _Fixture {
     filters: const [],
     aggregates: const [],
     order: const [],
-    limit: 2,
+    limit: 4,
     securityScope: const SecurityScope(principalId: 'principal-1', roleId: 'role-1'),
     revision: 8,
   );
@@ -145,7 +196,10 @@ final class _Fixture {
   ];
   final _Authorization authorization = _Authorization();
   bool changePrivacyDuringProviderCall = false;
+  bool multiplePages = false;
   bool privacyChanged = false;
+  final providerRequestIds = <String>[];
+  final providerTimeouts = <int>[];
   late AuthorizedPlan authorized;
 
   final TrustedQueryPlanRegistry planRegistry = TrustedQueryPlanRegistry(
@@ -182,14 +236,20 @@ final class _Fixture {
       authorityResolver: authorityResolver,
       resolveFrame: binder.resolveFrame,
       executeProviderPage: (session, plan, page, context) async* {
+        providerRequestIds.add(context.requestId);
+        providerTimeouts.add(context.budget!.timeout.inMilliseconds);
         if (changePrivacyDuringProviderCall) {
           // The current privacy resolver changes after frame creation.
           privacyChanged = true;
         }
         yield EngineResult.success(QueryBatch(
           columns: [QueryColumn(id: 'column-1', name: 'Id', logicalType: 'integer')],
-          rows: [[IntegerValue(1)]],
-          partial: false,
+          rows: [[IntegerValue(page.cursor == null ? 1 : 2)]],
+          continuation: multiplePages && page.cursor == null
+              ? 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+              : null,
+          partial: multiplePages && page.cursor == null,
+          warnings: const <String>[],
         ));
       },
     );

@@ -81,6 +81,40 @@ void main() {
     expect((result as EngineFailed<DerivedResultDraft>).failure.code,
         'query.transform_pipeline_stale');
   });
+
+  test('combines a complete provider cursor chain before D04 evaluation', () async {
+    final stored = StoredTransformPipeline(
+      projectId: 'project-1', pipelineId: 'pipeline-1', projectRevision: 3,
+      plan: _plan(operator: 'select'),
+    );
+    final first = _inputLease(partial: true, continuation: 'cursor-page-2');
+    final second = _nextInputLease(first);
+    final results = _Results()
+      ..lease = first
+      ..additionalLeases[second.ref.value] = second;
+    final transformation = _Transformation();
+    final evaluator = AuthorizedDerivedResultEvaluator(
+      pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+        repository: _Repository(stored),
+      ),
+      transformation: transformation,
+    );
+
+    final result = await evaluator.deriveAuthorized(
+      identity: stored.identity,
+      callerPlan: _plan(operator: 'select'),
+      declaredInputs: {'source-1': [first, second]},
+      results: results,
+      context: _context(),
+    );
+
+    expect(result, isA<EngineSuccess<DerivedResultDraft>>());
+    final combined = transformation.lastInput!;
+    expect(combined.maskedBatchForErrorAwareProcessing.rows, hasLength(2));
+    expect(combined.complete, isTrue);
+    expect((result as EngineSuccess<DerivedResultDraft>).value.parents,
+        <QueryResultRef>[first.ref, second.ref]);
+  });
 }
 
 TransformPlan _plan({required String operator, int revision = 1}) => TransformPlan(
@@ -110,10 +144,16 @@ final class _Repository implements TransformPipelineRepositoryPort {
 final class _Results implements ErrorAwareQueryResultsPort {
   int resolveCalls = 0;
   late ResultPageLease lease;
+  final Map<String, ResultPageLease> additionalLeases = {};
   @override
   Future<EngineResult<ResultPageLease>> resolveCurrentResultPage(QueryResultRef ref, OperationContext context) async {
     resolveCalls++;
-    return EngineResult.success(lease);
+    final value = ref.value == lease.ref.value
+        ? lease
+        : additionalLeases[ref.value];
+    return value == null
+        ? const EngineResult.failure(EngineFailure(code: 'missing', message: 'missing'))
+        : EngineResult.success(value);
   }
   @override
   Future<EngineResult<void>> revalidateResult(QueryResultRef ref, OperationContext context) async => const EngineResult.success(null);
@@ -135,14 +175,19 @@ final class _Results implements ErrorAwareQueryResultsPort {
 
 final class _Transformation implements ErrorAwareTransformationPort {
   void Function()? onEvaluate;
+  ErrorAwareResultPage? lastInput;
   @override
   Stream<EngineResult<ErrorAwareResultPage>> evaluateErrorAware(TransformPlan plan, Map<String, ErrorAwareResultPage> declaredInputs, OperationContext context) async* {
     onEvaluate?.call();
-    yield EngineResult.success(declaredInputs.values.single);
+    lastInput = declaredInputs.values.single;
+    yield EngineResult.success(lastInput!);
   }
 }
 
-ResultPageLease _inputLease() {
+ResultPageLease _inputLease({
+  bool partial = false,
+  String? continuation,
+}) {
   const generation = SourceGenerationStamp(
     projectId: 'project-1', profileId: 'profile-1',
     incarnationId: '0123456789abcdef0123456789abcdef',
@@ -156,7 +201,9 @@ ResultPageLease _inputLease() {
   final page = ErrorAwareResultPage(
     maskedBatch: QueryBatch(
       columns: const [QueryColumn(id: 'column-1', name: 'Value', logicalType: 'text')],
-      rows: const [[TextValue('ok')]], partial: false,
+      rows: const [[TextValue('ok')]],
+      partial: partial,
+      continuation: continuation,
     ),
     issues: const [],
   );
@@ -172,5 +219,39 @@ ResultPageLease _inputLease() {
     )],
     authorizedColumnIds: const {'column-1'}, parentResults: const [], page: page,
     expiresAt: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+    executionId: 'execution-identifier-001',
+    queryPlanIdentity: QueryPlanIdentity(
+      planId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      revision: 1, schemaFingerprint: 'fingerprint-1',
+    ),
+  );
+}
+
+ResultPageLease _nextInputLease(ResultPageLease first) {
+  final previous = first.page.maskedBatchForErrorAwareProcessing;
+  final page = ErrorAwareResultPage(
+    maskedBatch: QueryBatch(
+      columns: previous.columns,
+      rows: const [[TextValue('next')]],
+    ),
+    issues: const [],
+  );
+  return ResultPageLease(
+    ref: QueryResultRef('opaque_result_reference_002'),
+    requestId: first.requestId,
+    projectId: first.projectId,
+    principalId: first.principalId,
+    roleId: first.roleId,
+    modelRevision: first.modelRevision,
+    intent: first.intent,
+    schemas: first.schemas,
+    authorizedColumnIds: first.authorizedColumnIds,
+    parentResults: const [],
+    page: page,
+    expiresAt: first.expiresAt,
+    executionId: first.executionId,
+    pageOrdinal: 1,
+    requestedCursor: previous.continuation,
+    queryPlanIdentity: first.queryPlanIdentity,
   );
 }

@@ -11,9 +11,12 @@ import 'default_transform_step_handlers.dart';
 /// missing handler is an explicit blocker, never an identity/fake success.
 final class StructuredTransformationEngine
     implements StructuredTransformationPort {
-  factory StructuredTransformationEngine.withDefaultHandlers() {
+  factory StructuredTransformationEngine.withDefaultHandlers({
+    TransformPlanFoldDelegate? foldPlan,
+  }) {
     return StructuredTransformationEngine(
       handlers: DefaultTransformStepHandlers.create(),
+      foldPlan: foldPlan,
     );
   }
 

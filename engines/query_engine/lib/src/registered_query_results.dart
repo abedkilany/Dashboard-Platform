@@ -4,6 +4,8 @@ import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'authorized_derived_result_evaluator.dart';
+import 'registered_catalog_preview.dart';
+import 'registered_catalog_preview_execution.dart';
 import 'registered_query_execution.dart';
 import 'registered_query_derivation.dart';
 import 'registered_query_lineage.dart';
@@ -20,6 +22,8 @@ final class RegisteredQueryResults with ResultOwnershipOperations
   RegisteredQueryResults({
     this.reauthorize,
     this.execution,
+    this.catalogPreviews,
+    this.previewExecution,
     this.derivedEvaluator,
     this.maxEntries = 128,
     this.maxBytes = 128 * 1024 * 1024,
@@ -31,6 +35,8 @@ final class RegisteredQueryResults with ResultOwnershipOperations
 
   final ReauthorizeResultPage? reauthorize;
   final RegisteredQueryExecution? execution;
+  final RegisteredCatalogPreviews? catalogPreviews;
+  final RegisteredCatalogPreviewExecution? previewExecution;
   final AuthorizedDerivedResultEvaluator? derivedEvaluator;
   final int maxEntries;
   final int maxBytes;
@@ -45,27 +51,86 @@ final class RegisteredQueryResults with ResultOwnershipOperations
       StreamController<QueryResultRevocation>.broadcast(sync: true);
   int _retainedBytes = 0;
   int get retainedBytes => _retainedBytes;
+
+  /// Revokes session-owned pages and their descendants after a permission or
+  /// profile-generation transition. The invalidation scope must be current.
+  int invalidateSession({
+    required SessionRef session,
+    required SourceGenerationStamp generation,
+    required OperationContext context,
+  }) {
+    if (context.projectId != generation.projectId ||
+        generation.sourceId == null ||
+        !context.sourceScope.contains(generation.sourceId)) {
+      throw StateError('Result invalidation scope is unavailable.');
+    }
+    final refs = _pages.entries.where((entry) =>
+      entry.value.page.schemas.any((schema) =>
+        schema.session.value == session.value && schema.generation == generation,
+      ),
+    ).map((entry) => entry.key).toList(growable: false);
+    for (final ref in refs) {
+      _revokeTree(ref, QueryResultRevocationReason.grantChanged);
+    }
+    return refs.length;
+  }
   /// Registers a reauthorized root provider page.
   Future<EngineResult<QueryResultRef>> registerCurrentPage(
     ResultPageLease page,
     OperationContext context,
   ) => _registerPage(page, context, allowDerived: false, requiresBoundPlan: false);
 
+  Future<EngineResult<QueryResultRef>> registerCurrentPreviewPage(
+    ResultPageLease page,
+    OperationContext context,
+  ) => _registerPage(
+    page,
+    context,
+    allowDerived: false,
+    requiresBoundPlan: false,
+    allowPreview: true,
+  );
+
   Future<EngineResult<QueryResultRef>> _registerExecutionPage(
     ResultPageLease page,
     OperationContext context,
   ) => _registerPage(page, context, allowDerived: false, requiresBoundPlan: true);
+
+  Future<void> _revokeExecutionPage(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async {
+    final stored = _pages[ref.value];
+    if (stored != null && _lineage.matchesContext(stored.page, context)) {
+      _revokeTree(ref.value, QueryResultRevocationReason.released);
+    }
+  }
 
   Future<EngineResult<QueryResultRef>> _registerDerivedPage(
     ResultPageLease page,
     OperationContext context,
   ) => _registerPage(page, context, allowDerived: true, requiresBoundPlan: false);
 
+  Future<bool> _reauthorizePreviewPage(
+    ResultPageLease page,
+    OperationContext context,
+  ) async {
+    final identity = page.queryPlanIdentity;
+    final previews = catalogPreviews;
+    if (identity == null || previews == null) return false;
+    return await previews.reauthorizeResultIdentity(
+      identity: identity,
+      page: page,
+      context: context,
+    ) is EngineSuccess<void>;
+  }
+
   Future<EngineResult<QueryResultRef>> _registerPage(
     ResultPageLease page,
     OperationContext context, {
     required bool allowDerived,
     required bool requiresBoundPlan,
+    bool allowPreview = false,
   }) async {
     try {
       context.checkActive();
@@ -75,7 +140,11 @@ final class RegisteredQueryResults with ResultOwnershipOperations
       if ((!allowDerived &&
               (page.parentResults.isNotEmpty || page.transformPlanIdentity != null)) ||
           (allowDerived && page.parentResults.isEmpty) ||
-          (requiresBoundPlan && page.queryPlanIdentity == null)) {
+          (requiresBoundPlan && page.queryPlanIdentity == null) ||
+          (page.intent == ResultReadIntent.preview && !allowPreview) ||
+          (allowPreview && (page.intent != ResultReadIntent.preview ||
+              page.queryPlanIdentity == null || page.pageOrdinal != 0 ||
+              page.requestedCursor != null || page.parentResults.isNotEmpty))) {
         return _denied('result.registration_denied');
       }
       if (_pages.containsKey(page.ref.value) ||
@@ -96,7 +165,10 @@ final class RegisteredQueryResults with ResultOwnershipOperations
         if (parents == null) return _denied('result.derived_parent_unavailable');
       }
       final authority = reauthorize;
-      if (!requiresBoundPlan && (authority == null ||
+      if (allowPreview && !await _reauthorizePreviewPage(page, context)) {
+        return _denied('result.preview_authority_unavailable');
+      }
+      if (!allowPreview && !requiresBoundPlan && (authority == null ||
           await authority(page, context) is! EngineSuccess<void>)) {
         return _denied('result.current_authority_unavailable');
       }
@@ -106,6 +178,7 @@ final class RegisteredQueryResults with ResultOwnershipOperations
         return _denied('result.query_plan_unavailable');
       }
       if (planIdentity != null && executor != null &&
+          !allowPreview &&
           await executor.reauthorizeResultIdentity(
             page: page, context: context, requireBoundPlan: requiresBoundPlan,
           ) is! EngineSuccess<void>) {
@@ -123,6 +196,9 @@ final class RegisteredQueryResults with ResultOwnershipOperations
         if (after == null || !_lineage.sameParents(parents, after)) {
           return _denied('result.derived_parent_changed');
         }
+      }
+      if (allowPreview && !await _reauthorizePreviewPage(page, context)) {
+        return _denied('result.preview_authority_changed');
       }
       context.checkActive();
       if (_pages.containsKey(page.ref.value) ||
@@ -171,6 +247,20 @@ final class RegisteredQueryResults with ResultOwnershipOperations
     AuthorizedPlan plan,
     OperationContext context,
   ) async* {
+    final previews = catalogPreviews;
+    if (previews != null && previews.containsPlan(plan)) {
+      final preview = previewExecution;
+      if (preview == null) {
+        context.checkActive();
+        yield const EngineResult.failure(EngineFailure(
+          code: 'preview.execution_unavailable',
+          message: 'Authorized catalog preview execution is unavailable.',
+        ));
+        return;
+      }
+      yield* preview.execute(plan, context, registerCurrentPreviewPage);
+      return;
+    }
     final executor = execution;
     if (executor == null) {
       context.checkActive();
@@ -180,7 +270,12 @@ final class RegisteredQueryResults with ResultOwnershipOperations
       ));
       return;
     }
-    yield* executor.execute(plan, context, _registerExecutionPage);
+    yield* executor.execute(
+      plan,
+      context,
+      _registerExecutionPage,
+      revokePage: _revokeExecutionPage,
+    );
   }
 
   @override
@@ -213,8 +308,11 @@ final class RegisteredQueryResults with ResultOwnershipOperations
       return _denied('result.reference_unavailable');
     }
     final authority = reauthorize;
-    final authorized = stored.requiresBoundPlan || authority != null &&
-        await authority(stored.page, context) is EngineSuccess<void>;
+    final isPreview = stored.page.intent == ResultReadIntent.preview;
+    final authorized = isPreview
+        ? await _reauthorizePreviewPage(stored.page, context)
+        : stored.requiresBoundPlan || authority != null &&
+            await authority(stored.page, context) is EngineSuccess<void>;
     // The async authority callback may race with release and reuse of the
     // same opaque ref. Never apply its answer to a different registry entry.
     if (!_isCurrent(ref.value, stored)) {
@@ -226,7 +324,7 @@ final class RegisteredQueryResults with ResultOwnershipOperations
     }
     final queryIdentity = stored.page.queryPlanIdentity;
     final executor = execution;
-    if (queryIdentity != null && executor != null) {
+    if (!isPreview && queryIdentity != null && executor != null) {
       final currentPlan = await executor.reauthorizeResultIdentity(
         page: stored.page, context: context,
         requireBoundPlan: stored.requiresBoundPlan,
@@ -236,7 +334,8 @@ final class RegisteredQueryResults with ResultOwnershipOperations
         return _denied('result.query_plan_unavailable');
       }
     }
-    if (stored.requiresBoundPlan && (queryIdentity == null || executor == null)) {
+    if (!isPreview && stored.requiresBoundPlan &&
+        (queryIdentity == null || executor == null)) {
       _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.profileChanged);
       return _denied('result.query_plan_unavailable');
     }

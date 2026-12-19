@@ -52,11 +52,12 @@ final class TrustedQueryPlanRegistry {
     try {
       context.checkActive();
       if (tableIds.length != 1 || tableIds.toSet().length != 1 ||
-          page.limit < 1 || page.limit > 1000 || page.cursor != null ||
+          page.limit < 1 || page.limit > proposed.limit ||
+          page.limit > 1000 || page.cursor != null ||
           proposed.sourceScopes.length != 1 ||
           proposed.sourceScopes.single != generation.sourceId ||
           proposed.revision != context.modelRevision ||
-          proposed.limit != page.limit ||
+          proposed.limit < page.limit ||
           generation.sourceId != context.sourceScope.single ||
           authority.session.value != session.value ||
           authority.generation != generation ||
@@ -93,7 +94,7 @@ final class TrustedQueryPlanRegistry {
       if (current is! EngineSuccess<CurrentQueryAuthority> || stored == null ||
           !_planSnapshot.same(stored.plan, proposed) ||
           !_bindingChecks.singleTableScanProject(stored.plan, tableIds.single) ||
-          stored.plan.limit != page.limit ||
+          stored.plan.limit < page.limit ||
           !_bindingChecks.sameAuthority(authority, current.value) ||
           !_bindingChecks.sameStrings(stored.sourceScope, context.sourceScope) ||
           !identical(_plans[key], stored)) {
@@ -334,6 +335,22 @@ final class TrustedQueryPlanRegistry {
     }
     _plans.remove(key);
     return const EngineResult.success(null);
+  }
+
+  /// Revokes every provider binding tied to one invalidated SQL session.
+  int invalidateSession(
+    SessionRef session,
+    SourceGenerationStamp generation,
+  ) {
+    final keys = _plans.entries.where((entry) {
+      final binding = entry.value.binding;
+      return binding != null && binding.session.value == session.value &&
+          binding.generation == generation;
+    }).map((entry) => entry.key).toList(growable: false);
+    for (final key in keys) {
+      _plans.remove(key);
+    }
+    return keys.length;
   }
 
   String? _authorizationRef(AuthorizedPlan authorized) {

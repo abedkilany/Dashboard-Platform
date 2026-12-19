@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'relational_plan_validator.dart';
+import 'query_plan_snapshot.dart';
 import 'trusted_query_plan_registry.dart';
 
 const int maxProviderExecuteFrameBytes = 1024 * 1024;
@@ -42,7 +43,9 @@ final class ProviderExecuteFrameBinder {
       }
       final binding = bindingResult.value;
       if (binding.session.value != session.value ||
-          binding.page.limit != page.limit || binding.page.cursor != page.cursor ||
+          binding.page.limit != page.limit || binding.page.cursor != null ||
+          (binding.intent == RegisteredQueryPlanIntent.preview &&
+              page.cursor != null) ||
           binding.tableIds.length != 1 ||
           binding.generation.sourceId == null ||
           binding.plan.sourceScopes.length != 1 ||
@@ -69,6 +72,19 @@ final class ProviderExecuteFrameBinder {
           checked.projection.isEmpty) {
         return _denied('execute.plan_invalid');
       }
+      final preview = binding.intent == RegisteredQueryPlanIntent.preview;
+      if (preview &&
+          (page.cursor != null || page.limit != binding.plan.limit ||
+              binding.plan.parameterValues.isNotEmpty ||
+              binding.plan.filters.isNotEmpty ||
+              binding.plan.aggregates.isNotEmpty ||
+              binding.plan.order.isNotEmpty ||
+              checked.parameters.isNotEmpty || checked.order.isNotEmpty ||
+              checked.root['op'] != 'project' ||
+              checked.root['input'] is! Map<String, Object?> ||
+              (checked.root['input']! as Map<String, Object?>)['op'] != 'scan')) {
+        return _denied('execute.preview_scope_invalid');
+      }
       final selectedTable = binding.tableIds.single;
       if (binding.authority.schema.tables.length != 1 ||
           binding.authority.schema.tables.single.id != selectedTable ||
@@ -80,11 +96,12 @@ final class ProviderExecuteFrameBinder {
           !schema.tables.containsKey(selectedTable)) {
         return _denied('execute.scope_mismatch');
       }
-      final grant = _queryGrant(binding, selectedTable, context);
+      final operation = preview ? 'preview.read' : 'query.read';
+      final grant = _queryGrant(binding, selectedTable, context, operation);
       if (grant == null) return _denied('execute.grant_unavailable');
 
       final budget = context.budget;
-      final maxRows = min(page.limit, budget?.maxRows ?? 1000);
+      final maxRows = min(binding.plan.limit, budget?.maxRows ?? 1000);
       final maxBytes = min(maxProviderExecuteFrameBytes, budget?.maxBytes ?? maxProviderExecuteFrameBytes);
       final deadline = context.deadlineUtc;
       final now = DateTime.now().toUtc();
@@ -125,7 +142,7 @@ final class ProviderExecuteFrameBinder {
         'grantScopes': <Map<String, Object?>>[
           <String, Object?>{
             'resource': <String, Object?>{'kind': 'table', 'id': selectedTable},
-            'operations': const <String>['query.read'],
+            'operations': <String>[operation],
             'policyRevision': grant.policyRevision,
             'grantRevision': grant.grantRevision,
           },
@@ -199,13 +216,14 @@ final class ProviderExecuteFrameBinder {
     RegisteredQueryPlanBinding binding,
     String tableId,
     OperationContext context,
+    String operation,
   ) {
     final matches = binding.authority.grants.where((grant) =>
       grant.session.value == binding.session.value &&
       grant.generation == binding.generation &&
       grant.principalId == context.principalId && grant.roleId == context.roleId &&
       grant.scope.resource.kind == 'table' && grant.scope.resource.id == tableId &&
-      grant.scope.operations.length == 1 && grant.scope.operations.single == 'query.read' &&
+      grant.scope.operations.length == 1 && grant.scope.operations.single == operation &&
       grant.expiresAt.isAfter(DateTime.now().toUtc()),
     ).toList();
     return matches.length == 1 ? matches.single : null;
@@ -263,8 +281,10 @@ final class ProviderExecuteFrameBinder {
   bool _validPlanIdentity(String value) =>
       RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(value);
 
-  bool _validPage(PageRequest page) =>
-      page.limit >= 1 && page.limit <= 1000 && page.cursor == null;
+  bool _validPage(PageRequest page) => page.limit >= 1 && page.limit <= 1000 &&
+      (page.cursor == null ||
+          (page.cursor!.isNotEmpty && page.cursor!.length <= 2048 &&
+              !page.cursor!.contains(RegExp(r'[\x00-\x1f\x7f]'))));
 
   bool _validRequestId(String value) =>
       RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(value);

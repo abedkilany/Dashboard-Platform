@@ -76,49 +76,52 @@ final class AuthorizedDerivedResultEvaluator {
       final inputLeases = <ResultPageLease>[];
       final inputRefs = <String>{};
       var ancestryCount = 0;
-      ResultReadIntent? intent;
       for (final inputId in declared) {
         context.checkActive();
         final supplied = declaredInputs[inputId];
-        if (supplied == null || supplied.length != 1) {
+        if (supplied == null || supplied.isEmpty || supplied.length > 256 ||
+            inputLeases.length > 256 - supplied.length) {
           return _denied('result.input_page_shape_unsupported');
         }
-        final currentResult = await results.resolveCurrentResultPage(
-          supplied.single.ref, context,
-        );
-        context.checkActive();
-        if (currentResult is! EngineSuccess<ResultPageLease>) {
-          return _denied('result.input_authority_unavailable');
-        }
-        final current = currentResult.value;
-        if (current.ref.value != supplied.single.ref.value ||
-            !inputRefs.add(current.ref.value) ||
-            current.intent != ResultReadIntent.query ||
-            (intent != null && intent != current.intent) ||
-            !current.page.complete ||
-            current.projectId != context.projectId ||
-            current.principalId != context.principalId ||
-            current.roleId != context.roleId ||
-            current.modelRevision != context.modelRevision) {
-          return _denied('result.input_authority_unavailable');
-        }
-        if (current.parentResults.length > 64) {
-          return _denied('result.input_lineage_invalid');
-        }
-        final chainRefs = <String>{};
-        for (final ancestor in [...current.parentResults, current.ref]) {
-          if (++ancestryCount > 4096 || !chainRefs.add(ancestor.value)) {
+        final currentPages = <ResultPageLease>[];
+        for (final requested in supplied) {
+          final currentResult = await results.resolveCurrentResultPage(
+            requested.ref, context,
+          );
+          context.checkActive();
+          if (currentResult is! EngineSuccess<ResultPageLease>) {
+            return _denied('result.input_authority_unavailable');
+          }
+          final current = currentResult.value;
+          if (current.ref.value != requested.ref.value ||
+              !inputRefs.add(current.ref.value) ||
+              current.intent != ResultReadIntent.query ||
+              current.projectId != context.projectId ||
+              current.principalId != context.principalId ||
+              current.roleId != context.roleId ||
+              current.modelRevision != context.modelRevision) {
+            return _denied('result.input_authority_unavailable');
+          }
+          if (current.parentResults.length > 256) {
             return _denied('result.input_lineage_invalid');
           }
+          final chainRefs = <String>{};
+          for (final ancestor in [...current.parentResults, current.ref]) {
+            if (++ancestryCount > 4096 || !chainRefs.add(ancestor.value)) {
+              return _denied('result.input_lineage_invalid');
+            }
+          }
+          final revalidated = await results.revalidateResult(current.ref, context);
+          context.checkActive();
+          if (revalidated is! EngineSuccess<void>) {
+            return _denied('result.input_authority_unavailable');
+          }
+          currentPages.add(current);
+          inputLeases.add(current);
         }
-        intent = current.intent;
-        final revalidated = await results.revalidateResult(current.ref, context);
-        context.checkActive();
-        if (revalidated is! EngineSuccess<void>) {
-          return _denied('result.input_authority_unavailable');
-        }
-        pages[inputId] = current.page;
-        inputLeases.add(current);
+        final combined = _combineInputPages(currentPages, context);
+        if (combined == null) return _denied('result.input_page_chain_invalid');
+        pages[inputId] = combined;
       }
       final lineage = _flattenLineage(inputLeases, context);
       if (lineage == null) return _denied('result.input_lineage_invalid');
@@ -178,6 +181,118 @@ final class AuthorizedDerivedResultEvaluator {
       return _denied('result.transform_derivation_unavailable');
     }
   }
+
+  ErrorAwareResultPage? _combineInputPages(
+    List<ResultPageLease> pages,
+    OperationContext context,
+  ) {
+    if (pages.isEmpty || pages.length > 256) return null;
+    final first = pages.first;
+    final identity = first.queryPlanIdentity;
+    final transformIdentity = first.transformPlanIdentity;
+    if ((identity == null &&
+            (transformIdentity == null || first.parentResults.isEmpty)) ||
+        first.pageOrdinal != 0 || first.requestedCursor != null) {
+      return null;
+    }
+    final rowBudget = context.budget == null ||
+            context.budget!.maxRows > ErrorAwareResultPage.maxRows
+        ? ErrorAwareResultPage.maxRows
+        : context.budget!.maxRows;
+    final byteBudget = context.budget == null ||
+            context.budget!.maxBytes > ErrorAwareResultPage.maxBytes
+        ? ErrorAwareResultPage.maxBytes
+        : context.budget!.maxBytes;
+    final firstBatch = first.page.maskedBatchForErrorAwareProcessing;
+    final rows = <List<TypedValue>>[];
+    final issues = <ResultCellIssue>[];
+    final warnings = <String>[];
+    var measuredBytes = 0;
+    for (var index = 0; index < pages.length; index++) {
+      final lease = pages[index];
+      final batch = lease.page.maskedBatchForErrorAwareProcessing;
+      if (lease.pageOrdinal != index ||
+          !_sameQueryIdentity(identity, lease.queryPlanIdentity) ||
+          !_sameTransformIdentity(transformIdentity, lease.transformPlanIdentity) ||
+          !_sameSchemas(first.schemas, lease.schemas) ||
+          !_sameSet(first.authorizedColumnIds, lease.authorizedColumnIds) ||
+          !_sameColumns(firstBatch.columns, batch.columns) ||
+          batch.rows.any((row) => row.length != batch.columns.length) ||
+          (index == 0 && lease.requestedCursor != null) ||
+          (index > 0 &&
+              (first.executionId == null ||
+                  lease.executionId != first.executionId ||
+                  lease.requestedCursor !=
+                      pages[index - 1]
+                          .page
+                          .maskedBatchForErrorAwareProcessing
+                          .continuation)) ||
+          (index < pages.length - 1 &&
+              (batch.continuation == null || !batch.partial)) ||
+          (index == pages.length - 1 && !lease.page.complete)) {
+        return null;
+      }
+      measuredBytes += lease.page.measuredBytes;
+      if (measuredBytes > byteBudget || rows.length > rowBudget - batch.rows.length) {
+        return null;
+      }
+      final rowOffset = rows.length;
+      rows.addAll(batch.rows);
+      issues.addAll(lease.page.issues.map((issue) => ResultCellIssue(
+        rowIndex: rowOffset + issue.rowIndex,
+        columnId: issue.columnId,
+        code: issue.code,
+      )));
+      for (final warning in batch.warnings) {
+        if (warnings.length < 32 && !warnings.contains(warning)) {
+          warnings.add(warning);
+        }
+      }
+    }
+    try {
+      return ErrorAwareResultPage(
+        maskedBatch: QueryBatch(
+          columns: firstBatch.columns,
+          rows: rows,
+          warnings: warnings,
+        ),
+        issues: issues,
+      );
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  bool _sameQueryIdentity(QueryPlanIdentity? left, QueryPlanIdentity? right) =>
+      left?.planId == right?.planId && left?.revision == right?.revision &&
+      left?.schemaFingerprint == right?.schemaFingerprint;
+
+  bool _sameTransformIdentity(
+    TransformPlanIdentity? left,
+    TransformPlanIdentity? right,
+  ) => left?.pipelineId == right?.pipelineId &&
+      left?.revision == right?.revision &&
+      left?.schemaVersion == right?.schemaVersion;
+
+  bool _sameSchemas(
+    List<ResultSchemaProvenance> left,
+    List<ResultSchemaProvenance> right,
+  ) => left.length == right.length &&
+      List<bool>.generate(left.length, (index) =>
+        _sameSchema(left[index], right[index]),
+      ).every((same) => same);
+
+  bool _sameColumns(List<QueryColumn> left, List<QueryColumn> right) =>
+      left.length == right.length &&
+      List<bool>.generate(left.length, (index) =>
+        left[index].id == right[index].id &&
+        left[index].name == right[index].name &&
+        left[index].logicalType == right[index].logicalType &&
+        left[index].nullable == right[index].nullable,
+      ).every((same) => same);
+
+  bool _sameSet<T>(Set<T> left, Set<T> right) =>
+      left.length == right.length && left.containsAll(right);
 
   List<ResultSchemaProvenance>? _flattenLineage(
     List<ResultPageLease> inputs, OperationContext context,

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'current_query_authority_resolver.dart';
+import 'query_plan_snapshot.dart';
 import 'trusted_query_plan_registry.dart';
 
 final class RegisteredQueryExecutionChecks {
@@ -11,7 +12,8 @@ final class RegisteredQueryExecutionChecks {
 
   bool validBinding(RegisteredQueryPlanBinding binding, OperationContext context) {
     final source = binding.generation.sourceId;
-    return source != null && binding.tableIds.length == 1 &&
+    return binding.intent == RegisteredQueryPlanIntent.query &&
+        source != null && binding.tableIds.length == 1 &&
         binding.authority.schema.tables.length == 1 &&
         binding.authority.grants.length == 3 &&
         binding.plan.sourceScopes.length == 1 && binding.plan.sourceScopes.single == source &&
@@ -31,8 +33,10 @@ final class RegisteredQueryExecutionChecks {
     OperationContext context,
     RegisteredQueryPlanBinding binding,
     AuthorizedPlan plan,
-    int maxPageBytes,
-  ) {
+    int maxPageBytes, {
+    PageRequest? pageRequest,
+  }) {
+    final requestedPage = pageRequest ?? binding.page;
     final fields = frame.fields;
     if (frame.schemaVersion != 1 || fields.length != 5 ||
         !fields.keys.toSet().containsAll(
@@ -62,7 +66,7 @@ final class RegisteredQueryExecutionChecks {
       'profileRevision': generation.profileRevision, 'sourceId': generation.sourceId,
     };
     final effectiveRows = context.budget == null
-        ? binding.page.limit : min(binding.page.limit, context.budget!.maxRows);
+        ? binding.plan.limit : min(binding.plan.limit, context.budget!.maxRows);
     final effectiveBytes = context.budget == null
         ? maxPageBytes : min(maxPageBytes, context.budget!.maxBytes);
     final effectiveTimeoutMs = context.budget?.timeout.inMilliseconds ?? 30000;
@@ -77,7 +81,10 @@ final class RegisteredQueryExecutionChecks {
           'fingerprint': binding.authority.schema.fingerprint,
         }) && _mapEquals(payload['ast'] as Map, {
           'schemaVersion': 2, 'fields': binding.plan.ast.fields,
-        }) && _mapEquals(page, {'limit': binding.page.limit, 'cursor': null}) &&
+        }) && _mapEquals(page, {
+          'limit': requestedPage.limit,
+          'cursor': requestedPage.cursor,
+        }) &&
         budget is Map && budget.length == 3 &&
         budget['maxRows'] is int && (budget['maxRows'] as int) > 0 &&
         (budget['maxRows'] as int) <= effectiveRows &&

@@ -11,6 +11,14 @@ dependencies:
     sdk: flutter
   dashboard_contracts: {path: ../../core/contracts}
   dashboard_design_system: {path: ../../packages/design_system}
+  dashboard_cache_engine: {path: ../../engines/cache_engine}
+  dashboard_connector_sql_server: {path: ../../connectors/sql_server}
+  dashboard_discovery_engine: {path: ../../engines/discovery_engine}
+  dashboard_permission_engine: {path: ../../engines/permission_engine}
+  dashboard_query_engine: {path: ../../engines/query_engine}
+  dashboard_security_engine: {path: ../../engines/security_engine}
+  dashboard_transformation_engine: {path: ../../engines/transformation_engine}
+  dashboard_visualization_engine: {path: ../../engines/visualization_engine}
 
 dev_dependencies:
   test: 1.27.0

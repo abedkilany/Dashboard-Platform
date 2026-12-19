@@ -49,16 +49,20 @@ final class RegisteredQueryDerivation {
     final expected = plan.declaredInputs.toSet();
     final snapshot = <String, List<QueryResultRef>>{};
     final refs = <String>{};
+    var totalPages = 0;
     for (final entry in entries) {
       if (!expected.contains(entry.key) || snapshot.containsKey(entry.key)) {
         return _invalidInputs('result.declared_inputs_mismatch');
       }
-      final supplied = entry.value.take(2).toList(growable: false);
-      if (supplied.length != 1) {
+      final supplied = entry.value.take(257).toList(growable: false);
+      totalPages += supplied.length;
+      if (supplied.isEmpty || supplied.length > 256 || totalPages > 256) {
         return _invalidInputs('result.input_page_shape_unsupported');
       }
-      if (!refs.add(supplied.single.value)) {
-        return _invalidInputs('result.declared_inputs_mismatch');
+      for (final ref in supplied) {
+        if (ref.value.isEmpty || !refs.add(ref.value)) {
+          return _invalidInputs('result.declared_inputs_mismatch');
+        }
       }
       snapshot[entry.key] = List<QueryResultRef>.unmodifiable(supplied);
     }

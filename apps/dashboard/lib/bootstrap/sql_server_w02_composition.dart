@@ -1,0 +1,402 @@
+import 'dart:io';
+
+import 'package:dashboard_cache_engine/cache_engine.dart';
+import 'package:dashboard_connector_sql_server/sql_server.dart';
+import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_discovery_engine/discovery_engine.dart';
+import 'package:dashboard_permission_engine/permission_engine.dart';
+import 'package:dashboard_query_engine/query_engine.dart';
+import 'package:dashboard_security_engine/security_engine.dart';
+import 'package:dashboard_transformation_engine/transformation_engine.dart';
+import 'package:dashboard_visualization_engine/visualization_engine.dart';
+
+/// Application composition for the available SQL Server, catalog and D03
+/// query paths. All authorization callbacks are backed by caller supplied
+/// project stores and policy authorities; missing authorities fail closed.
+final class SqlServerW02Composition {
+  const SqlServerW02Composition._();
+
+  static SqlServerW02Runtime compose({
+    required ConnectionProfilePort profiles,
+    required PermissionPolicyRepository permissionPolicies,
+    required SourcePrivacyAuthority privacyAuthority,
+    required AuthorizeTrustedQueryPlan authorizeQueryPlan,
+    required TransformPipelineRepositoryPort transformPipelines,
+    required CurrentVisualSpecResolver resolveCurrentVisualSpec,
+    required String hostExecutablePath,
+    required Directory appPrivateDataDirectory,
+  }) {
+    final generationGuard = SqlServerProfileGenerationGuard(profiles);
+    final sessions = SqlServerSessionRegistry(
+      generationGuard: generationGuard,
+    );
+    final tlsConsentDecisions = OneAttemptSqlServerTlsConsentSource();
+    final tlsConsentAudit = FileSqlServerTlsConsentAuditSink(
+      privateDirectory: appPrivateDataDirectory,
+    );
+    final tlsConsent = SqlServerTlsConsentAuthority(
+      decisions: tlsConsentDecisions,
+      audit: tlsConsentAudit,
+    );
+    final hostFactory = FixedWindowsSqlServerHostFactory(
+      executablePath: hostExecutablePath,
+    );
+
+    late final ProviderExecuteFrameBinder frameBinder;
+    final connector = SqlServerConnectionClient(
+      generationGuard: generationGuard,
+      sessions: sessions,
+      hostFactory: hostFactory,
+      tlsCertificateConsent: tlsConsent,
+      resolveExecuteFrame: (session, plan, page, context) =>
+          frameBinder.resolveFrame(session, plan, page, context),
+    );
+
+    Future<SourceGenerationStamp?> readSessionGeneration(
+      SessionRef session,
+      OperationContext context,
+    ) => sessions.generationForSession(session, context);
+
+    late final TrustedQueryPlanRegistry queryPlans;
+    late final RegisteredCatalogPreviews previews;
+    late final RegisteredQueryResults results;
+    late final ScopedQueryCache cache;
+    final sessionInvalidation = CallbackPermissionSessionInvalidator(
+      (event, context) async {
+        if (!await sessions.invalidateSession(event.session, context)) {
+          throw StateError('SQL Server session invalidation did not complete.');
+        }
+      },
+    );
+    final permissionInvalidation = CompositePermissionStateInvalidator(
+      sessions: sessionInvalidation,
+      results: _W02PermissionResultInvalidation(
+        queryPlans: () => queryPlans,
+        previews: () => previews,
+        results: () => results,
+      ),
+      caches: _W02PermissionCacheInvalidation(() => cache),
+    );
+    final permissions = PermissionAuthorizationAdapter(
+      connector: connector,
+      profiles: profiles,
+      policies: permissionPolicies,
+      generationForSession: readSessionGeneration,
+      identityForSession: (session, context) async {
+        final identity = await sessions.identityForSession(session, context);
+        final principalId = context.principalId;
+        if (identity == null || principalId == null || principalId.isEmpty) {
+          return null;
+        }
+        return PermissionSessionIdentity(
+          principalId: principalId,
+          roleId: context.roleId,
+        );
+      },
+      invalidator: permissionInvalidation,
+    );
+
+    final catalogAccess = CatalogAccessGuard(
+      profiles: profiles,
+      authorization: permissions,
+      readSessionGeneration: readSessionGeneration,
+    );
+    final currentSchema = CatalogCurrentSchemaResolver(
+      access: catalogAccess,
+      readPage: ({
+        required profileId,
+        required generation,
+        required session,
+        required databaseId,
+        required page,
+        required context,
+      }) => connector.schema(session, databaseId, page, context),
+    );
+    final authorityResolver = CurrentQueryAuthorityResolver(
+      resolveGeneration: (session, context) async {
+        final generation = await readSessionGeneration(session, context);
+        if (generation == null) {
+          return const EngineResult<SourceGenerationStamp>.failure(
+            EngineFailure(
+              code: 'query.current_generation_unavailable',
+              message: 'Current SQL Server session authority is unavailable.',
+            ),
+          );
+        }
+        return EngineResult<SourceGenerationStamp>.success(generation);
+      },
+      resolveSchema: (session, generation, databaseId, tableIds, context) =>
+          currentSchema.resolve(
+        session,
+        generation,
+        databaseId,
+        tableIds,
+        context,
+      ),
+      authorization: permissions,
+      resolvePrivacy: (generation, context) async {
+        final stamp = await privacyAuthority.resolveCurrent(generation, context);
+        if (stamp == null) {
+          return const EngineResult<SourcePrivacyStamp>.failure(
+            EngineFailure(
+              code: 'query.current_privacy_unavailable',
+              message: 'Current source privacy authority is unavailable.',
+            ),
+          );
+        }
+        return EngineResult<SourcePrivacyStamp>.success(stamp);
+      },
+    );
+
+    final transformations = StructuredTransformationEngine.withDefaultHandlers(
+      foldPlan: foldTransformPlan,
+    );
+    final transformationAdapter = ErrorAwareTransformationAdapter(
+      engine: transformations,
+    );
+    final transformPipelineResolver = RepositoryCurrentTransformPipelineResolver(
+      repository: transformPipelines,
+    );
+    final derivedEvaluator = AuthorizedDerivedResultEvaluator(
+      pipelineResolver: transformPipelineResolver,
+      transformation: transformationAdapter,
+    );
+
+    cache = ScopedQueryCache(
+      authorization: permissions,
+      resolveCurrentAuthority: (scope, context) async {
+        final operation = scope.mode == 'import'
+            ? ReadPermissionOperations.importRead
+            : ReadPermissionOperations.queryRead;
+        final current = await authorityResolver.authorizeAndResolve(
+          session: scope.session,
+          generation: scope.generation,
+          databaseId: scope.databaseId,
+          tableIds: scope.requiredTableIds.toList(growable: false),
+          scopes: <RequiredScope>[
+            RequiredScope(
+              schemaVersion: 1,
+              resource: SecurityResource(
+                kind: ReadPermissionOperations.sourceResource,
+                id: scope.sourceId,
+              ),
+              operations: const <String>[ReadPermissionOperations.catalogRead],
+            ),
+            RequiredScope(
+              schemaVersion: 1,
+              resource: SecurityResource(
+                kind: ReadPermissionOperations.databaseResource,
+                id: scope.databaseId,
+              ),
+              operations: const <String>[ReadPermissionOperations.catalogRead],
+            ),
+            for (final tableId in scope.requiredTableIds)
+              RequiredScope(
+                schemaVersion: 1,
+                resource: SecurityResource(
+                  kind: ReadPermissionOperations.tableResource,
+                  id: tableId,
+                ),
+                operations: <String>[operation],
+              ),
+          ],
+          context: context,
+        );
+        if (current is! EngineSuccess<CurrentQueryAuthority>) {
+          return const EngineResult<CurrentQueryCacheAuthority>.failure(
+            EngineFailure(
+              code: 'cache.current_authority_unavailable',
+              message: 'Current SQL Server cache authority is unavailable.',
+            ),
+          );
+        }
+        final value = current.value;
+        return EngineResult<CurrentQueryCacheAuthority>.success(
+          CurrentQueryCacheAuthority(
+            session: value.session,
+            generation: value.generation,
+            databaseId: value.schema.databaseId,
+            schemaRevision: value.schema.revision,
+            schemaFingerprint: value.schema.fingerprint,
+            privacy: value.privacy,
+          ),
+        );
+      },
+    );
+
+    queryPlans = TrustedQueryPlanRegistry(authorize: authorizeQueryPlan);
+    previews = RegisteredCatalogPreviews(authorityResolver: authorityResolver);
+    frameBinder = ProviderExecuteFrameBinder(
+      resolveBinding: (plan, context) => previews.containsPlan(plan)
+          ? previews.resolveProviderBinding(plan, context)
+          : queryPlans.resolveExecutionBinding(
+              authorized: plan,
+              authorityResolver: authorityResolver,
+              context: context,
+            ),
+    );
+    final queryExecution = RegisteredQueryExecution(
+      planRegistry: queryPlans,
+      authorityResolver: authorityResolver,
+      resolveFrame: frameBinder.resolveFrame,
+      executeProviderPage: (session, plan, page, context) =>
+          connector.execute(session, plan, context, page: page),
+    );
+    final previewExecution = RegisteredCatalogPreviewExecution(
+      previews: previews,
+      resolveFrame: frameBinder.resolveFrame,
+      executeProviderPage: (session, plan, page, context) =>
+          connector.execute(session, plan, context, page: page),
+    );
+    results = RegisteredQueryResults(
+      execution: queryExecution,
+      catalogPreviews: previews,
+      previewExecution: previewExecution,
+      derivedEvaluator: derivedEvaluator,
+    );
+    final visuals = RegisteredVisualRegistry(
+      resultsPort: results,
+      currentSpecResolver: resolveCurrentVisualSpec,
+    );
+    final transformFolding = TransformPlanFoldingAdapter(
+      engine: transformations,
+    );
+    final previewAuthorizer = CatalogPreviewPlanAuthorizer(
+      authorityResolver: authorityResolver,
+      issuePreview: previews.issueCatalogPreview,
+    );
+    final catalogDiscovery = CatalogDiscoveryService(
+      connector: connector,
+      access: catalogAccess,
+    );
+    final catalogPreview = CatalogPreviewService(
+      resolveCurrentSchema: currentSchema.resolve,
+      access: catalogAccess,
+      authorizeCatalogPreview: previewAuthorizer.authorizeCatalogPreview,
+      queryResults: results,
+    );
+
+    return SqlServerW02Runtime._(
+      connector: connector,
+      sessions: sessions,
+      permissions: permissions,
+      permissionInvalidation: permissionInvalidation,
+      cache: cache,
+      tlsConsentDecisions: tlsConsentDecisions,
+      tlsConsent: tlsConsent,
+      queryPlans: queryPlans,
+      previews: previews,
+      authorityResolver: authorityResolver,
+      currentSchema: currentSchema,
+      queryExecution: queryExecution,
+      previewExecution: previewExecution,
+      results: results,
+      catalogDiscovery: catalogDiscovery,
+      previewAuthorizer: previewAuthorizer,
+      catalogPreview: catalogPreview,
+      transformations: transformations,
+      transformFolding: transformFolding,
+      visuals: visuals,
+    );
+  }
+}
+
+final class SqlServerW02Runtime {
+  const SqlServerW02Runtime._({
+    required this.connector,
+    required this.sessions,
+    required this.permissions,
+    required this.permissionInvalidation,
+    required this.cache,
+    required this.tlsConsentDecisions,
+    required this.tlsConsent,
+    required this.queryPlans,
+    required this.previews,
+    required this.authorityResolver,
+    required this.currentSchema,
+    required this.queryExecution,
+    required this.previewExecution,
+    required this.results,
+    required this.catalogDiscovery,
+    required this.previewAuthorizer,
+    required this.catalogPreview,
+    required this.transformations,
+    required this.transformFolding,
+    required this.visuals,
+  });
+
+  final SqlServerConnectionClient connector;
+  final SqlServerSessionRegistry sessions;
+  final PermissionAuthorizationAdapter permissions;
+  final PermissionStateInvalidator permissionInvalidation;
+  final ScopedQueryCache cache;
+  final OneAttemptSqlServerTlsConsentSource tlsConsentDecisions;
+  final SqlServerTlsConsentAuthority tlsConsent;
+  final TrustedQueryPlanRegistry queryPlans;
+  final RegisteredCatalogPreviews previews;
+  final CurrentQueryAuthorityResolver authorityResolver;
+  final CatalogCurrentSchemaResolver currentSchema;
+  final RegisteredQueryExecution queryExecution;
+  final RegisteredCatalogPreviewExecution previewExecution;
+  final RegisteredQueryResults results;
+  final CatalogDiscoveryService catalogDiscovery;
+  final CatalogPreviewPlanAuthorizer previewAuthorizer;
+  final CatalogPreviewService catalogPreview;
+  final StructuredTransformationEngine transformations;
+  final TransformPlanFoldingAdapter transformFolding;
+  final RegisteredVisualRegistry visuals;
+}
+
+final class _W02PermissionResultInvalidation
+    implements PermissionResultInvalidationPort {
+  const _W02PermissionResultInvalidation({
+    required this.queryPlans,
+    required this.previews,
+    required this.results,
+  });
+
+  final TrustedQueryPlanRegistry Function() queryPlans;
+  final RegisteredCatalogPreviews Function() previews;
+  final RegisteredQueryResults Function() results;
+
+  @override
+  Future<void> discardResults(
+    PermissionInvalidationEvent event,
+    OperationContext context,
+  ) async {
+    context.checkActive();
+    final generation = event.previousGeneration;
+    if (context.projectId != generation.projectId ||
+        generation.sourceId == null ||
+        !context.sourceScope.contains(generation.sourceId)) {
+      throw StateError('Permission result invalidation scope is unavailable.');
+    }
+    queryPlans().invalidateSession(event.session, generation);
+    previews().invalidateSession(event.session, generation);
+    results().invalidateSession(
+      session: event.session,
+      generation: generation,
+      context: context,
+    );
+  }
+}
+
+final class _W02PermissionCacheInvalidation
+    implements PermissionCacheInvalidationPort {
+  const _W02PermissionCacheInvalidation(this.cache);
+
+  final ScopedQueryCache Function() cache;
+
+  @override
+  Future<void> invalidateCache(
+    PermissionInvalidationEvent event,
+    OperationContext context,
+  ) async {
+    context.checkActive();
+    final generation = event.previousGeneration;
+    if (context.projectId != generation.projectId) {
+      throw StateError('Permission cache invalidation scope is unavailable.');
+    }
+    cache().invalidateProfile(generation.projectId, generation.profileId);
+  }
+}

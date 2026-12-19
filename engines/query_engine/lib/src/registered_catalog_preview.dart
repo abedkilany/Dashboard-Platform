@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'current_query_authority_resolver.dart';
+import 'query_plan_snapshot.dart';
 
 /// Private catalog-preview metadata stored with the opaque plan reference.
 final class RegisteredCatalogPreview {
@@ -139,6 +140,116 @@ final class RegisteredCatalogPreviews {
     } on Object {
       return _denied('preview.reference_unavailable');
     }
+  }
+
+  /// Resolves a preview-issued reference into the provider binding consumed by
+  /// B01. The returned intent remains preview and carries only preview grants.
+  Future<EngineResult<RegisteredQueryPlanBinding>> resolveProviderBinding(
+    AuthorizedPlan plan,
+    OperationContext context,
+  ) async {
+    final token = _token(plan);
+    if (token == null) return _denied('preview.reference_unavailable');
+    final resolved = await resolveCurrentPreview(plan, context);
+    if (resolved is! EngineSuccess<RegisteredCatalogPreview>) {
+      return EngineResult<RegisteredQueryPlanBinding>.failure(
+        (resolved as EngineFailed<RegisteredCatalogPreview>).failure,
+      );
+    }
+    final preview = resolved.value;
+    return EngineResult.success(RegisteredQueryPlanBinding(
+      plan: preview.canonicalPlan,
+      session: preview.session,
+      generation: preview.generation,
+      databaseId: preview.databaseId,
+      tableIds: <TableId>[preview.tableId],
+      page: preview.page,
+      authority: preview.authority,
+      planIdentity: token,
+      intent: RegisteredQueryPlanIntent.preview,
+    ));
+  }
+
+  bool containsPlan(AuthorizedPlan plan) {
+    final token = _token(plan);
+    final entry = token == null ? null : _entries[token];
+    return entry != null && entry.expiresAt.isAfter(DateTime.now().toUtc());
+  }
+
+  int invalidateSession(SessionRef session, SourceGenerationStamp generation) {
+    final tokens = _entries.entries.where((entry) =>
+      entry.value.session.value == session.value &&
+      entry.value.generation == generation,
+    ).map((entry) => entry.key).toList(growable: false);
+    for (final token in tokens) {
+      _entries.remove(token);
+    }
+    return tokens.length;
+  }
+
+  Future<EngineResult<void>> reauthorizeResultIdentity({
+    required QueryPlanIdentity identity,
+    required ResultPageLease page,
+    required OperationContext context,
+  }) async {
+    if (page.intent != ResultReadIntent.preview ||
+        page.queryPlanIdentity == null ||
+        page.queryPlanIdentity!.planId != identity.planId ||
+        page.queryPlanIdentity!.revision != identity.revision ||
+        page.queryPlanIdentity!.schemaFingerprint != identity.schemaFingerprint ||
+        page.pageOrdinal != 0 || page.requestedCursor != null ||
+        page.parentResults.isNotEmpty) {
+      return _denied('preview.result_identity_unavailable');
+    }
+    final authorized = AuthorizedPlan(
+      schemaVersion: 2,
+      fields: <String, Object?>{'authorizationRef': identity.planId},
+    );
+    final resolved = await resolveCurrentPreview(authorized, context);
+    if (resolved is! EngineSuccess<RegisteredCatalogPreview>) {
+      return EngineResult<void>.failure(
+        (resolved as EngineFailed<RegisteredCatalogPreview>).failure,
+      );
+    }
+    final preview = resolved.value;
+    final schema = preview.authority.schema;
+    final provenance = page.schemas.length == 1 ? page.schemas.single : null;
+    final batch = page.page.maskedBatchForErrorAwareProcessing;
+    if (identity.revision != preview.canonicalPlan.revision ||
+        identity.schemaFingerprint != schema.fingerprint ||
+        page.requestId != context.requestId ||
+        page.projectId != preview.generation.projectId ||
+        page.principalId != context.principalId ||
+        page.roleId != context.roleId ||
+        page.modelRevision != preview.canonicalPlan.revision ||
+        provenance == null ||
+        provenance.session.value != preview.session.value ||
+        provenance.generation != preview.generation ||
+        provenance.databaseId != preview.databaseId ||
+        provenance.schemaRevision != schema.revision ||
+        provenance.schemaFingerprint != schema.fingerprint ||
+        provenance.privacy.generation != preview.authority.privacy.generation ||
+        provenance.privacy.label != preview.authority.privacy.label ||
+        provenance.privacy.policyRevision != preview.authority.privacy.policyRevision ||
+        provenance.privacy.labelRevision != preview.authority.privacy.labelRevision ||
+        provenance.privacy.purposeId != preview.authority.privacy.purposeId ||
+        provenance.privacy.audienceId != preview.authority.privacy.audienceId ||
+        provenance.privacy.evidenceId != preview.authority.privacy.evidenceId ||
+        provenance.grants.length != preview.authority.grants.length ||
+        !List<bool>.generate(provenance.grants.length, (index) =>
+          provenance.grants[index].value == preview.authority.grants[index].ref.value,
+        ).every((same) => same) ||
+        !page.authorizedColumnIds.containsAll(preview.projection) ||
+        page.authorizedColumnIds.length != preview.projection.length ||
+        batch.rows.length > preview.page.limit || batch.continuation != null ||
+        batch.columns.length != preview.projection.length ||
+        !List<bool>.generate(batch.columns.length, (index) =>
+          batch.columns[index].id == preview.projection[index],
+        ).every((same) => same) ||
+        page.expiresAt.isAfter(preview.expiresAt)) {
+      return _denied('preview.result_identity_unavailable');
+    }
+    return const EngineResult.success(null);
   }
 
   Future<EngineResult<CurrentQueryAuthority>> _reauthorize({

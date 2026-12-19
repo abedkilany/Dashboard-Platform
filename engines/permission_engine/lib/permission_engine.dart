@@ -4,6 +4,11 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 export 'package:dashboard_contracts/dashboard_contracts.dart';
 export 'src/permission_authorization_adapter.dart';
+export 'src/permission_invalidation_fanout.dart';
+export 'src/permission_policy_repository.dart';
+export 'src/permission_policy_types.dart';
+export 'src/permission_port_adapter.dart';
+export 'src/permission_session_invalidation_callback.dart';
 
 /// Stable identifier for this engine's public lifecycle contract.
 const EngineId engineId = EngineId.permission;
