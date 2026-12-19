@@ -66,8 +66,10 @@ cases only; they do not establish runtime acceptance.
 The M compiler now lowers the reviewed standard call forms for
 `Table.TransformColumnTypes`, `Table.SplitColumn`, `Table.CombineColumns`,
 `Table.ReplaceValue`, `Table.Group` with `Table.RowCount`, `List.Sum`,
-`List.Min`, or `List.Max`, `Table.Combine`, `Table.Pivot` with explicit
-`pivotValues`, and `Table.Unpivot`. Existing lowering covers
+`List.Min`, `List.Max`, and `List.Count([column])` within `Table.Group`, plus
+`Table.Combine`, `Table.Pivot` with explicit `pivotValues`, and
+`Table.Unpivot`. `List.Count` lowers to D04-local `countListItems`, preserving
+M's null-inclusive item count. Existing lowering covers
 `SelectColumns`, `RenameColumns`, `SelectRows`, `Sort`, `Distinct`, and
 `SelectRowsWithErrors`. The parser/evaluator accept the required literal,
 identifier, helper-call, and `each` forms within those contexts. New lowering
@@ -84,13 +86,15 @@ values to preserve declared category order. Unsupported forms return a
 source-located diagnostic. `Table.NestedJoin` remains unsupported because the
 D04 handler protocol cannot represent M's nested-table output. `Table.Profile`
 requires a typed `QualityReportResult` port, so it is rejected before a table
-resolver can run; it is not coerced to `QueryBatch`. `List.Count` is rejected
-because D04 `countValues` excludes nulls while M list counting does not. Date
-and time-only conversion types are rejected; `DateTime.Type` remains mapped to
-the supported `datetime` coercion. No production folding delegate is claimed.
+resolver can run; it is not coerced to `QueryBatch`. Other `List.Count` shapes
+are rejected; the supported column form uses `countListItems`, which counts
+group rows including null values and returns zero for an empty global group.
+Date and time-only conversion types are rejected; `DateTime.Type` remains
+mapped to the supported `datetime` coercion. No production folding delegate is claimed.
 
 Added authored conformance/failure cases in
-`m_transform_plan_compiler_conformance_test.dart`,
-`m_evaluator_failure_test.dart`, and `m_evaluator_value_test.dart`.
+`m_transform_plan_compiler_conformance_test.dart` (including null-containing
+`List.Count` evaluation), `m_evaluator_failure_test.dart`, and
+`m_evaluator_value_test.dart`.
 All test sources remain **NOT RUN**. The `dart` executable was unavailable, so
 no formatter, analyzer, build, or test command was run in this environment.

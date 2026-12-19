@@ -212,16 +212,25 @@ mixin _MTransformPlanLowering on _MTransformPlanValues {
               call.span,
             );
           }
-          if (operation == 'countRows') {
+          if (operation == 'countRows' || operation == 'countListItems') {
             if (outputType != 'integer') {
               return MTransformPlanCompiler._failure(
                 'm.compileGroupCountTypeInvalid',
                 call.span,
               );
             }
-            if (functionCall.args.single is! MIdentifier ||
-                (functionCall.args.single as MIdentifier).name != '_') {
-              return MTransformPlanCompiler._failure('m.compileGroupSourceUnsupported', call.span);
+            if (operation == 'countRows') {
+              if (functionCall.args.single is! MIdentifier ||
+                  (functionCall.args.single as MIdentifier).name != '_') {
+                return MTransformPlanCompiler._failure('m.compileGroupSourceUnsupported', call.span);
+              }
+            } else {
+              if (functionCall.args.single is! MFieldReference) {
+                return MTransformPlanCompiler._failure('m.compileGroupSourceUnsupported', call.span);
+              }
+              final sourceName =
+                  (functionCall.args.single as MFieldReference).name;
+              aggregate['sourceColumnId'] = _text(_columnId(sourceName));
             }
           } else {
             if (functionCall.args.single is! MFieldReference) {
