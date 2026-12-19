@@ -100,7 +100,7 @@ void main() {
       (direct.single as EngineFailed<TransformErrorPage>).failure.code,
     );
     expect(seenSteps, ['Selected', 'Selected']);
-
+  });
 
   test('M V2 save, reopen, and replay preserves successful selected rows', () async {
     final parsed = MParser().parse(
@@ -189,6 +189,5 @@ void main() {
     expect(replayedPage.batch.warnings, directPage.batch.warnings);
     expect(replayedPage.batch.partial, directPage.batch.partial);
     expect(replayedPage.issues, directPage.issues);
-  });
   });
 }
