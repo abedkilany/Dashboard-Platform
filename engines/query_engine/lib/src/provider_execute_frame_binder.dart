@@ -2,19 +2,14 @@ import 'dart:convert';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
-import 'current_query_authority_resolver.dart';
 import 'relational_plan_validator.dart';
 import 'trusted_query_plan_registry.dart';
 
 const int maxProviderExecuteFrameBytes = 1024 * 1024;
 
-typedef ResolveRegisteredExecutionBinding = Future<
+typedef ResolveRegisteredQueryExecution = Future<
   EngineResult<RegisteredQueryPlanBinding>
-> Function({
-  required AuthorizedPlan authorized,
-  required CurrentQueryAuthorityResolver authorityResolver,
-  required OperationContext context,
-});
+> Function(AuthorizedPlan authorized, OperationContext context);
 
 /// B01 adapter that resolves an opaque registry plan into one strict,
 /// single-source provider request. It never accepts SQL, wire AST or grant
@@ -22,11 +17,9 @@ typedef ResolveRegisteredExecutionBinding = Future<
 final class ProviderExecuteFrameBinder {
   const ProviderExecuteFrameBinder({
     required this.resolveBinding,
-    required this.authorityResolver,
   });
 
-  final ResolveRegisteredExecutionBinding resolveBinding;
-  final CurrentQueryAuthorityResolver authorityResolver;
+  final ResolveRegisteredQueryExecution resolveBinding;
 
   Future<EngineResult<ContractPayload>> resolveFrame(
     SessionRef session,
@@ -40,9 +33,8 @@ final class ProviderExecuteFrameBinder {
         return _denied('execute.request_invalid');
       }
       final bindingResult = await resolveBinding(
-        authorized: authorized,
-        authorityResolver: authorityResolver,
-        context: context,
+        authorized,
+        context,
       );
       context.checkActive();
       if (bindingResult is! EngineSuccess<RegisteredQueryPlanBinding>) {

@@ -1,5 +1,4 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:dashboard_query_engine/src/current_query_authority_resolver.dart';
 import 'package:dashboard_query_engine/src/provider_execute_frame_binder.dart';
 import 'package:dashboard_query_engine/src/relational_plan_validator.dart';
 import 'package:dashboard_query_engine/src/trusted_query_plan_registry.dart';
@@ -177,26 +176,6 @@ final class _Fixture {
   );
 
   ProviderExecuteFrameBinder binder() => ProviderExecuteFrameBinder(
-    resolveBinding: ({required authorized, required authorityResolver, required context}) async =>
-        EngineResult.success(binding),
-    authorityResolver: CurrentQueryAuthorityResolver(
-      resolveGeneration: (session, context) async => EngineResult.success(generation),
-      resolveSchema: (session, generation, databaseId, tableIds, context) async =>
-          EngineResult.success(schema),
-      authorization: _UnusedAuthorization(),
-      resolvePrivacy: (generation, context) async => EngineResult.success(authority.privacy),
-    ),
+    resolveBinding: (authorized, context) async => EngineResult.success(binding),
   );
-}
-
-final class _UnusedAuthorization implements PermissionAuthorizationPort {
-  @override
-  Future<EngineResult<PermissionGrantRef>> authorizeRead(
-    SessionRef session, RequiredScope scope, OperationContext context,
-  ) async => EngineResult.failure(const EngineFailure(code: 'unused', message: 'unused'));
-
-  @override
-  Future<EngineResult<PermissionGrantSnapshot>> resolveCurrentGrant(
-    PermissionGrantRef grant, OperationContext context,
-  ) async => EngineResult.failure(const EngineFailure(code: 'unused', message: 'unused'));
 }
