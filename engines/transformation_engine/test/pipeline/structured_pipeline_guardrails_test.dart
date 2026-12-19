@@ -253,6 +253,100 @@ void main() {
       expect(results.single, isA<EngineSuccess<TransformErrorPage>>());
       expect(repository.loadCount, 1);
     });
+
+    test('persisted evaluation rejects invalid identity before repository access', () async {
+      final repository = _FixedPipelineRepository(
+        StoredTransformPipeline(
+          projectId: 'project',
+          pipelineId: 'pipeline',
+          plan: _singleSelectPlan(),
+          projectRevision: 4,
+        ),
+      );
+      final results = await _identityEngine()
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: '',
+            expectedRevision: 0,
+            declaredInputs: const {},
+            context: _context(projectId: 'project'),
+          )
+          .toList();
+
+      expect(
+        (results.single as EngineFailed<TransformErrorPage>).failure.code,
+        'transform.pipelineIdentityInvalid',
+      );
+      expect(repository.loadCount, 0);
+    });
+
+    test('persisted evaluation rejects a different project identity', () async {
+      final repository = _FixedPipelineRepository(
+        StoredTransformPipeline(
+          projectId: 'other-project',
+          pipelineId: 'pipeline',
+          plan: _singleSelectPlan(),
+          projectRevision: 4,
+        ),
+      );
+      final results = await _identityEngine()
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: 'pipeline',
+            expectedRevision: 0,
+            declaredInputs: const {},
+            context: _context(projectId: 'project'),
+          )
+          .toList();
+
+      expect(
+        (results.single as EngineFailed<TransformErrorPage>).failure.code,
+        'transform.pipelineStale',
+      );
+      expect(repository.loadCount, 1);
+    });
+
+    test('persisted evaluation reports cancellation and deadline distinctly', () async {
+      final repository = _FixedPipelineRepository(
+        StoredTransformPipeline(
+          projectId: 'project',
+          pipelineId: 'pipeline',
+          plan: _singleSelectPlan(),
+          projectRevision: 4,
+        ),
+      );
+      final engine = _identityEngine();
+      final cancelled = await engine
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: 'pipeline',
+            expectedRevision: 0,
+            declaredInputs: const {},
+            context: _context(
+              projectId: 'project',
+              cancellation: CancellationToken()..cancel(),
+            ),
+          )
+          .toList();
+      final expired = await engine
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: 'pipeline',
+            expectedRevision: 0,
+            declaredInputs: const {},
+            context: _context(projectId: 'project', expired: true),
+          )
+          .toList();
+
+      expect(
+        (cancelled.single as EngineFailed<TransformErrorPage>).failure.code,
+        'transform.cancelled',
+      );
+      expect(
+        (expired.single as EngineFailed<TransformErrorPage>).failure.code,
+        'transform.deadlineExceeded',
+      );
+    });
   });
 }
 
@@ -342,11 +436,13 @@ QueryBatch _maskedTextBatch() => QueryBatch(
 OperationContext _context({
   int maxBytes = 1024 * 1024,
   String? projectId,
+  CancellationToken? cancellation,
+  bool expired = false,
 }) => OperationContext(
   correlationId: 'pipeline-guardrail-test',
   projectId: projectId,
-  cancellation: CancellationToken(),
-  deadline: DateTime.utc(2030),
+  cancellation: cancellation ?? CancellationToken(),
+  deadline: expired ? DateTime.utc(2000) : DateTime.utc(2030),
   modelRevision: 0,
   budget: ExecutionBudget(
     maxRows: 100,

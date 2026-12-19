@@ -19,8 +19,9 @@ typed failures for invalid, unavailable, stale, cancelled and deadline-expired
 requests. This does not issue a derived result reference; that remains D03-owned.
 
 Authored cases cover current exact-identity evaluation and stale revision
-rejection. F034 remains partial pending integrated runtime/composition evidence
-and architect review.
+rejection, invalid ID rejection before repository access, project mismatch,
+cancellation and deadline handling. F034 remains partial pending integrated
+runtime/composition evidence and architect review.
 
 ## F035 — PARTIAL
 
@@ -40,16 +41,21 @@ acceptance are not established.
 
 D03's existing derivation evaluator combines registered pages and owns the
 ordered page/cursor identity, completeness, row offsets, cancellation, budget,
-lineage and 256-page cap. Query Engine sources were not changed. D04 added a
-consumer-side F033 case for a complete 256-row error-aware page, asserting the
-last issue offset remains 255 and the report remains unsampled. This case does
-not replace D03's multi-page authority checks; explicit 257-page rejection and
-page-chain identity cases must be covered at the D03 boundary.
+lineage and 256-page cap. Query Engine sources were not changed. D04 added
+`apps/dashboard/test/features/transformation/d03_input_chain_boundary_test.dart`
+to exercise that existing evaluator from the D04 side: a complete ordered
+256-page chain, final row issue offset, 257-page snapshot rejection, reordered
+cursor identity, incomplete final page, row-budget overflow and cancellation
+before D04 evaluation. `quality_report_contract_test.dart` separately checks a
+complete 256-row error-aware page stays unsampled. These are authored boundary
+cases only; they do not establish runtime acceptance.
 
 ## Authored tests and checks
 
 - `engines/transformation_engine/test/pipeline/structured_pipeline_guardrails_test.dart`
 - `engines/transformation_engine/test/pipeline/quality_report_contract_test.dart`
+- `engines/transformation_engine/test/m_language/m_parser_test.dart`
+- `apps/dashboard/test/features/transformation/d03_input_chain_boundary_test.dart`
 - Tests were authored and **NOT RUN**, as instructed.
 - `git diff --check` passed.
 - No analyzer, formatter, build, app, database, restore, Actions or runtime
