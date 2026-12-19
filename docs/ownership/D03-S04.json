@@ -119,7 +119,9 @@
         "engines/query_engine/lib/src/current_transform_pipeline_resolver.dart",
         "engines/query_engine/test/current_transform_pipeline_resolver_test.dart",
         "engines/query_engine/lib/src/current_query_authority_resolver.dart",
-        "engines/query_engine/test/current_query_authority_resolver_test.dart"
+        "engines/query_engine/test/current_query_authority_resolver_test.dart",
+        "engines/query_engine/lib/src/authorized_derived_result_evaluator.dart",
+        "engines/query_engine/test/authorized_derived_result_evaluator_test.dart"
       ]
     },
     {
