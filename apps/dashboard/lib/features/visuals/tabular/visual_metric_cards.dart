@@ -144,12 +144,37 @@ final class _MetricCard extends StatelessWidget {
       );
     }
 
-    final display = value == null
-        ? emptyLabel
-        : formatValue(value!, format, locale);
-    final comparisonText = comparison == null
-        ? null
-        : formatValue(comparison!, comparisonFormat ?? format, locale);
+    late final String display;
+    late final String? comparisonText;
+    try {
+      display = value == null
+          ? emptyLabel
+          : formatValue(value!, format, locale);
+      comparisonText = comparison == null
+          ? null
+          : formatValue(comparison!, comparisonFormat ?? format, locale);
+    } on Exception {
+      return Card(
+        child: Semantics(
+          label: '$title. Unable to display this visual.',
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(title, style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 12),
+                const VisualStatePanel(
+                  state: VisualLoadState.error,
+                  message: 'Value format is invalid.',
+                  child: SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final visibleValue = unit == null || unit!.isEmpty
         ? display
         : '$display $unit';

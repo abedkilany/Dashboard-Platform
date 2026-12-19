@@ -44,6 +44,12 @@ final class MatrixProjection {
     final requiresCurrencyCode =
         aggregation == MatrixAggregation.sum &&
         format.kind == FieldFormatKind.currency;
+    if (aggregation == MatrixAggregation.count &&
+        format.kind == FieldFormatKind.currency) {
+      throw const MatrixProjectionException(
+        'Count results cannot use a currency value format.',
+      );
+    }
     if (requiresCurrencyCode) {
       if (currencyCodeColumnId == null) {
         throw const MatrixProjectionException(

@@ -91,6 +91,75 @@ void main() {
       );
     });
 
+    test('keeps negative signs before prefixed currency tokens', () {
+      final configuration = FormatConfiguration.fromSpec(
+        spec(
+          kind: 'currency',
+          currency: <String, Object?>{'code': 'USD', 'display': 'symbol'},
+          number: <String, Object?>{
+            'minimumFractionDigits': 2,
+            'maximumFractionDigits': 2,
+          },
+        ),
+      );
+
+      expect(
+        formatter.format(const DecimalValue('-12.5'), configuration),
+        '-\$12.50',
+      );
+      expect(
+        formatter.format(const DecimalValue('-0.001'), configuration),
+        '\$0.00',
+      );
+    });
+
+    test('currency display leaves the typed decimal unchanged', () {
+      final value = const DecimalValue('1234.50');
+      final configuration = FormatConfiguration.fromSpec(
+        spec(
+          kind: 'currency',
+          currency: <String, Object?>{'code': 'USD'},
+          number: <String, Object?>{
+            'minimumFractionDigits': 2,
+            'maximumFractionDigits': 2,
+          },
+        ),
+      );
+
+      expect(formatter.format(value, configuration), '\$1,234.50');
+      expect(value.value, '1234.50');
+    });
+
+    test('keeps negative signs ahead of suffix currency tokens', () {
+      final configuration = FormatConfiguration.fromSpec(
+        spec(
+          kind: 'currency',
+          locale: 'de-DE',
+          currency: <String, Object?>{'code': 'EUR', 'display': 'code'},
+          number: <String, Object?>{'maximumFractionDigits': 2},
+        ),
+      );
+
+      expect(
+        formatter.format(const DecimalValue('-1234.5'), configuration),
+        '-1.234,5\u00a0EUR',
+      );
+    });
+
+    test('rejects decimal inputs beyond the presentation bound', () {
+      final configuration = FormatConfiguration.fromSpec(
+        spec(kind: 'number'),
+      );
+
+      expect(
+        () => formatter.format(
+          DecimalValue(List<String>.filled(513, '9').join()),
+          configuration,
+        ),
+        throwsA(isA<FormatSpecException>()),
+      );
+    });
+
     test('falls back to currency code when no approved symbol is known', () {
       final configuration = FormatConfiguration.fromSpec(
         spec(

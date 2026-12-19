@@ -2,6 +2,7 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:flutter/material.dart';
 
 import '../interaction/decomposition_tree_intent.dart';
+import 'advanced_visual_presentation_state.dart';
 
 /// Accessible, expandable W3 decomposition tree. Its callback carries only the
 /// projected column bindings and typed values for the selected node.
@@ -52,8 +53,19 @@ final class _AdvancedDecompositionTreeState
         for (final entry in raw.entries) entry.key as String: entry.value,
       });
     }
-    if (state == 'empty' || points.isEmpty) {
-      return const _TreeStatus('No rows matched this decomposition.');
+    final AdvancedVisualPresentationState presentation;
+    try {
+      presentation = AdvancedVisualPresentationState.decode(
+        rawState: state,
+        rawWarnings: widget.data.fields['warnings'],
+        pointCount: points.length,
+      );
+    } on FormatException {
+      return const _TreeStatus('Decomposition status or warnings are invalid.');
+    }
+    final emptyMessage = presentation.emptyMessage;
+    if (emptyMessage != null) {
+      return _TreeStatus(emptyMessage, warnings: presentation.warnings);
     }
     final visible = points
         .where((point) {
@@ -66,13 +78,27 @@ final class _AdvancedDecompositionTreeState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        if (state == 'partial')
-          const ListTile(
-            leading: Icon(Icons.warning_amber_outlined),
-            title: Text('Partial result'),
-            dense: true,
+        if (presentation.isPartial)
+          const Semantics(
+            liveRegion: true,
+            label: 'Partial result. Some decomposition data is unavailable.',
+            child: ListTile(
+              leading: Icon(Icons.warning_amber_outlined),
+              title: Text('Partial result'),
+              dense: true,
+            ),
           ),
-        for (final point in visible) _nodeTile(context, point, points),
+        if (presentation.warningSummary.isNotEmpty)
+          Semantics(
+            liveRegion: true,
+            label: presentation.warningSummary,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(presentation.warningSummary),
+            ),
+          ),
+        for (final point in visible)
+          _nodeTile(context, point, points, isPartial: presentation.isPartial),
       ],
     );
   }
@@ -81,6 +107,7 @@ final class _AdvancedDecompositionTreeState
     BuildContext context,
     Map<String, Object?> point,
     List<Map<String, Object?>> all,
+    {required bool isPartial},
   ) {
     final key = point['nodeKey'];
     final label = point['category'] is String
@@ -92,7 +119,12 @@ final class _AdvancedDecompositionTreeState
     final value = point['displayValue'] is String
         ? point['displayValue'] as String
         : '';
-    final message = value.isEmpty ? label : label + ': ' + value;
+    final shownValue = value.isEmpty
+        ? ''
+        : isPartial
+        ? 'Partial aggregate: ' + value
+        : value;
+    final message = shownValue.isEmpty ? label : label + ': ' + shownValue;
     return Tooltip(
       message: message,
       child: Semantics(
@@ -109,7 +141,7 @@ final class _AdvancedDecompositionTreeState
               ? Icon(expanded ? Icons.expand_more : Icons.chevron_right)
               : const Icon(Icons.circle, size: 8),
           title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: Text(value),
+          trailing: Text(shownValue),
           onTap: () {
             if (key is String && hasChildren) {
               setState(() {
@@ -133,10 +165,29 @@ final class _AdvancedDecompositionTreeState
 }
 
 final class _TreeStatus extends StatelessWidget {
-  const _TreeStatus(this.message);
+  const _TreeStatus(this.message, {this.warnings = const <String>[]});
   final String message;
+  final List<String> warnings;
 
   @override
-  Widget build(BuildContext context) =>
-      Center(child: Semantics(liveRegion: true, child: Text(message)));
+  Widget build(BuildContext context) => Center(
+    child: Semantics(
+      liveRegion: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(message),
+          for (final warning in warnings)
+            Semantics(
+              liveRegion: true,
+              label: warning,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(warning),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }

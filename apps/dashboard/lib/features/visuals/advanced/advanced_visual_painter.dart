@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'advanced_visual_geometry.dart';
 import 'declarative_visual_painter.dart';
 
 final class AdvancedVisualPainter extends CustomPainter {
@@ -77,10 +78,16 @@ final class AdvancedVisualPainter extends CustomPainter {
     if (ranges.isEmpty) return;
     final minValue = math.min(0, ranges.reduce(math.min));
     final maxValue = math.max(0, ranges.reduce(math.max));
-    final span = maxValue == minValue ? 1.0 : maxValue - minValue;
     final top = size.height * .08;
     final plotHeight = size.height * .82;
-    double y(double value) => top + (maxValue - value) / span * plotHeight;
+    double y(double value) =>
+        top +
+        (1 - advancedVisualUnitFraction(
+          value,
+          minimum: minValue,
+          maximum: maxValue,
+        )) *
+            plotHeight;
     final baseline = y(0);
     canvas.drawLine(
       Offset(0, baseline),
@@ -151,14 +158,22 @@ final class AdvancedVisualPainter extends CustomPainter {
 
   void _treemap(Canvas canvas, Size size) {
     final valid = points.where((p) => (_number(p['value']) ?? 0) > 0).toList();
-    final total = valid.fold<double>(
+    if (valid.isEmpty) return;
+    // Scale each finite weight before summing so a valid collection near the
+    // largest finite double cannot overflow its total to infinity.
+    final maximum = valid
+        .map((point) => _number(point['value'])!)
+        .reduce(math.max);
+    if (maximum <= 0) return;
+    final scaledTotal = valid.fold<double>(
       0,
-      (sum, point) => sum + _number(point['value'])!,
+      (sum, point) => sum + _number(point['value'])! / maximum,
     );
-    if (total <= 0) return;
+    if (!scaledTotal.isFinite || scaledTotal <= 0) return;
     var left = 0.0;
     for (final point in valid) {
-      final width = size.width * _number(point['value'])! / total;
+      final width =
+          size.width * (_number(point['value'])! / maximum) / scaledTotal;
       canvas.drawRect(
         Rect.fromLTWH(left + 1, 1, math.max(0, width - 2), size.height - 2),
         Paint()
@@ -207,7 +222,7 @@ final class AdvancedVisualPainter extends CustomPainter {
   }
 
   static double _normalize(double value, double min, double max) =>
-      max == min ? .5 : (value - min) / (max - min);
+      advancedVisualUnitFraction(value, minimum: min, maximum: max);
 
   @override
   bool shouldRepaint(covariant AdvancedVisualPainter oldDelegate) =>

@@ -37,6 +37,40 @@ void main() {
       },
     );
 
+    test('incomplete waterfall omits the page running total from tooltip data', () {
+      final spec = visual(
+        type: 'waterfall',
+        bindings: const <VisualBinding>[
+          VisualBinding(role: 'category', columnId: 'period'),
+          VisualBinding(role: 'delta', columnId: 'amount'),
+        ],
+      );
+      final inputColumns = <QueryColumn>[
+        column('period', 'text'),
+        column('amount', 'decimal'),
+      ];
+      final inputRows = const <List<TypedValue>>[
+        <TypedValue>[TextValue('Q1'), DecimalValue('0.10')],
+      ];
+
+      for (final incompleteBatch in <QueryBatch>[
+        batch(inputColumns, inputRows, partial: true),
+        batch(inputColumns, inputRows, continuation: 'next'),
+      ]) {
+        final result = AdvancedVisualProjector.prepareAuthorizedBatch(
+          spec,
+          incompleteBatch,
+        ) as EngineSuccess<VisualData>;
+        final points =
+            (result.value.fields['series']! as List<Map<String, Object?>>)
+                .single['points']! as List<Map<String, Object?>>;
+        expect(result.value.fields['state'], 'partial');
+        expect(points.single.containsKey('runningTotal'), isFalse);
+        expect(points.single.containsKey('runningTotalProjection'), isTrue);
+        expect(points.single['runningTotalCompleteness'], 'incomplete');
+      }
+    });
+
     test(
       'funnel requires declared order and rejects duplicate or negative stages',
       () {
@@ -81,6 +115,84 @@ void main() {
         expect(rejected, isA<EngineFailed<VisualData>>());
       },
     );
+
+    test('partial funnel labels missing stages without claiming completeness', () {
+      final spec = visual(
+        type: 'funnel',
+        bindings: const <VisualBinding>[
+          VisualBinding(role: 'stage', columnId: 'stage'),
+          VisualBinding(role: 'value', columnId: 'count'),
+        ],
+        style: const <String, Object?>{
+          'stageOrder': <String>['Lead', 'Won'],
+        },
+      );
+      final columns = <QueryColumn>[
+        column('stage', 'text'),
+        column('count', 'integer'),
+      ];
+      final rows = const <List<TypedValue>>[
+        <TypedValue>[TextValue('Lead'), IntegerValue(0)],
+      ];
+
+      final completeMissingStage =
+          AdvancedVisualProjector.prepareAuthorizedBatch(
+                spec,
+                batch(columns, rows),
+              )
+              as EngineFailed<VisualData>;
+      expect(completeMissingStage.failure.code, 'invalidConfiguration');
+
+      final partial = AdvancedVisualProjector.prepareAuthorizedBatch(
+        spec,
+        batch(columns, rows, partial: true),
+      ) as EngineSuccess<VisualData>;
+      final points =
+          (partial.value.fields['series']! as List<Map<String, Object?>>)
+              .single['points']! as List<Map<String, Object?>>;
+      expect(partial.value.fields['state'], 'partial');
+      expect(points, hasLength(2));
+      expect(points.last['category'], 'Won');
+      expect(points.last['value'], isNull);
+      expect(points.last['missing'], isTrue);
+      expect(
+        partial.value.fields['warnings'],
+        contains(contains('declared funnel stages')),
+      );
+
+      final nullStageValue = AdvancedVisualProjector.prepareAuthorizedBatch(
+        spec,
+        batch(columns, const <List<TypedValue>>[
+          <TypedValue>[TextValue('Lead'), NullValue()],
+          <TypedValue>[TextValue('Won'), IntegerValue(1)],
+        ]),
+      ) as EngineSuccess<VisualData>;
+      final nullValuePoints =
+          (nullStageValue.value.fields['series']! as List<Map<String, Object?>>)
+              .single['points']! as List<Map<String, Object?>>;
+      expect(nullStageValue.value.fields['state'], 'ready');
+      expect(nullValuePoints.first['value'], isNull);
+      expect(
+        nullStageValue.value.fields['warnings'],
+        contains(contains('Missing funnel value')),
+      );
+
+      final invalidLabelSpec = visual(
+        type: 'funnel',
+        bindings: const <VisualBinding>[
+          VisualBinding(role: 'stage', columnId: 'stage'),
+          VisualBinding(role: 'value', columnId: 'count'),
+        ],
+        style: <String, Object?>{
+          'stageOrder': <String>[List<String>.filled(257, 'x').join()],
+        },
+      );
+      final invalidLabel = AdvancedVisualProjector.prepareAuthorizedBatch(
+        invalidLabelSpec,
+        batch(columns, rows),
+      ) as EngineFailed<VisualData>;
+      expect(invalidLabel.failure.code, 'invalidConfiguration');
+    });
 
     test('scatter omits null coordinates and rejects projection overflow', () {
       final spec = visual(

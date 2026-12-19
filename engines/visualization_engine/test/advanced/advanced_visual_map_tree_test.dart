@@ -44,6 +44,10 @@ void main() {
         AdvancedVisualFixtureProjector.prepare(regionSpec, input),
         isA<EngineFailed<VisualData>>(),
       );
+      final liveRegionResult =
+          AdvancedVisualProjector.prepareAuthorizedBatch(regionSpec, input)
+              as EngineFailed<VisualData>;
+      expect(liveRegionResult.failure.code, 'offlineGeometryUnavailable');
 
       final unverifiedRegionSpec = visual(
         type: 'map',
@@ -72,6 +76,13 @@ void main() {
         unknownRegion,
       ) as EngineFailed<VisualData>;
       expect(rejected.failure.code, 'offlineGeometryUnavailable');
+      final rejectedLiveRegion =
+          AdvancedVisualProjector.prepareAuthorizedBatch(
+                unverifiedRegionSpec,
+                unknownRegion,
+              )
+              as EngineFailed<VisualData>;
+      expect(rejectedLiveRegion.failure.code, 'offlineGeometryUnavailable');
     },
   );
 
@@ -122,6 +133,35 @@ void main() {
         '0.3',
         '1',
       });
+
+      final partial = AdvancedVisualProjector.prepareAuthorizedBatch(
+        spec,
+        batch(
+          <QueryColumn>[
+            column('amount', 'decimal'),
+            column('name', 'text'),
+            column('region', 'text'),
+          ],
+          const <List<TypedValue>>[
+            <TypedValue>[
+              DecimalValue('0.10'),
+              TextValue('A'),
+              TextValue('x|y'),
+            ],
+          ],
+          partial: true,
+        ),
+      ) as EngineSuccess<VisualData>;
+      final partialPoints =
+          (partial.value.fields['series']! as List<Map<String, Object?>>)
+              .single['points']! as List<Map<String, Object?>>;
+      expect(partial.value.fields['state'], 'partial');
+      expect(
+        partialPoints.every(
+          (point) => point['aggregationCompleteness'] == 'incomplete',
+        ),
+        isTrue,
+      );
     },
   );
 }

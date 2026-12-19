@@ -124,12 +124,12 @@ abstract final class ErrorAwareTabularProjectors {
       );
     }
     final first = pages.first;
-    if (first.queryPlanIdentity == null ||
-        (first.parentResults.isNotEmpty &&
-            first.transformPlanIdentity == null)) {
+    final isDerived = first.parentResults.isNotEmpty;
+    if ((isDerived && first.transformPlanIdentity == null) ||
+        (!isDerived && first.queryPlanIdentity == null)) {
       return EngineFailure(
         code: 'missing_page_plan_identity',
-        message: 'Pages require registered query-plan identities.',
+        message: 'Pages require a registered query or transform identity.',
       );
     }
     final refs = <String>{};
@@ -150,6 +150,9 @@ abstract final class ErrorAwareTabularProjectors {
               first.transformPlanIdentity?.pipelineId ||
           lease.transformPlanIdentity?.revision !=
               first.transformPlanIdentity?.revision ||
+          lease.transformPlanIdentity?.schemaVersion !=
+              first.transformPlanIdentity?.schemaVersion ||
+          !_sameParentResults(lease.parentResults, first.parentResults) ||
           lease.pageOrdinal != index ||
           (index > 0 &&
               (first.executionId == null ||
@@ -173,6 +176,17 @@ abstract final class ErrorAwareTabularProjectors {
       }
     }
     return null;
+  }
+
+  static bool _sameParentResults(
+    List<QueryResultRef> left,
+    List<QueryResultRef> right,
+  ) {
+    if (left.length != right.length) return false;
+    for (var index = 0; index < left.length; index++) {
+      if (left[index].value != right[index].value) return false;
+    }
+    return true;
   }
 
   static EngineResult<_CombinedPages> _combine(

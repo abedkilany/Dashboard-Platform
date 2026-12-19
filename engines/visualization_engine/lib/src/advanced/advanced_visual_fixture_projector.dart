@@ -12,6 +12,7 @@ import 'decomposition_visual_projector.dart';
 /// this output is marked fixture and must not be displayed as a live result.
 abstract final class AdvancedVisualFixtureProjector {
   static const pointBudget = 2000;
+  static const _warningBudget = 32;
 
   static EngineResult<VisualData> prepare(VisualSpec spec, QueryBatch batch) =>
       _project(spec, batch, state: 'fixture');
@@ -21,7 +22,11 @@ abstract final class AdvancedVisualFixtureProjector {
     QueryBatch batch, {
     required String state,
   }) {
-    final validation = AdvancedVisualRegistry.validateShape(spec, batch);
+    final validation = AdvancedVisualRegistry.validateShape(
+      spec,
+      batch,
+      rowBudget: pointBudget,
+    );
     if (!validation.isValid) return _failure(validation.issues.first);
     if (batch.rows.length > pointBudget) {
       return _error('limitExceeded', 'Point budget exceeded.');
@@ -109,12 +114,28 @@ abstract final class AdvancedVisualFixtureProjector {
       return _error(projected.code, projected.message);
     }
     final projectedPoints = (projected as AdvancedProjectionSuccess).points;
+    final outputState = state == 'ready' &&
+            projectedPoints.isEmpty &&
+            customVisual == null
+        ? 'empty'
+        : state;
     final points = projectedPoints
         .map((point) {
+          final safePoint = <String, Object?>{
+            for (final entry in point.entries)
+              if (!(incomplete &&
+                  spec.type == 'waterfall' &&
+                  entry.key == 'runningTotal'))
+                entry.key: entry.value,
+            if (incomplete && spec.type == 'waterfall')
+              'runningTotalCompleteness': 'incomplete',
+            if (incomplete && spec.type == 'decomposition_tree')
+              'aggregationCompleteness': 'incomplete',
+          };
           final rowIndex = point['sourceRow'];
-          if (rowIndex is! int) return point;
+          if (rowIndex is! int) return safePoint;
           return <String, Object?>{
-            ...point,
+            ...safePoint,
             'boundValues': TooltipAccessPolicy.projectBoundValues(
               spec: spec,
               batch: batch,
@@ -124,7 +145,7 @@ abstract final class AdvancedVisualFixtureProjector {
         })
         .toList(growable: false);
     if (points.isEmpty && customVisual == null) {
-      warnings.add('No rows are available for this visual.');
+      warnings.add('No plottable rows are available for this visual.');
     }
     return EngineResult<VisualData>.success(
       VisualData(
@@ -132,7 +153,7 @@ abstract final class AdvancedVisualFixtureProjector {
         fields: <String, Object?>{
           'chartSchema': 1,
           'kind': spec.type,
-          'state': state,
+          'state': outputState,
           'partial': incomplete,
           if (customVisual != null) 'customVisual': customVisual,
           'series': <Map<String, Object?>>[
@@ -144,10 +165,22 @@ abstract final class AdvancedVisualFixtureProjector {
               'points': points,
             },
           ],
-          'warnings': List<String>.unmodifiable(warnings),
+          'warnings': _boundedWarnings(warnings),
         },
       ),
     );
+  }
+
+  static List<String> _boundedWarnings(List<String> warnings) {
+    if (warnings.length <= _warningBudget) {
+      return List<String>.unmodifiable(warnings);
+    }
+    final visibleCount = _warningBudget - 1;
+    final omittedCount = warnings.length - visibleCount;
+    return List<String>.unmodifiable(<String>[
+      ...warnings.take(visibleCount),
+      '$omittedCount additional visual warnings were omitted.',
+    ]);
   }
 
   static EngineResult<VisualData> _failure(AdvancedVisualIssue issue) =>
