@@ -68,10 +68,13 @@ final class FileSqlServerTlsConsentAuditSink
       await lock.lock(FileLock.exclusive);
       context.checkActive();
       final file = File('${privateDirectory.path}${Platform.pathSeparator}tls-consent-audit.jsonl');
-      final sink = file.openWrite(mode: FileMode.append);
-      sink.writeln(jsonEncode(_record(event)));
-      await sink.flush();
-      await sink.close();
+      final auditFile = await file.open(mode: FileMode.append);
+      try {
+        await auditFile.writeString('${jsonEncode(_record(event))}\n');
+        await auditFile.flush();
+      } finally {
+        await auditFile.close();
+      }
       context.checkActive();
       return true;
     } on Object {
