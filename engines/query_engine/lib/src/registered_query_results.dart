@@ -3,25 +3,24 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'authorized_derived_result_evaluator.dart';
+import 'registered_query_execution.dart';
+import 'registered_query_derivation.dart';
+import 'registered_query_lineage.dart';
+import 'result_ownership_registry.dart';
 
-/// Authority checks are supplied by the serial composition root. It must
-/// reread the current source generation, each schema/grant/privacy tuple,
-/// model revision, principal/role, purpose and audience; DTO construction is
-/// never sufficient evidence.
 typedef ReauthorizeResultPage = Future<EngineResult<void>> Function(
   ResultPageLease page,
   OperationContext context,
 );
 
-/// Process-local registry for the R2 result-reference family. References are
-/// useful only while present here and while the injected current-authority
-/// resolver succeeds. The registry revokes stored refs on release or lost
-/// authority and never returns masked error cells through the legacy
-/// clean-result API. Derived registration stays blocked until a repository-
-/// backed current transform-plan resolver is composed.
-final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
+/// Process-local R2 registry with current authority and exact lineage.
+final class RegisteredQueryResults with ResultOwnershipOperations
+    implements ErrorAwareQueryResultsPort {
   RegisteredQueryResults({
     this.reauthorize,
+    this.execution,
+    this.derivedEvaluator,
     this.maxEntries = 128,
     this.maxBytes = 128 * 1024 * 1024,
   }) {
@@ -31,51 +30,124 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   }
 
   final ReauthorizeResultPage? reauthorize;
+  final RegisteredQueryExecution? execution;
+  final AuthorizedDerivedResultEvaluator? derivedEvaluator;
   final int maxEntries;
   final int maxBytes;
   final Random _random = Random.secure();
+  final RegisteredQueryLineage _lineage = const RegisteredQueryLineage();
   final Map<String, _StoredPage> _pages = {};
-  final Map<String, _ResultOwnership> _ownerships = {};
-  final Map<String, (String, String, String?)> _revocationOwners = {};
+  final ResultOwnershipRegistry _ownerships = ResultOwnershipRegistry();
+  @override
+  ResultOwnershipRegistry get ownershipRegistry => _ownerships;
+  final ResultRevocationOwners _revocationOwners = ResultRevocationOwners();
   final StreamController<QueryResultRevocation> _revocations =
       StreamController<QueryResultRevocation>.broadcast(sync: true);
   int _retainedBytes = 0;
   int get retainedBytes => _retainedBytes;
-
-  /// Registers only a current root provider/result page after a fresh
-  /// authorization decision. Derived page registration remains blocked until
-  /// the stored plan identity can be re-resolved against current project state.
+  /// Registers a reauthorized root provider page.
   Future<EngineResult<QueryResultRef>> registerCurrentPage(
     ResultPageLease page,
     OperationContext context,
-  ) async {
+  ) => _registerPage(page, context, allowDerived: false, requiresBoundPlan: false);
+
+  Future<EngineResult<QueryResultRef>> _registerExecutionPage(
+    ResultPageLease page,
+    OperationContext context,
+  ) => _registerPage(page, context, allowDerived: false, requiresBoundPlan: true);
+
+  Future<EngineResult<QueryResultRef>> _registerDerivedPage(
+    ResultPageLease page,
+    OperationContext context,
+  ) => _registerPage(page, context, allowDerived: true, requiresBoundPlan: false);
+
+  Future<EngineResult<QueryResultRef>> _registerPage(
+    ResultPageLease page,
+    OperationContext context, {
+    required bool allowDerived,
+    required bool requiresBoundPlan,
+  }) async {
     try {
       context.checkActive();
+      final initialScope = List<String>.unmodifiable(context.sourceScope);
       final now = DateTime.now().toUtc();
+      List<ResultPageLease>? parents;
+      if ((!allowDerived &&
+              (page.parentResults.isNotEmpty || page.transformPlanIdentity != null)) ||
+          (allowDerived && page.parentResults.isEmpty) ||
+          (requiresBoundPlan && page.queryPlanIdentity == null)) {
+        return _denied('result.registration_denied');
+      }
       if (_pages.containsKey(page.ref.value) ||
-          !_matchesContext(page, context) ||
+          !_lineage.matchesContext(page, context) ||
           (page.intent != ResultReadIntent.importData &&
-              page.queryPlanIdentity == null) ||
+              page.queryPlanIdentity == null && page.transformPlanIdentity == null) ||
           (page.parentResults.isNotEmpty &&
               page.transformPlanIdentity == null) ||
           !page.expiresAt.isAfter(now) ||
           page.expiresAt.isAfter(now.add(const Duration(minutes: 5))) ||
-          page.expiresAt.isAfter(context.deadlineUtc) ||
-          page.parentResults.isNotEmpty) {
+          page.expiresAt.isAfter(context.deadlineUtc)) {
         return _denied('result.registration_denied');
       }
+      if (page.parentResults.isNotEmpty) {
+        parents = await _lineage.resolveParents(
+          child: page, context: context, resolveCurrent: resolveCurrentResultPage,
+        );
+        if (parents == null) return _denied('result.derived_parent_unavailable');
+      }
       final authority = reauthorize;
-      if (authority == null ||
-          await authority(page, context) is! EngineSuccess<void>) {
+      if (!requiresBoundPlan && (authority == null ||
+          await authority(page, context) is! EngineSuccess<void>)) {
         return _denied('result.current_authority_unavailable');
       }
+      final planIdentity = page.queryPlanIdentity;
+      final executor = execution;
+      if (requiresBoundPlan && (planIdentity == null || executor == null)) {
+        return _denied('result.query_plan_unavailable');
+      }
+      if (planIdentity != null && executor != null &&
+          await executor.reauthorizeResultIdentity(
+            page: page, context: context, requireBoundPlan: requiresBoundPlan,
+          ) is! EngineSuccess<void>) {
+        return _denied('result.query_plan_unavailable');
+      }
       context.checkActive();
+      if (!_sameStringList(initialScope, context.sourceScope) ||
+          _pages.containsKey(page.ref.value) || !_lineage.matchesContext(page, context)) {
+        return _denied('result.registration_denied');
+      }
+      if (parents != null) {
+        final after = await _lineage.resolveParents(
+          child: page, context: context, resolveCurrent: resolveCurrentResultPage,
+        );
+        if (after == null || !_lineage.sameParents(parents, after)) {
+          return _denied('result.derived_parent_changed');
+        }
+      }
+      context.checkActive();
+      if (_pages.containsKey(page.ref.value) ||
+          !_sameStringList(initialScope, context.sourceScope) ||
+          !_lineage.matchesContext(page, context)) {
+        return _denied('result.registration_denied');
+      }
       _evictExpired(DateTime.now().toUtc());
+      if (!page.expiresAt.isAfter(DateTime.now().toUtc()) ||
+          (parents != null && parents.any((parent) {
+            final current = _pages[parent.ref.value];
+            return current == null || !identical(current.page, parent) ||
+                !current.page.expiresAt.isAfter(DateTime.now().toUtc());
+          }))) {
+        return _denied('result.registration_denied');
+      }
       final bytes = page.page.measuredBytes;
       if (_pages.length >= maxEntries || bytes > maxBytes - _retainedBytes) {
         return _denied('result.registry_capacity_exceeded');
       }
-      _pages[page.ref.value] = _StoredPage(page: page);
+      final stored = _StoredPage(page: page, requiresBoundPlan: requiresBoundPlan);
+      _pages[page.ref.value] = stored;
+      for (final parent in page.parentResults) {
+        _pages[parent.value]?.children.add(page.ref.value);
+      }
       _retainedBytes += bytes;
       return EngineResult.success(page.ref);
     } on Object {
@@ -83,19 +155,32 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
     }
   }
 
+  DateTime _derivedExpiry(List<QueryResultRef> parents, OperationContext context) {
+    var expiry = DateTime.now().toUtc().add(const Duration(seconds: 30));
+    if (context.deadlineUtc.isBefore(expiry)) expiry = context.deadlineUtc;
+    for (final parent in parents) {
+      final stored = _pages[parent.value];
+      if (stored == null) return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+      if (stored.page.expiresAt.isBefore(expiry)) expiry = stored.page.expiresAt;
+    }
+    return expiry;
+  }
+
   @override
   Stream<EngineResult<QueryResultRef>> executeWithProvenance(
     AuthorizedPlan plan,
     OperationContext context,
   ) async* {
-    // Plan issuance and provider transport still require the serial B01
-    // resolver; this registry does not treat an opaque-shaped caller DTO as a
-    // registered plan.
-    context.checkActive();
-    yield const EngineResult.failure(EngineFailure(
-      code: 'query.plan_registry_unavailable',
-      message: 'Authorized query plan resolution is unavailable.',
-    ));
+    final executor = execution;
+    if (executor == null) {
+      context.checkActive();
+      yield const EngineResult.failure(EngineFailure(
+        code: 'query.plan_registry_unavailable',
+        message: 'Authorized query plan resolution is unavailable.',
+      ));
+      return;
+    }
+    yield* executor.execute(plan, context, _registerExecutionPage);
   }
 
   @override
@@ -107,8 +192,7 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
     if (page is! EngineSuccess<ResultPageLease>) {
       return EngineResult.failure((page as EngineFailed<ResultPageLease>).failure);
     }
-    // R1 provenance cannot represent R2 database, purpose/audience and
-    // error-page lineage without loss. Never downgrade an R2 lease.
+    // R1 cannot represent R2 lineage without loss.
     return _denied('result.r1_lineage_unrepresentable');
   }
 
@@ -119,25 +203,76 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   ) async {
     context.checkActive();
     final stored = _pages[ref.value];
-    if (stored == null || !_matchesContext(stored.page, context) ||
-        !stored.page.expiresAt.isAfter(DateTime.now().toUtc())) {
-      _revokeTree(ref.value, QueryResultRevocationReason.expired);
+    if (stored == null || !_lineage.matchesContext(stored.page, context)) {
+      // A reference is not authority. In particular, a caller with a forged
+      // or mismatched context must not be able to revoke the owner's entry.
+      return _denied('result.reference_unavailable');
+    }
+    if (!stored.page.expiresAt.isAfter(DateTime.now().toUtc())) {
+      _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.expired);
       return _denied('result.reference_unavailable');
     }
     final authority = reauthorize;
-    if (authority == null ||
-        await authority(stored.page, context) is! EngineSuccess<void>) {
-      _revokeTree(ref.value, QueryResultRevocationReason.grantChanged);
+    final authorized = stored.requiresBoundPlan || authority != null &&
+        await authority(stored.page, context) is EngineSuccess<void>;
+    // The async authority callback may race with release and reuse of the
+    // same opaque ref. Never apply its answer to a different registry entry.
+    if (!_isCurrent(ref.value, stored)) {
+      return _denied('result.reference_unavailable');
+    }
+    if (!authorized) {
+      _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.grantChanged);
       return _denied('result.current_authority_unavailable');
+    }
+    final queryIdentity = stored.page.queryPlanIdentity;
+    final executor = execution;
+    if (queryIdentity != null && executor != null) {
+      final currentPlan = await executor.reauthorizeResultIdentity(
+        page: stored.page, context: context,
+        requireBoundPlan: stored.requiresBoundPlan,
+      );
+      if (!_isCurrent(ref.value, stored) || currentPlan is! EngineSuccess<void>) {
+        _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.profileChanged);
+        return _denied('result.query_plan_unavailable');
+      }
+    }
+    if (stored.requiresBoundPlan && (queryIdentity == null || executor == null)) {
+      _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.profileChanged);
+      return _denied('result.query_plan_unavailable');
+    }
+    final transformIdentity = stored.page.transformPlanIdentity;
+    if (transformIdentity != null) {
+      final evaluator = derivedEvaluator;
+      if (evaluator == null) {
+        _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.profileChanged);
+        return _denied('result.transform_plan_unavailable');
+      }
+      final currentPlan = await evaluator.pipelineResolver.resolve(
+        transformIdentity.pipelineId,
+        expectedRevision: transformIdentity.revision,
+        context: context,
+      );
+      if (!_isCurrent(ref.value, stored) ||
+          currentPlan is! EngineSuccess<StoredTransformPipeline> ||
+          currentPlan.value.identity.schemaVersion != transformIdentity.schemaVersion ||
+          currentPlan.value.identity.revision != transformIdentity.revision) {
+        _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.profileChanged);
+        return _denied('result.transform_plan_unavailable');
+      }
     }
     for (final parent in stored.page.parentResults) {
       final result = await resolveCurrentResultPage(parent, context);
       if (result is! EngineSuccess<ResultPageLease>) {
-        _revokeTree(ref.value, QueryResultRevocationReason.profileChanged);
+        _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.profileChanged);
         return _denied('result.parent_authority_unavailable');
       }
     }
     context.checkActive();
+    if (!_isCurrent(ref.value, stored) ||
+        !stored.page.expiresAt.isAfter(DateTime.now().toUtc())) {
+      _revokeIfCurrent(ref.value, stored, QueryResultRevocationReason.expired);
+      return _denied('result.reference_unavailable');
+    }
     return EngineResult.success(stored.page);
   }
 
@@ -155,9 +290,7 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   @override
   Stream<QueryResultRevocation> watchRevocations(OperationContext context) =>
       _revocations.stream.where((event) {
-        final owner = _revocationOwners[event.ref.value];
-        return owner != null && owner.$1 == context.projectId &&
-            owner.$2 == context.principalId && owner.$3 == context.roleId;
+        return _revocationOwners.matches(event, context);
       });
 
   @override
@@ -167,61 +300,11 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   ) async {
     final stored = _pages[ref.value];
     if (stored == null) return const EngineResult.success(null);
-    if (!_matchesContext(stored.page, context)) {
+    if (!_lineage.matchesContext(stored.page, context)) {
       return _denied('result.reference_unavailable');
     }
     _revokeTree(ref.value, QueryResultRevocationReason.released);
     return const EngineResult.success(null);
-  }
-
-  @override
-  Future<EngineResult<QueryResultOwnershipRef>> retainResultOwnership(
-    QueryResultRef ref,
-    OperationContext context,
-  ) async {
-    final resolved = await resolveCurrentResultPage(ref, context);
-    if (resolved is! EngineSuccess<ResultPageLease>) {
-      return EngineResult<QueryResultOwnershipRef>.failure(
-        (resolved as EngineFailed<ResultPageLease>).failure,
-      );
-    }
-    _ownerships.removeWhere(
-      (_, ownership) => !ownership.expiresAt.isAfter(DateTime.now().toUtc()),
-    );
-    if (_ownerships.length >= 4096) {
-      return _denied('result.ownership_capacity_exceeded');
-    }
-    final key = _newOwnershipKey();
-    _ownerships[key] = _ResultOwnership(
-      resultRef: ref.value,
-      projectId: context.projectId!,
-      principalId: context.principalId!,
-      roleId: context.roleId,
-      modelRevision: context.modelRevision!,
-      sourceScope: List<String>.unmodifiable(context.sourceScope),
-      expiresAt: resolved.value.expiresAt,
-    );
-    return EngineResult<QueryResultOwnershipRef>.success(
-      QueryResultOwnershipRef(key),
-    );
-  }
-
-  @override
-  Future<EngineResult<void>> releaseResultOwnership(
-    QueryResultOwnershipRef ownership,
-    OperationContext context,
-  ) async {
-    final retained = _ownerships[ownership.value];
-    if (retained == null) return const EngineResult<void>.success(null);
-    if (retained.projectId != context.projectId ||
-        retained.principalId != context.principalId ||
-        retained.roleId != context.roleId ||
-        retained.modelRevision != context.modelRevision ||
-        !_sameStringList(retained.sourceScope, context.sourceScope)) {
-      return _denied('result.ownership_scope_mismatch');
-    }
-    _ownerships.remove(ownership.value);
-    return const EngineResult<void>.success(null);
   }
 
   @override
@@ -232,75 +315,35 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
     OperationContext context,
   ) async* {
     context.checkActive();
-    if (declaredInputs.isEmpty || plan.schemaVersion != 2 ||
-        planIdentity.schemaVersion != plan.schemaVersion ||
-        planIdentity.revision != plan.revision ||
-        declaredInputs.length > 64 ||
-        declaredInputs.values.any((refs) => refs.length != 1)) {
+    final validatedInputs = RegisteredQueryDerivation.snapshotInputs(
+      identity: planIdentity, plan: plan, declaredInputs: declaredInputs,
+    );
+    if (validatedInputs is! EngineSuccess<Map<String, List<QueryResultRef>>>) {
+      yield EngineResult.failure((validatedInputs as
+          EngineFailed<Map<String, List<QueryResultRef>>>).failure);
+      return;
+    }
+    final evaluator = derivedEvaluator;
+    if (evaluator == null) {
       yield const EngineResult.failure(EngineFailure(
-        code: 'result.derivation_unavailable',
+        code: 'result.transform_plan_unregistered',
         message: 'Authorized result derivation is unavailable.',
       ));
       return;
     }
-    final declared = plan.declaredInputs.toSet();
-    final supplied = declaredInputs.keys.toSet();
-    final sourceRefs = <String>{
-      for (final step in plan.steps)
-        for (final reference in step.inputRefs)
-          if (reference.kind == TransformInputKind.source) reference.id,
-    };
-    if (declared.length != plan.declaredInputs.length ||
-        declared.length != supplied.length ||
-        !declared.containsAll(supplied) ||
-        sourceRefs.length != declared.length ||
-        !sourceRefs.containsAll(declared)) {
-      yield const EngineResult.failure(EngineFailure(
-        code: 'result.declared_inputs_mismatch',
-        message: 'Authorized result inputs are unavailable.',
-      ));
-      return;
-    }
-    final authorizedInputs = <String, ResultPageLease>{};
-    ResultReadIntent? inputIntent;
-    for (final entry in declaredInputs.entries) {
-      final result = await resolveCurrentResultPage(entry.value.single, context);
-      if (result is! EngineSuccess<ResultPageLease> ||
-          result.value.intent == ResultReadIntent.preview ||
-          (inputIntent != null && inputIntent != result.value.intent)) {
-        yield const EngineResult.failure(EngineFailure(
-          code: 'result.derivation_authority_unavailable',
-          message: 'Authorized result inputs are unavailable.',
-        ));
-        return;
-      }
-      inputIntent = result.value.intent;
-      authorizedInputs[entry.key] = result.value;
-    }
-    if (authorizedInputs.length != declared.length) {
-      yield const EngineResult.failure(EngineFailure(
-        code: 'result.declared_inputs_mismatch',
-        message: 'Authorized result inputs are unavailable.',
-      ));
-      return;
-    }
-    // A caller-supplied immutable identity is not proof that its pipeline is
-    // still current. The serial composition needs a repository-backed plan
-    // resolver before this result registry may issue derived references.
-    yield const EngineResult.failure(EngineFailure(
-      code: 'result.transform_plan_unregistered',
-      message: 'Authorized result derivation is unavailable.',
-    ));
-  }
-
-  bool _matchesContext(ResultPageLease page, OperationContext context) {
-    final sources = page.schemas.map((item) => item.generation.sourceId!).toSet();
-    return context.projectId == page.projectId &&
-        context.principalId == page.principalId &&
-        context.roleId == page.roleId &&
-        context.modelRevision == page.modelRevision &&
-        context.sourceScope.toSet().length == context.sourceScope.length &&
-        context.sourceScope.toSet().containsAll(sources);
+    final issuer = RegisteredQueryDerivation(
+      evaluator: evaluator,
+      registerPage: _registerDerivedPage,
+      resolveExpiry: _derivedExpiry,
+    );
+    final result = await issuer.derive(
+      identity: planIdentity,
+      plan: plan,
+      declaredInputs: validatedInputs.value,
+      results: this,
+      context: context,
+    );
+    yield result;
   }
 
   void _evictExpired(DateTime nowUtc) {
@@ -316,16 +359,9 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
   void _revokeTree(String value, QueryResultRevocationReason reason) {
     final stored = _pages.remove(value);
     if (stored == null) return;
-    _ownerships.removeWhere((_, ownership) => ownership.resultRef == value);
+    _ownerships.removeForResult(value);
     _retainedBytes -= stored.page.page.measuredBytes;
-    _revocationOwners[value] = (
-      stored.page.projectId,
-      stored.page.principalId,
-      stored.page.roleId,
-    );
-    while (_revocationOwners.length > 4096) {
-      _revocationOwners.remove(_revocationOwners.keys.first);
-    }
+    _revocationOwners.record(value, stored.page);
     _revocations.add(QueryResultRevocation(
       ref: stored.page.ref,
       reason: reason,
@@ -338,50 +374,26 @@ final class RegisteredQueryResults implements ErrorAwareQueryResultsPort {
     }
   }
 
+  bool _isCurrent(String value, _StoredPage expected) =>
+      identical(_pages[value], expected);
+
+  void _revokeIfCurrent(
+    String value,
+    _StoredPage expected,
+    QueryResultRevocationReason reason,
+  ) {
+    if (_isCurrent(value, expected)) _revokeTree(value, reason);
+  }
+
   EngineResult<T> _denied<T>(String code) => EngineResult.failure(
     EngineFailure(code: code, message: 'Current query result authority is unavailable.'),
   );
 
-  String _newOwnershipKey() {
-    String key;
-    do {
-      key = base64UrlEncode(
-        List<int>.generate(32, (_) => _random.nextInt(256)),
-      ).replaceAll('=', '');
-    } while (_ownerships.containsKey(key));
-    return key;
-  }
-
-  bool _sameStringList(List<String> left, List<String> right) =>
-      left.length == right.length &&
-      List<bool>.generate(
-        left.length,
-        (index) => left[index] == right[index],
-      ).every((same) => same);
 }
 
 final class _StoredPage {
-  _StoredPage({required this.page});
+  _StoredPage({required this.page, this.requiresBoundPlan = false});
   final ResultPageLease page;
+  final bool requiresBoundPlan;
   final Set<String> children = <String>{};
-}
-
-final class _ResultOwnership {
-  const _ResultOwnership({
-    required this.resultRef,
-    required this.projectId,
-    required this.principalId,
-    required this.roleId,
-    required this.modelRevision,
-    required this.sourceScope,
-    required this.expiresAt,
-  });
-
-  final String resultRef;
-  final String projectId;
-  final String principalId;
-  final String? roleId;
-  final int modelRevision;
-  final List<String> sourceScope;
-  final DateTime expiresAt;
 }

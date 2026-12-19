@@ -152,8 +152,34 @@ void main() {
         resolveCurrentAuthority: evidence.resolve);
     await cache.put(key, batch(), grants: [port.ref], context: context(key));
     expect(await cache.get(key, grants: [port.ref], context: context(key)), isNotNull);
-    expect(port.resolveCalls, 2);
+    expect(port.resolveCalls, 4);
     expect(evidence.resolveCalls, 2);
+  });
+
+  test('rechecks the original grant after schema and privacy resolution', () async {
+    final key = scope();
+    final port = _CurrentGrantPort(_grant(key));
+    final evidence = _CurrentCacheAuthority(key);
+    evidence.onResolve = () => port.revoked = true;
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: evidence.resolve);
+    await expectLater(cache.put(key, batch(), grants: [port.ref], context: context(key)),
+        throwsStateError);
+    expect(port.resolveCalls, 2);
+  });
+
+  test('binds grant refs before an awaited authority resolver', () async {
+    final key = scope();
+    final port = _CurrentGrantPort(_grant(key));
+    final evidence = _CurrentCacheAuthority(key);
+    final callerRefs = <PermissionGrantRef>[port.ref];
+    evidence.onResolve = callerRefs.clear;
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: evidence.resolve);
+    await cache.put(key, batch(), grants: callerRefs, context: context(key));
+    expect(cache.length, 1);
+    expect(callerRefs, isEmpty);
+    expect(port.resolveCalls, 2);
   });
 
   test('requires current schema and privacy evidence on every hit', () async {
@@ -205,6 +231,7 @@ final class _CurrentGrantPort implements PermissionAuthorizationPort {
   PermissionGrantSnapshot snapshot;
   bool revoked = false;
   int resolveCalls = 0;
+  void Function()? onResolve;
   PermissionGrantRef get ref => snapshot.ref;
 
   @override
@@ -216,6 +243,7 @@ final class _CurrentGrantPort implements PermissionAuthorizationPort {
   Future<EngineResult<PermissionGrantSnapshot>> resolveCurrentGrant(
       PermissionGrantRef grant, OperationContext context) async {
     resolveCalls++;
+    onResolve?.call();
     if (revoked) {
       return const EngineResult.failure(
         EngineFailure(code: 'revoked', message: 'revoked'),
