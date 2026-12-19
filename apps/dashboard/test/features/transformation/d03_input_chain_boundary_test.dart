@@ -1,8 +1,5 @@
 // Authored D04-facing boundary cases; do not run in this source-only session.
-import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:dashboard_query_engine/src/authorized_derived_result_evaluator.dart';
-import 'package:dashboard_query_engine/src/current_transform_pipeline_resolver.dart';
-import 'package:dashboard_query_engine/src/registered_query_derivation.dart';
+import 'package:dashboard_query_engine/query_engine.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -31,23 +28,23 @@ void main() {
           chain.map((page) => page.ref).toList());
     });
 
-    test('rejects a 257th declared input page at the D03 derivation boundary', () {
-      final refs = List<QueryResultRef>.generate(
-        257,
-        (index) => QueryResultRef('opaque_result_reference_${index.toString().padLeft(3, '0')}'),
-      );
-      final stored = _storedPipeline();
-      final snapshot = RegisteredQueryDerivation.snapshotInputs(
-        identity: stored.identity,
-        plan: stored.plan,
-        declaredInputs: {'source-1': refs},
+    test('rejects a 257th declared input page before resolving any page', () async {
+      final chain = _chain(257);
+      final fixture = _fixture(chain);
+      final result = await fixture.evaluator.deriveAuthorized(
+        identity: fixture.stored.identity,
+        callerPlan: fixture.stored.plan,
+        declaredInputs: {'source-1': chain},
+        results: fixture.results,
+        context: _context(),
       );
 
-      expect(snapshot, isA<EngineFailed<Map<String, List<QueryResultRef>>>>());
+      expect(result, isA<EngineFailed<DerivedResultDraft>>());
       expect(
-        (snapshot as EngineFailed<Map<String, List<QueryResultRef>>>).failure.code,
+        (result as EngineFailed<DerivedResultDraft>).failure.code,
         'result.input_page_shape_unsupported',
       );
+      expect(fixture.results.resolveCalls, 0);
     });
 
     test('rejects reordered pages and broken cursor identity before D04 evaluation', () async {
@@ -251,8 +248,10 @@ final class _Results implements ErrorAwareQueryResultsPort {
       : _pages = {for (final page in pages) page.ref.value: page};
   final Map<String, ResultPageLease> _pages;
   final CancellationToken? cancelAfterResolve;
+  int resolveCalls = 0;
   @override
   Future<EngineResult<ResultPageLease>> resolveCurrentResultPage(QueryResultRef ref, OperationContext context) async {
+    resolveCalls++;
     final page = _pages[ref.value];
     cancelAfterResolve?.cancel();
     return page == null
