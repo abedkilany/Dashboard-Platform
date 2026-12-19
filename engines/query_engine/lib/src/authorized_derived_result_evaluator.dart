@@ -35,18 +35,17 @@ final class DerivedResultDraft {
 final class AuthorizedDerivedResultEvaluator {
   const AuthorizedDerivedResultEvaluator({
     required this.pipelineResolver,
-    required this.results,
     required this.transformation,
   });
 
   final RepositoryCurrentTransformPipelineResolver pipelineResolver;
-  final ErrorAwareQueryResultsPort results;
   final ErrorAwareTransformationPort transformation;
 
   Future<EngineResult<DerivedResultDraft>> deriveAuthorized({
     required TransformPlanIdentity identity,
     required TransformPlan callerPlan,
     required Map<String, List<ResultPageLease>> declaredInputs,
+    required ErrorAwareQueryResultsPort results,
     required OperationContext context,
   }) async {
     try {

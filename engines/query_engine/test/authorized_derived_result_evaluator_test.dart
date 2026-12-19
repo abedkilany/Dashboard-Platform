@@ -14,13 +14,13 @@ void main() {
       pipelineResolver: RepositoryCurrentTransformPipelineResolver(
         repository: _Repository(stored),
       ),
-      results: results,
       transformation: _Transformation(),
     );
     final result = await evaluator.deriveAuthorized(
       identity: stored.identity,
       callerPlan: _plan(operator: 'filter'),
       declaredInputs: const {},
+      results: results,
       context: _context(),
     );
     expect(result, isA<EngineFailed<DerivedResultDraft>>());
@@ -37,13 +37,13 @@ void main() {
       pipelineResolver: RepositoryCurrentTransformPipelineResolver(
         repository: _Repository(stored),
       ),
-      results: results,
       transformation: _Transformation(),
     );
     final result = await evaluator.deriveAuthorized(
       identity: stored.identity,
       callerPlan: _plan(operator: 'select'),
       declaredInputs: const {},
+      results: results,
       context: _context(),
     );
     expect(result, isA<EngineFailed<DerivedResultDraft>>());
