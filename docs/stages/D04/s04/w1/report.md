@@ -1,0 +1,53 @@
+# D04/W02/S04 W1 worker report
+
+**Status: PARTIAL — source coverage exists; tests are authored and NOT RUN.**
+
+## Anchor and ownership
+
+- Branch: `d04/W02/s04/w1`; pinned parent: `106ec2e694ef20c6d9e50449b5062eb1af9b0ab6`.
+- External ownership manifest: `/workspace/scratch/D04-W02-S04-ownership.json`, SHA-256 `bf3a0aca466b61cc05fb5bf3af101644a4d010728067dc9384cf1ab72c8ea913`.
+- Initial worktree was clean at the pinned parent. The assignment covers the basic transformation sources, basic tests, transformation barrel, and this report only.
+
+## F018–F025 and F033
+
+The existing basic operators and error-aware adapters were reviewed against the
+S01–S03 contracts. F018–F024 retain stable-ID projection/rename, typed
+predicates, deterministic sorting, exact null handling/conversion and bounded
+distinct behavior. F025 discovers invalid typed cells and preserves supplied
+cell error markers in a safe side channel. This pass found no justified source
+rewrite for these implementations.
+
+F033's existing `ErrorAwareTransformationAdapter.profileErrorAware` implements
+the shared `QualityReportTransformationPort` and returns
+`EngineResult<QualityReportResult>`, with complete input mapped to `sampled =
+false` and partial/continued input mapped to `sampled = true`. It keeps the
+quality report as its own typed result; it is not converted to `QueryBatch`.
+The basic structured handler factory intentionally has no page-producing
+`profile` binding. D03's S04 checkpoint independently states that typed
+quality-report output has no D03 registration path. Therefore F033 has a D04
+typed operation but remains integration-partial.
+
+This pass adds focused authored cases for complete and empty profiles, sampled
+continuations, missing/duplicate/empty selections, invalid distinct/example
+caps, nullable versus non-nullable nulls, zero allowed issue examples, typed
+success/failure results and redacted quality output. Prior operator and
+contract cases remain in place. No implementation, analyzer, formatter, test,
+build, application, database/provider or Actions command was run.
+
+## D03 integration requirement
+
+D03 should accept the D04 `QualityReportTransformationPort` operation on an
+already-authorized `ErrorAwareResultPage` and register its
+`QualityReportResult` through a typed derived-result path. The registration
+must bind the report to the authorized parent result reference and stored
+transformation plan/revision, preserve current authority and lineage checks,
+and return a typed report reference/result to the caller. It must not encode
+the report as a `QueryBatch`, issue a result reference from this worker, or
+weaken existing page/result validation. D03's current S04 report records that
+this registration path is absent; no D03 files were changed here.
+
+## Verification and limits
+
+- Authored tests: `engines/transformation_engine/test/basic/distinct_quality_test.dart` and `engines/transformation_engine/test/basic/quality_report_result_test.dart` — **NOT RUN**.
+- Ownership guard and `git diff --check` results are recorded in the worker handoff after commit.
+- No stage acceptance or runtime behavior is claimed. D03 typed report registration and architect review remain outstanding.

@@ -178,6 +178,124 @@ void main() {
       expect(report.errorReasons, isEmpty);
     });
 
+    test('marks a complete input as full and profiles an empty input', () {
+      final complete = BasicDistinctQuality.analyzeQuality(
+        input: batch(columns: integerColumn, rows: integerRows),
+        columnIds: const <String>['n'],
+        context: context(),
+      );
+      expect(complete.sampled, isFalse);
+      expect(complete.rowCount, 1);
+      expect(complete.columns.single.distinctCount, 1);
+
+      final empty = BasicDistinctQuality.analyzeQuality(
+        input: batch(columns: integerColumn, rows: const <List<TypedValue>>[]),
+        columnIds: const <String>['n'],
+        context: context(),
+      );
+      expect(empty.sampled, isFalse);
+      expect(empty.rowCount, 0);
+      expect(empty.columns.single.rowCount, 0);
+      expect(empty.columns.single.nullCount, 0);
+      expect(empty.columns.single.distinctCount, 0);
+      expect(empty.columns.single.errorCount, 0);
+      expect(empty.issues, isEmpty);
+    });
+
+    test('rejects empty, missing, duplicate, and out-of-budget selections', () {
+      final input = batch(columns: integerColumn, rows: integerRows);
+      for (final ids in <List<String>>[
+        const <String>[],
+        const <String>['missing'],
+        const <String>['n', 'n'],
+      ]) {
+        expect(
+          () => BasicDistinctQuality.analyzeQuality(
+            input: input,
+            columnIds: ids,
+            context: context(),
+          ),
+          throwsA(isA<BasicOperatorFailure>()),
+        );
+      }
+      for (final cap in <int>[0, 101]) {
+        expect(
+          () => BasicDistinctQuality.analyzeQuality(
+            input: input,
+            columnIds: const <String>['n'],
+            context: context(),
+            maxDistinctValues: cap,
+          ),
+          throwsA(isA<BasicOperatorFailure>()),
+        );
+      }
+      expect(
+        () => BasicDistinctQuality.analyzeQuality(
+          input: input,
+          columnIds: const <String>['n'],
+          context: context(),
+          maxIssueRecords: 513,
+        ),
+        throwsA(isA<BasicOperatorFailure>()),
+      );
+    });
+
+    test('distinguishes nullable nulls from non-nullable violations', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'optional', name: 'Optional', logicalType: 'text'),
+          QueryColumn(
+            id: 'required',
+            name: 'Required',
+            logicalType: 'integer',
+            nullable: false,
+          ),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[NullValue(), NullValue()],
+        ],
+      );
+      final report = BasicDistinctQuality.analyzeQuality(
+        input: input,
+        columnIds: const <String>['optional', 'required'],
+        context: context(),
+      );
+
+      expect(report.columns[0].nullCount, 1);
+      expect(report.columns[0].errorCount, 0);
+      expect(report.columns[1].nullCount, 1);
+      expect(report.columns[1].errorCount, 1);
+      expect(report.columns[1].errorReasons, const <String, int>{
+        'non_nullable_null': 1,
+      });
+      expect(report.issues.single.code, 'non_nullable_null');
+    });
+
+    test(
+      'zero issue allowance preserves error counts when examples are disabled',
+      () {
+        final input = batch(
+          columns: integerColumn,
+          rows: const <List<TypedValue>>[
+            <TypedValue>[TextValue('bad-1')],
+            <TypedValue>[TextValue('bad-2')],
+          ],
+        );
+        final report = BasicDistinctQuality.analyzeQuality(
+          input: input,
+          columnIds: const <String>['n'],
+          context: context(),
+          maxIssueRecords: 0,
+        );
+        expect(report.columns.single.errorCount, 2);
+        expect(report.columns.single.errorReasons, const <String, int>{
+          'type_mismatch': 2,
+        });
+        expect(report.issues, isEmpty);
+        expect(report.issuesTruncated, isTrue);
+      },
+    );
+
     test('rejects invalid side-channel markers and fails on overflow', () {
       final input = batch(
         columns: const <QueryColumn>[
