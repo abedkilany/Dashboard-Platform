@@ -168,6 +168,20 @@ void main() {
     expect(port.resolveCalls, 2);
   });
 
+  test('binds grant refs before an awaited authority resolver', () async {
+    final key = scope();
+    final port = _CurrentGrantPort(_grant(key));
+    final evidence = _CurrentCacheAuthority(key);
+    final callerRefs = <PermissionGrantRef>[port.ref];
+    evidence.onResolve = callerRefs.clear;
+    final cache = ScopedQueryCache(authorization: port,
+        resolveCurrentAuthority: evidence.resolve);
+    await cache.put(key, batch(), grants: callerRefs, context: context(key));
+    expect(cache.length, 1);
+    expect(callerRefs, isEmpty);
+    expect(port.resolveCalls, 2);
+  });
+
   test('requires current schema and privacy evidence on every hit', () async {
     final key = scope();
     final port = _CurrentGrantPort(_grant(key));

@@ -216,8 +216,9 @@ final class ScopedQueryCache {
     required OperationContext context,
     DateTime? nowUtc,
   }) async {
-    await _requireCurrentGrants(scope, grants, context, nowUtc);
-    await _requireCurrentSchemaAndPrivacy(scope, grants, context, nowUtc);
+    final boundGrants = List<PermissionGrantRef>.unmodifiable(grants);
+    await _requireCurrentGrants(scope, boundGrants, context, nowUtc);
+    await _requireCurrentSchemaAndPrivacy(scope, boundGrants, context, nowUtc);
     return _get(scope, nowUtc: nowUtc);
   }
 
@@ -231,8 +232,9 @@ final class ScopedQueryCache {
     required OperationContext context,
     DateTime? nowUtc,
   }) async {
-    await _requireCurrentGrants(scope, grants, context, nowUtc);
-    await _requireCurrentSchemaAndPrivacy(scope, grants, context, nowUtc);
+    final boundGrants = List<PermissionGrantRef>.unmodifiable(grants);
+    await _requireCurrentGrants(scope, boundGrants, context, nowUtc);
+    await _requireCurrentSchemaAndPrivacy(scope, boundGrants, context, nowUtc);
     _put(scope, batch, nowUtc: nowUtc);
   }
 
