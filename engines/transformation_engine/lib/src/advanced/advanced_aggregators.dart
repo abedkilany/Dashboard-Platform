@@ -27,6 +27,7 @@ final class GroupAccumulator {
         : row[resolved.sourceIndex!];
     switch (spec.operation) {
       case 'countRows':
+      case 'countListItems':
         counts[index]++;
         break;
       case 'countValues':
@@ -60,7 +61,8 @@ final class GroupAccumulator {
 
   TypedValue result(int index, ResolvedAggregate resolved) =>
       switch (resolved.spec.operation) {
-        'countRows' || 'countValues' => IntegerValue(counts[index]),
+        'countRows' || 'countValues' || 'countListItems' =>
+          IntegerValue(counts[index]),
         'sum' => sums[index] ?? const NullValue(),
         'min' || 'max' => extrema[index] ?? const NullValue(),
         _ => const NullValue(),

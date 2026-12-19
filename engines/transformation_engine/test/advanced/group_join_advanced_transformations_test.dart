@@ -457,6 +457,102 @@ void main() {
       );
     });
 
+    test('group countListItems includes null entries and handles empty input', () {
+      final input = QueryBatch(
+        columns: <QueryColumn>[
+          _column('group', 'Group', 'text'),
+          QueryColumn(
+            id: 'items',
+            name: 'Items',
+            logicalType: 'integer',
+            nullable: true,
+          ),
+        ],
+        rows: <List<TypedValue>>[
+          <TypedValue>[const TextValue('A'), const IntegerValue(1)],
+          <TypedValue>[const TextValue('A'), const NullValue()],
+          <TypedValue>[const TextValue('B'), const NullValue()],
+        ],
+      );
+      final grouped = _value(
+        GroupJoinAdvancedOperators.group(
+          input,
+          const GroupSpec(
+            keyColumnIds: <String>['group'],
+            aggregates: <GroupAggregateSpec>[
+              GroupAggregateSpec(
+                output: OutputColumnSpec(
+                  id: 'items-count',
+                  name: 'Items count',
+                  logicalType: 'integer',
+                ),
+                operation: 'countListItems',
+                sourceColumnId: 'items',
+              ),
+              GroupAggregateSpec(
+                output: OutputColumnSpec(
+                  id: 'values-count',
+                  name: 'Values count',
+                  logicalType: 'integer',
+                ),
+                operation: 'countValues',
+                sourceColumnId: 'items',
+              ),
+            ],
+          ),
+          _context(),
+        ),
+      );
+      expect(grouped.rows, <List<TypedValue>>[
+        <TypedValue>[
+          const TextValue('A'),
+          const IntegerValue(2),
+          const IntegerValue(1),
+        ],
+        <TypedValue>[
+          const TextValue('B'),
+          const IntegerValue(1),
+          const IntegerValue(0),
+        ],
+      ]);
+
+      final empty = _batch(
+        <QueryColumn>[
+          _column('group', 'Group', 'text'),
+          QueryColumn(
+            id: 'items',
+            name: 'Items',
+            logicalType: 'integer',
+            nullable: true,
+          ),
+        ],
+        <List<TypedValue>>[],
+      );
+      final emptyGlobal = _value(
+        GroupJoinAdvancedOperators.group(
+          empty,
+          const GroupSpec(
+            keyColumnIds: <String>[],
+            aggregates: <GroupAggregateSpec>[
+              GroupAggregateSpec(
+                output: OutputColumnSpec(
+                  id: 'items-count',
+                  name: 'Items count',
+                  logicalType: 'integer',
+                ),
+                operation: 'countListItems',
+                sourceColumnId: 'items',
+              ),
+            ],
+          ),
+          _context(),
+        ),
+      );
+      expect(emptyGlobal.rows, <List<TypedValue>>[
+        <TypedValue>[const IntegerValue(0)],
+      ]);
+    });
+
     test('append preserves source order, warnings, and partial state', () {
       final first = QueryBatch(
         columns: <QueryColumn>[_column('id', 'ID', 'integer')],
