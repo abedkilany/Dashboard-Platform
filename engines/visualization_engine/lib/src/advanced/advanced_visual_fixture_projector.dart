@@ -12,6 +12,7 @@ import 'decomposition_visual_projector.dart';
 /// this output is marked fixture and must not be displayed as a live result.
 abstract final class AdvancedVisualFixtureProjector {
   static const pointBudget = 2000;
+  static const _warningBudget = 32;
 
   static EngineResult<VisualData> prepare(VisualSpec spec, QueryBatch batch) =>
       _project(spec, batch, state: 'fixture');
@@ -144,10 +145,22 @@ abstract final class AdvancedVisualFixtureProjector {
               'points': points,
             },
           ],
-          'warnings': List<String>.unmodifiable(warnings),
+          'warnings': _boundedWarnings(warnings),
         },
       ),
     );
+  }
+
+  static List<String> _boundedWarnings(List<String> warnings) {
+    if (warnings.length <= _warningBudget) {
+      return List<String>.unmodifiable(warnings);
+    }
+    final visibleCount = _warningBudget - 1;
+    final omittedCount = warnings.length - visibleCount;
+    return List<String>.unmodifiable(<String>[
+      ...warnings.take(visibleCount),
+      '$omittedCount additional visual warnings were omitted.',
+    ]);
   }
 
   static EngineResult<VisualData> _failure(AdvancedVisualIssue issue) =>

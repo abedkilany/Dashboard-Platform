@@ -66,4 +66,27 @@ void main() {
     );
     expect(result, isA<EngineFailed<VisualData>>());
   });
+
+  test('bounds per-row omission warnings and preserves a summary', () {
+    final spec = visual(
+      type: 'scatter',
+      bindings: const <VisualBinding>[
+        VisualBinding(role: 'x', columnId: 'x'),
+        VisualBinding(role: 'y', columnId: 'y'),
+      ],
+    );
+    final rows = List<List<TypedValue>>.generate(
+      40,
+      (_) => const <TypedValue>[NullValue(), NullValue()],
+    );
+    final result = AdvancedVisualFixtureProjector.prepare(
+      spec,
+      batch(<QueryColumn>[column('x', 'decimal'), column('y', 'decimal')], rows),
+    );
+    final data = (result as EngineSuccess<VisualData>).value;
+    final warnings = data.fields['warnings']! as List<String>;
+
+    expect(warnings, hasLength(32));
+    expect(warnings.last, contains('additional visual warnings were omitted'));
+  });
 }
