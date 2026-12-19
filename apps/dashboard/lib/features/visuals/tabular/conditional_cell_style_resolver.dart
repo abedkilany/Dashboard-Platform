@@ -153,6 +153,8 @@ TypedValue _typedThreshold(Object? raw) {
     'decimal' when value is String => DecimalValue(value),
     'text' when value is String => TextValue(value),
     'dateTime' when value is String => DateTimeValue(_dateTime(value)),
+    'date' when value is String => DateOnlyValue(value),
+    'time' when value is String => TimeOnlyValue(value),
     _ => throw const FormatException('Conditional threshold type is invalid.'),
   };
   if (result is DecimalValue) _validateDecimal(result.value);

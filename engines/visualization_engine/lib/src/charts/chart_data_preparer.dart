@@ -64,16 +64,26 @@ final class ChartDataPreparer {
       }
 
       if (_shouldSortDates(batch, spec, categoryIndex, points)) {
-        if (points.any((point) => point.categoryValue is! DateTimeValue)) {
+        final dateOnly =
+            batch.columns[categoryIndex].logicalType.toLowerCase() == 'date';
+        if (points.any(
+          (point) => dateOnly
+              ? point.categoryValue is! DateOnlyValue
+              : point.categoryValue is! DateTimeValue,
+        )) {
           throw const ChartDataException(
             ChartErrorCode.unsupportedValue,
             'Date-typed categories must carry typed date values.',
           );
         }
         points.sort((left, right) {
-          final leftDate = (left.categoryValue as DateTimeValue).value;
-          final rightDate = (right.categoryValue as DateTimeValue).value;
-          final result = leftDate.compareTo(rightDate);
+          final result = dateOnly
+              ? (left.categoryValue as DateOnlyValue).compareTo(
+                  right.categoryValue as DateOnlyValue,
+                )
+              : (left.categoryValue as DateTimeValue).value.compareTo(
+                  (right.categoryValue as DateTimeValue).value,
+                );
           return result == 0
               ? left.sourceRow.compareTo(right.sourceRow)
               : result;

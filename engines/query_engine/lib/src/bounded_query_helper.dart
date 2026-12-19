@@ -140,6 +140,8 @@ final class BoundedQueryCollector {
         DecimalValue(:final value) => 16 + utf8.encode(value).length,
         TextValue(:final value) => 16 + utf8.encode(value).length,
         DateTimeValue(:final value) => 16 + utf8.encode(value.toIso8601String()).length,
+        DateOnlyValue(:final value) => 16 + utf8.encode(value).length,
+        TimeOnlyValue(:final value) => 16 + utf8.encode(value).length,
         BinaryValue(:final value) => 16 + value.length,
       };
     }

@@ -54,6 +54,8 @@ mixin _MTransformPlanValues {
       'Text.Type' || 'type text' => 'text',
       'Logical.Type' || 'type logical' => 'boolean',
       'DateTime.Type' || 'type datetime' => 'datetime',
+      'Date.Type' || 'type date' => 'date',
+      'Time.Type' || 'type time' => 'time',
       _ => throw const TransformProtocolException('m.compileTypeUnsupported'),
     };
   }
@@ -110,9 +112,7 @@ mixin _MTransformPlanValues {
           MLiteralKind.boolean => BooleanValue(literal.value as bool),
           MLiteralKind.number => _number(literal.value),
           MLiteralKind.text => TextValue(literal.value as String),
-          MLiteralKind.date => DateTimeValue(
-            _date(literal.value as MTemporalValue, false),
-          ),
+          MLiteralKind.date => _dateOnly(literal.value as MTemporalValue),
           MLiteralKind.datetime => DateTimeValue(
             _date(literal.value as MTemporalValue, true),
           ),
@@ -222,9 +222,7 @@ mixin _MTransformPlanValues {
         MLiteralKind.boolean => BooleanValue(value as bool),
         MLiteralKind.number => _number(value),
         MLiteralKind.text => TextValue(value as String),
-        MLiteralKind.date => DateTimeValue(
-          _date(value as MTemporalValue, false),
-        ),
+        MLiteralKind.date => _dateOnly(value as MTemporalValue),
         MLiteralKind.datetime => DateTimeValue(
           _date(value as MTemporalValue, true),
         ),
@@ -259,6 +257,15 @@ mixin _MTransformPlanValues {
       hasTime ? parts[3] : 0,
       hasTime ? parts[4] : 0,
       hasTime ? parts[5] : 0,
+    );
+  }
+
+  DateOnlyValue _dateOnly(MTemporalValue value) {
+    final parts = value.parts;
+    return DateOnlyValue(
+      '${parts[0].toString().padLeft(4, '0')}-'
+      '${parts[1].toString().padLeft(2, '0')}-'
+      '${parts[2].toString().padLeft(2, '0')}',
     );
   }
 

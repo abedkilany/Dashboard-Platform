@@ -52,6 +52,8 @@ abstract final class AdvancedBudgetSupport {
     DecimalValue(:final value) => _textBytes(value),
     TextValue(:final value) => _textBytes(value),
     DateTimeValue() => 64,
+    DateOnlyValue(:final value) => value.length + 8,
+    TimeOnlyValue(:final value) => value.length + 8,
     BinaryValue(:final value) => value.length,
   };
 

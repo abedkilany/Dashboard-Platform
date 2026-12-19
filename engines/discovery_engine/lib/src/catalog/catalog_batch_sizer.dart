@@ -35,6 +35,10 @@ abstract final class CatalogBatchSizer {
             add(textBytes(value));
           case DateTimeValue(:final value):
             add(textBytes(value.toIso8601String()));
+          case DateOnlyValue(:final value):
+            add(textBytes(value));
+          case TimeOnlyValue(:final value):
+            add(textBytes(value));
           case BinaryValue(:final value):
             add(value.length);
         }

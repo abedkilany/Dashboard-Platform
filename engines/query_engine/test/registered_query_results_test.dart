@@ -4,9 +4,77 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/src/authorized_derived_result_evaluator.dart';
 import 'package:dashboard_query_engine/src/current_transform_pipeline_resolver.dart';
 import 'package:dashboard_query_engine/src/registered_query_results.dart';
+import 'package:dashboard_query_engine/src/registered_quality_reports.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('registers and resolves F033 as a typed report with current source authority', () async {
+    final context = _context();
+    final results = RegisteredQueryResults(
+      reauthorize: (page, context) async => const EngineResult.success(null),
+    );
+    final input = _page('opaque_quality_input_0001');
+    final inputResult = await results.registerCurrentPage(input, context);
+    final inputRef = (inputResult as EngineSuccess<QueryResultRef>).value;
+    final transformation = _QualityTransformation();
+    final reports = RegisteredQualityReports(
+      results: results,
+      transformation: transformation,
+    );
+    final reportRef = await reports.profile(
+      input: inputRef,
+      columnIds: const <ColumnId>['column-1'],
+      context: context,
+    );
+    expect(reportRef, isA<EngineSuccess<QualityReportRef>>());
+    final resolved = await reports.resolveCurrent(
+      (reportRef as EngineSuccess<QualityReportRef>).value,
+      context,
+    );
+    expect(resolved, isA<EngineSuccess<RegisteredQualityReportLease>>());
+    expect((resolved as EngineSuccess<RegisteredQualityReportLease>).value.report,
+        same(transformation.report));
+    expect(transformation.calls, 1);
+    expect(await reports.resolveCurrent(
+      (reportRef as EngineSuccess<QualityReportRef>).value,
+      _context(principal: 'user-2'),
+    ), isA<EngineFailed<RegisteredQualityReportLease>>());
+    expect(await reports.resolveCurrent(
+      (reportRef as EngineSuccess<QualityReportRef>).value,
+      context,
+    ), isA<EngineSuccess<RegisteredQualityReportLease>>());
+    await results.releaseResult(inputRef, context);
+    expect(await reports.resolveCurrent(
+      (reportRef as EngineSuccess<QualityReportRef>).value,
+      context,
+    ), isA<EngineFailed<RegisteredQualityReportLease>>());
+  });
+
+  test('does not publish a quality report when its input authority changes', () async {
+    var authorized = true;
+    final context = _context();
+    final results = RegisteredQueryResults(
+      reauthorize: (page, context) async => authorized
+          ? const EngineResult.success(null)
+          : const EngineResult.failure(EngineFailure(
+              code: 'test.permission_revoked', message: 'Revoked.',
+            )),
+    );
+    final inputResult = await results.registerCurrentPage(
+      _page('opaque_quality_input_0002'), context,
+    );
+    final inputRef = (inputResult as EngineSuccess<QueryResultRef>).value;
+    final reports = RegisteredQualityReports(
+      results: results,
+      transformation: _QualityTransformation(afterProfile: () => authorized = false),
+    );
+    expect(await reports.profile(
+      input: inputRef,
+      columnIds: const <ColumnId>['column-1'],
+      context: context,
+    ), isA<EngineFailed<QualityReportRef>>());
+  });
+
   test('does not register a shape-only result without current authority', () async {
     final registry = RegisteredQueryResults();
     final value = _page('opaque_result_reference_001');
@@ -391,6 +459,46 @@ TransformPlan _transformPlan({String stepId = 'step-1'}) => TransformPlan(
     ),
   ],
 );
+
+final class _QualityTransformation implements QualityReportTransformationPort {
+  _QualityTransformation({this.afterProfile});
+  final void Function()? afterProfile;
+  final QualityReportResult report = QualityReportResult(
+    sampled: false,
+    observedRowCount: 1,
+    columns: <QualityColumnReport>[
+      QualityColumnReport(
+        columnId: 'column-1',
+        rowCount: 1,
+        nullCount: 0,
+        distinctCount: 1,
+        errorCount: 0,
+        validCount: 1,
+        errorReasons: const <String, int>{},
+        minimum: const IntegerValue(1),
+        maximum: const IntegerValue(1),
+        average: const DecimalValue('1'),
+      ),
+    ],
+    issues: const <QualityReportIssue>[],
+    errorReasons: const <String, int>{},
+    issuesTruncated: false,
+  );
+  int calls = 0;
+
+  @override
+  Future<EngineResult<QualityReportResult>> profileErrorAware({
+    required ErrorAwareResultPage input,
+    required List<ColumnId> columnIds,
+    required OperationContext context,
+    int? maxDistinctValues,
+    int maxIssueRecords = 512,
+  }) async {
+    calls++;
+    afterProfile?.call();
+    return EngineResult<QualityReportResult>.success(report);
+  }
+}
 
 final class _PipelineRepository implements TransformPipelineRepositoryPort {
   _PipelineRepository(this.pipeline);

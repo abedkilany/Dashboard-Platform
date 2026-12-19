@@ -97,6 +97,8 @@ final class QueryPlanSnapshot {
     DateTimeValue(:final value) => {
       'kind': 'datetime', 'value': value.toUtc().toIso8601String(),
     },
+    DateOnlyValue(:final value) => {'kind': 'date', 'value': value},
+    TimeOnlyValue(:final value) => {'kind': 'time', 'value': value},
     BinaryValue(:final value) => {'kind': 'binary', 'value': base64Encode(value)},
   };
 

@@ -167,6 +167,10 @@ final class _VisualPayloadFreezer {
           _add(value.length * 3);
         case DateTimeValue():
           _add(32);
+        case DateOnlyValue(:final value):
+          _add(value.length * 3);
+        case TimeOnlyValue(:final value):
+          _add(value.length * 3);
         case BinaryValue():
           throw ArgumentError('Binary values cannot enter visual snapshots.');
       }

@@ -14,7 +14,11 @@ final class QualityColumnReport {
     required this.nullCount,
     required this.distinctCount,
     required this.errorCount,
+    required this.validCount,
     required Map<String, int> errorReasons,
+    this.minimum,
+    this.maximum,
+    this.average,
   }) : errorReasons = Map<String, int>.unmodifiable(errorReasons) {
     if (columnId.isEmpty ||
         columnId.length > 4096 ||
@@ -27,6 +31,17 @@ final class QualityColumnReport {
         distinctCount > rowCount ||
         errorCount < 0 ||
         errorCount > rowCount ||
+        this.validCount < 0 ||
+        this.validCount > rowCount - nullCount ||
+        (minimum == null) != (maximum == null) ||
+        (minimum == null) != (average == null) ||
+        (minimum != null && !_isNumeric(minimum)) ||
+        (maximum != null && !_isNumeric(maximum)) ||
+        (minimum != null && _compareNumeric(minimum, maximum!) > 0) ||
+        (average != null &&
+            (average.value.length > 512 ||
+                !RegExp(r'^-?(0|[1-9][0-9]*)(\.[0-9]{1,18})?$')
+                    .hasMatch(average.value))) ||
         this.errorReasons.length > 64 ||
         this.errorReasons.entries.any(
           (entry) =>
@@ -42,9 +57,16 @@ final class QualityColumnReport {
 
   final ColumnId columnId;
   final int rowCount;
+  int get totalCount => rowCount;
+  final int validCount;
   final int nullCount;
   final int distinctCount;
   final int errorCount;
+  /// Valid numeric values only; null for non-numeric columns or no numeric rows.
+  final TypedValue? minimum;
+  final TypedValue? maximum;
+  /// Exact decimal average rounded to 18 places using round-half-even.
+  final DecimalValue? average;
   final Map<String, int> errorReasons;
 }
 
@@ -105,12 +127,65 @@ final class QualityReportResult {
     this.errorReasons = Map<String, int>.unmodifiable(errorReasons);
   }
 
+  static bool _isNumeric(TypedValue value) =>
+      value is IntegerValue ||
+      value is DecimalValue &&
+          RegExp(r'^-?(0|[1-9][0-9]*)(\.[0-9]+)?$').hasMatch(value.value);
+
+  static int _compareNumeric(TypedValue left, TypedValue right) {
+    (BigInt, int) parts(TypedValue value) {
+      if (value is IntegerValue) return (BigInt.from(value.value), 0);
+      final raw = (value as DecimalValue).value;
+      final match = RegExp(r'^(-?)(\d+)(?:\.(\d+))?$').firstMatch(raw)!;
+      final fraction = match.group(3) ?? '';
+      return (BigInt.parse('${match.group(1)}${match.group(2)}$fraction'), fraction.length);
+    }
+    final a = parts(left);
+    final b = parts(right);
+    final scale = a.$2 > b.$2 ? a.$2 : b.$2;
+    final power = BigInt.from(10);
+    return (a.$1 * power.pow(scale - a.$2)).compareTo(
+      b.$1 * power.pow(scale - b.$2),
+    );
+  }
+
   final bool sampled;
   final int observedRowCount;
   final List<QualityColumnReport> columns;
   final List<QualityReportIssue> issues;
   late final Map<String, int> errorReasons;
   final bool issuesTruncated;
+}
+
+final class QualityReportRef {
+  QualityReportRef(this.value) {
+    if (value.length < 16 || value.length > 128 ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
+      throw ArgumentError('Invalid quality report reference.');
+    }
+  }
+  final String value;
+}
+
+/// Typed D03 registration. The source result remains the authority and exact
+/// lineage anchor; the quality report is never serialized as a query page.
+final class RegisteredQualityReportLease {
+  RegisteredQualityReportLease({
+    required this.ref,
+    required this.report,
+    required this.input,
+    required this.projectId,
+    required this.principalId,
+    required this.roleId,
+    required this.expiresAt,
+  });
+  final QualityReportRef ref;
+  final QualityReportResult report;
+  final QueryResultRef input;
+  final String projectId;
+  final String principalId;
+  final String? roleId;
+  final DateTime expiresAt;
 }
 
 /// D04's typed F033 boundary. D03 owns input authorization and derived-result

@@ -27,6 +27,9 @@ void main() {
     expect(empty.columns.single.nullCount, 0);
     expect(empty.columns.single.distinctCount, 0);
     expect(empty.columns.single.errorCount, 0);
+    expect(empty.columns.single.minimum, isNull);
+    expect(empty.columns.single.maximum, isNull);
+    expect(empty.columns.single.average, isNull);
     expect(empty.issues, isEmpty);
   });
 
@@ -119,6 +122,90 @@ void main() {
     });
     expect(report.issues, isEmpty);
     expect(report.issuesTruncated, isTrue);
+  });
+
+  test('F033 reports exact numeric extrema and half-even mean', () {
+    final input = batch(
+      columns: integerColumn,
+      rows: const <List<TypedValue>>[
+        <TypedValue>[IntegerValue(1)],
+        <TypedValue>[IntegerValue(2)],
+        <TypedValue>[IntegerValue(2)],
+      ],
+    );
+    final report = BasicDistinctQuality.analyzeQuality(
+      input: input,
+      columnIds: const <String>['n'],
+      context: context(),
+    );
+    expect(report.columns.single.minimum, const IntegerValue(1));
+    expect(report.columns.single.maximum, const IntegerValue(2));
+    expect(report.columns.single.average, const DecimalValue('1.666666666666666667'));
+
+    final halfEven = BasicDistinctQuality.analyzeQuality(
+      input: batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'n', name: 'N', logicalType: 'decimal'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[DecimalValue('0')],
+          <TypedValue>[DecimalValue('0.000000000000000003')],
+        ],
+      ),
+      columnIds: const <String>['n'],
+      context: context(),
+    );
+    expect(
+      halfEven.columns.single.average,
+      const DecimalValue('0.000000000000000002'),
+    );
+  });
+
+  test('F033 excludes nulls and error cells from numeric aggregates', () {
+    final input = batch(
+      columns: const <QueryColumn>[
+        QueryColumn(id: 'n', name: 'N', logicalType: 'decimal'),
+      ],
+      rows: const <List<TypedValue>>[
+        <TypedValue>[DecimalValue('1.25')],
+        <TypedValue>[NullValue()],
+        <TypedValue>[TextValue('invalid')],
+        <TypedValue>[DecimalValue('2.75')],
+      ],
+    );
+    final report = BasicDistinctQuality.analyzeQuality(
+      input: input,
+      columnIds: const <String>['n'],
+      context: context(),
+    );
+    final quality = report.columns.single;
+    expect(quality.rowCount, 4);
+    expect(quality.nullCount, 1);
+    expect(quality.errorCount, 1);
+    expect(quality.totalCount, 4);
+    expect(quality.validCount, 2);
+    expect(quality.minimum, const DecimalValue('1.25'));
+    expect(quality.maximum, const DecimalValue('2.75'));
+    expect(quality.average, const DecimalValue('2'));
+  });
+
+  test('F033 does not count masked error nulls as valid or null values', () {
+    final input = batch(
+      columns: integerColumn,
+      rows: const <List<TypedValue>>[<TypedValue>[NullValue()]],
+    );
+    final report = BasicDistinctQuality.analyzeQuality(
+      input: input,
+      columnIds: const <String>['n'],
+      inputErrorIssues: const <BasicRowIssue>[
+        BasicRowIssue(rowIndex: 0, columnId: 'n', code: 'non_nullable_null'),
+      ],
+      context: context(),
+    );
+    expect(report.columns.single.totalCount, 1);
+    expect(report.columns.single.nullCount, 0);
+    expect(report.columns.single.errorCount, 1);
+    expect(report.columns.single.validCount, 0);
   });
 
   test('F025 accepts error discovery exactly at row and issue caps', () {

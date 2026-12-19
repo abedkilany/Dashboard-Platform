@@ -84,6 +84,7 @@ abstract final class SqlServerTypeMapper {
       'char' || 'nchar' || 'varchar' || 'nvarchar' || 'text' || 'ntext' ||
       'uniqueidentifier' || 'xml' => 'text',
       'date' => 'date',
+      'time' => 'time',
       'datetime' || 'datetime2' || 'smalldatetime' || 'datetimeoffset' =>
         'datetime',
       'binary' || 'varbinary' || 'image' || 'rowversion' || 'timestamp' =>

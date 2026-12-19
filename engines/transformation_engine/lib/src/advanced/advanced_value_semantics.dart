@@ -141,6 +141,12 @@ abstract final class AdvancedValueSemantics {
     if (left is DateTimeValue && right is DateTimeValue) {
       return left.value.toUtc().compareTo(right.value.toUtc());
     }
+    if (left is DateOnlyValue && right is DateOnlyValue) {
+      return left.compareTo(right);
+    }
+    if (left is TimeOnlyValue && right is TimeOnlyValue) {
+      return left.compareTo(right);
+    }
     if (left is BinaryValue && right is BinaryValue) {
       final length = left.value.length < right.value.length
           ? left.value.length
@@ -165,6 +171,8 @@ abstract final class AdvancedValueSemantics {
     TextValue(:final value) => 'text:$value',
     DateTimeValue(:final value) =>
       'datetime:${value.toUtc().toIso8601String()}',
+    DateOnlyValue(:final value) => 'date:$value',
+    TimeOnlyValue(:final value) => 'time:${value.nanosecondsSinceMidnight}',
     BinaryValue(:final value) => 'binary:${base64Url.encode(value)}',
   };
 
@@ -175,6 +183,8 @@ abstract final class AdvancedValueSemantics {
     DecimalValue() => canonicalDecimal(decimalValue(value)),
     TextValue(:final value) => value,
     DateTimeValue(:final value) => value.toUtc().toIso8601String(),
+    DateOnlyValue(:final value) => value,
+    TimeOnlyValue(:final value) => value,
     BinaryValue(:final value) => base64Url.encode(value),
   };
 

@@ -164,6 +164,14 @@ abstract final class TransformPlanV2Codec {
       'kind': 'datetime',
       'value': value.toUtc().toIso8601String(),
     },
+    DateOnlyValue(:final value) => <String, Object?>{
+      'kind': 'date',
+      'value': value,
+    },
+    TimeOnlyValue(:final value) => <String, Object?>{
+      'kind': 'time',
+      'value': value,
+    },
     BinaryValue() => throw const TransformProtocolException(
       'plan.binaryNotSupported',
     ),
@@ -193,6 +201,8 @@ abstract final class TransformPlanV2Codec {
       'decimal' => _decodeDecimal(scalar),
       'text' => _decodeText(scalar),
       'datetime' => _decodeDateTime(scalar),
+      'date' => _decodeDateOnly(scalar),
+      'time' => _decodeTimeOnly(scalar),
       'binary' => throw const TransformProtocolException(
         'plan.binaryNotSupported',
       ),
@@ -251,6 +261,24 @@ abstract final class TransformPlanV2Codec {
       throw const TransformProtocolException('plan.invalidDateTime');
     }
     return DateTimeValue(parsed.toUtc());
+  }
+
+  static DateOnlyValue _decodeDateOnly(Map<String, Object?> value) {
+    _keys(value, const {'kind', 'value'});
+    try {
+      return DateOnlyValue(_string(value['value'], 'date.value'));
+    } on ArgumentError {
+      throw const TransformProtocolException('plan.invalidDate');
+    }
+  }
+
+  static TimeOnlyValue _decodeTimeOnly(Map<String, Object?> value) {
+    _keys(value, const {'kind', 'value'});
+    try {
+      return TimeOnlyValue(_string(value['value'], 'time.value'));
+    } on ArgumentError {
+      throw const TransformProtocolException('plan.invalidTime');
+    }
   }
 
   static TransformArgument _decodeListArgument(
@@ -455,6 +483,8 @@ final class TransformErrorPage {
           TextValue(:final value) => utf8.encode(value).length,
           DateTimeValue(:final value) =>
             utf8.encode(value.toUtc().toIso8601String()).length,
+          DateOnlyValue(:final value) => utf8.encode(value).length,
+          TimeOnlyValue(:final value) => utf8.encode(value).length,
           BinaryValue(:final value) => value.length,
         };
         if (bytes > maxPageBytes) {

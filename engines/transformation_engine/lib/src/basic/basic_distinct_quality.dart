@@ -96,6 +96,8 @@ abstract final class BasicDistinctQuality {
       final distinct = <String>{};
       var nullCount = 0;
       var errorCount = 0;
+      var validCount = 0;
+      final numeric = <TypedValue>[];
       final errorReasons = <String, int>{};
       final issueKeys = <String>{};
       final externallyMarkedRows = <int>{
@@ -147,6 +149,8 @@ abstract final class BasicDistinctQuality {
           continue;
         }
         distinct.add(BasicValidation.identity(value));
+        validCount++;
+        if (value is IntegerValue || value is DecimalValue) numeric.add(value);
         if (distinct.length > distinctLimit) {
           throw BasicOperatorFailure(
             'distinct_limit_exceeded',
@@ -177,6 +181,7 @@ abstract final class BasicDistinctQuality {
           ifAbsent: () => entry.value,
         );
       }
+      final extrema = _numericExtrema(numeric);
       qualities.add(
         BasicColumnQuality(
           columnId: column.id,
@@ -184,7 +189,11 @@ abstract final class BasicDistinctQuality {
           nullCount: nullCount,
           distinctCount: distinct.length,
           errorCount: errorCount,
+          validCount: validCount,
           errorReasons: errorReasons,
+          minimum: extrema.$1,
+          maximum: extrema.$2,
+          average: _numericAverage(numeric),
         ),
       );
     }
@@ -196,6 +205,65 @@ abstract final class BasicDistinctQuality {
       errorReasons: allErrorReasons,
       issuesTruncated: issuesTruncated,
     );
+  }
+
+  static (TypedValue?, TypedValue?) _numericExtrema(List<TypedValue> values) {
+    if (values.isEmpty) return (null, null);
+    var minimum = values.first;
+    var maximum = values.first;
+    for (final value in values.skip(1)) {
+      if (_compareNumeric(value, minimum) < 0) minimum = value;
+      if (_compareNumeric(value, maximum) > 0) maximum = value;
+    }
+    return (minimum, maximum);
+  }
+
+  static int _compareNumeric(TypedValue left, TypedValue right) {
+    final a = _decimalParts(left);
+    final b = _decimalParts(right);
+    final scale = a.$2 > b.$2 ? a.$2 : b.$2;
+    final x = a.$1 * BigInt.from(10).pow(scale - a.$2);
+    final y = b.$1 * BigInt.from(10).pow(scale - b.$2);
+    return x.compareTo(y);
+  }
+
+  /// Mean is computed exactly, then rounded to 18 fractional places using
+  /// round-half-even. This fixed policy is stable across platforms.
+  static DecimalValue? _numericAverage(List<TypedValue> values) {
+    if (values.isEmpty) return null;
+    final parts = values.map(_decimalParts).toList(growable: false);
+    final scale = parts.fold<int>(0, (s, p) => p.$2 > s ? p.$2 : s);
+    final sum = parts.fold<BigInt>(
+      BigInt.zero,
+      (total, part) => total +
+          part.$1 * BigInt.from(10).pow(scale - part.$2),
+    );
+    const outputScale = 18;
+    final numerator = sum * BigInt.from(10).pow(outputScale);
+    final denominator = BigInt.from(values.length) * BigInt.from(10).pow(scale);
+    var quotient = numerator ~/ denominator;
+    final remainder = numerator.remainder(denominator).abs();
+    final comparison = (remainder * BigInt.from(2)).compareTo(denominator);
+    if (comparison > 0 || (comparison == 0 && quotient.abs().isOdd)) {
+      quotient += sum.isNegative ? -BigInt.one : BigInt.one;
+    }
+    final negative = quotient.isNegative;
+    final digits = quotient.abs().toString().padLeft(outputScale + 1, '0');
+    final whole = digits.substring(0, digits.length - outputScale);
+    final fraction = digits.substring(digits.length - outputScale).replaceFirst(RegExp(r'0+$'), '');
+    final text = '${negative ? '-' : ''}$whole${fraction.isEmpty ? '' : '.$fraction'}';
+    return DecimalValue(text);
+  }
+
+  static (BigInt, int) _decimalParts(TypedValue value) {
+    if (value is IntegerValue) return (BigInt.from(value.value), 0);
+    final raw = (value as DecimalValue).value;
+    final match = RegExp(r'^(-?)(\d+)(?:\.(\d+))?$').firstMatch(raw);
+    if (match == null) throw const BasicOperatorFailure('invalid_decimal');
+    final fraction = match.group(3) ?? '';
+    final digits = '${match.group(2)}$fraction';
+    final signed = BigInt.parse('${match.group(1)}$digits');
+    return (signed, fraction.length);
   }
 
   /// Finds error rows without rewriting or silently discarding the input.

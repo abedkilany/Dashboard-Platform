@@ -93,6 +93,8 @@ abstract final class BasicValidation {
     DecimalValue(:final value) => utf8.encode(value).length,
     TextValue(:final value) => utf8.encode(value).length,
     DateTimeValue(:final value) => utf8.encode(value.toIso8601String()).length,
+    DateOnlyValue(:final value) => utf8.encode(value).length,
+    TimeOnlyValue(:final value) => utf8.encode(value).length,
     BinaryValue(:final value) => value.length,
   };
 
@@ -106,7 +108,9 @@ abstract final class BasicValidation {
       'integer' ||
       'int' => value is IntegerValue && _isPortableInteger(value.value),
       'decimal' => value is DecimalValue && _validDecimal(value.value),
-      'datetime' || 'date' || 'timestamp' => value is DateTimeValue,
+      'datetime' || 'timestamp' => value is DateTimeValue,
+      'date' => value is DateOnlyValue,
+      'time' => value is TimeOnlyValue,
       _ => false,
     };
   }
@@ -122,6 +126,12 @@ abstract final class BasicValidation {
     }
     if (left is DateTimeValue && right is DateTimeValue) {
       return left.value.toUtc().compareTo(right.value.toUtc());
+    }
+    if (left is DateOnlyValue && right is DateOnlyValue) {
+      return left.compareTo(right);
+    }
+    if (left is TimeOnlyValue && right is TimeOnlyValue) {
+      return left.compareTo(right);
     }
     throw const BasicOperatorFailure('type_mismatch');
   }
@@ -147,6 +157,10 @@ abstract final class BasicValidation {
         value == other,
       (DateTimeValue(value: final value), DateTimeValue(value: final other)) =>
         value.toUtc() == other.toUtc(),
+      (DateOnlyValue(value: final value), DateOnlyValue(value: final other)) =>
+        value == other,
+      (TimeOnlyValue(), TimeOnlyValue()) =>
+        (left as TimeOnlyValue).compareTo(right as TimeOnlyValue) == 0,
       (
         BinaryValue(value: final leftBytes),
         BinaryValue(value: final rightBytes),
@@ -164,6 +178,8 @@ abstract final class BasicValidation {
     TextValue(:final value) => 'text:${jsonEncode(value)}',
     DateTimeValue(:final value) =>
       'datetime:${value.toUtc().toIso8601String()}',
+    DateOnlyValue(:final value) => 'date:$value',
+    TimeOnlyValue(:final value) => 'time:${value.nanosecondsSinceMidnight}',
     BinaryValue(:final value) => 'binary:${base64Encode(value)}',
   };
 

@@ -31,6 +31,16 @@ final class TypedValueFormatter {
         config,
         DateFormatStyle.isoDate,
       ),
+      DateOnlyValue(:final value) => formatDateText(
+        DateTime.utc(
+          int.parse(value.substring(0, 4)),
+          int.parse(value.substring(5, 7)),
+          int.parse(value.substring(8, 10)),
+        ),
+        config,
+        DateFormatStyle.isoDate,
+      ),
+      TimeOnlyValue(:final value) => localizeDigits(value, config.locale),
       BinaryValue() => throw const FormatSpecException(
         'Binary values cannot be rendered as a table cell.',
       ),
@@ -96,6 +106,17 @@ final class TypedValueFormatter {
   String _date(TypedValue value, FormatConfiguration config) {
     if (value case DateTimeValue(:final value)) {
       return formatDateText(value, config, config.dateStyle);
+    }
+    if (value case DateOnlyValue(:final value)) {
+      return formatDateText(
+        DateTime.utc(
+          int.parse(value.substring(0, 4)),
+          int.parse(value.substring(5, 7)),
+          int.parse(value.substring(8, 10)),
+        ),
+        config,
+        config.dateStyle,
+      );
     }
     throw const FormatSpecException('Date format requires a date-time value.');
   }

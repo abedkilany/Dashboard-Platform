@@ -23,6 +23,8 @@ abstract final class TransformPipelineRetention {
           TextValue(:final value) => utf8.encode(value).length,
           DateTimeValue(:final value) =>
             utf8.encode(value.toUtc().toIso8601String()).length,
+          DateOnlyValue(:final value) => utf8.encode(value).length,
+          TimeOnlyValue(:final value) => utf8.encode(value).length,
           BinaryValue(:final value) => value.length,
         };
       }

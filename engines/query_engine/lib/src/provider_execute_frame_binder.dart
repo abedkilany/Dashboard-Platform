@@ -258,6 +258,8 @@ final class ProviderExecuteFrameBinder {
     DateTimeValue(:final value) => <String, Object?>{
       'kind': 'datetime', 'value': value.toUtc().toIso8601String(),
     },
+    DateOnlyValue(:final value) => <String, Object?>{'kind': 'date', 'value': value},
+    TimeOnlyValue(:final value) => <String, Object?>{'kind': 'time', 'value': value},
     BinaryValue() => throw const FormatException('Binary query parameters are unsupported.'),
   };
 

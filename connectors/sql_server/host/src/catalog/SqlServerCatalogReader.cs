@@ -132,6 +132,7 @@ internal static class SqlServerCatalogReader
         "char" or "nchar" or "varchar" or "nvarchar" or "text" or "ntext"
             or "uniqueidentifier" or "xml" => "text",
         "date" => "date",
+        "time" => "time",
         "datetime" or "datetime2" or "smalldatetime" or "datetimeoffset" => "datetime",
         "binary" or "varbinary" or "image" or "rowversion" or "timestamp" => "binary",
         _ => "unsupported:" + name.ToLowerInvariant(),

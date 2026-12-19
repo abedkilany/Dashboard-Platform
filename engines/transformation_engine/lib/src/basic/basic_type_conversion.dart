@@ -184,6 +184,8 @@ abstract final class BasicTypeConversion {
       'integer',
       'decimal',
       'datetime',
+      'date',
+      'time',
     };
     if (!targets.contains(conversion.targetType)) {
       throw BasicOperatorFailure(
@@ -233,6 +235,8 @@ abstract final class BasicTypeConversion {
           DateTimeValue(:final value) => TextValue(
             value.toUtc().toIso8601String(),
           ),
+          DateOnlyValue(:final value) => TextValue(value),
+          TimeOnlyValue(:final value) => TextValue(value),
           _ => throw const BasicOperatorFailure('conversion_invalid_value'),
         };
       case 'boolean':
@@ -287,6 +291,18 @@ abstract final class BasicTypeConversion {
         if (source is DateTimeValue) return DateTimeValue(source.value.toUtc());
         if (source is TextValue) {
           return DateTimeValue(BasicDateTime.parseIso8601(source.value));
+        }
+        throw const BasicOperatorFailure('conversion_invalid_value');
+      case 'date':
+        if (source is DateOnlyValue) return source;
+        if (source is TextValue) {
+          return BasicDateTime.parseDateOnly(source.value);
+        }
+        throw const BasicOperatorFailure('conversion_invalid_value');
+      case 'time':
+        if (source is TimeOnlyValue) return source;
+        if (source is TextValue) {
+          return BasicDateTime.parseTimeOnly(source.value);
         }
         throw const BasicOperatorFailure('conversion_invalid_value');
       default:

@@ -215,6 +215,8 @@ final class _PreviewTable extends StatelessWidget {
     DecimalValue(:final value) => value,
     TextValue(:final value) => value,
     DateTimeValue(:final value) => value.toIso8601String(),
+    DateOnlyValue(:final value) => value,
+    TimeOnlyValue(:final value) => value,
     BinaryValue(:final value) => '[${value.length} bytes]',
   };
 }

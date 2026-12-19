@@ -372,6 +372,72 @@ final class DateTimeValue extends TypedValue {
   final DateTime value;
 }
 
+/// Calendar date without a time or timezone. The ISO value is validated at
+/// construction and retained byte-for-byte as its canonical representation.
+final class DateOnlyValue extends TypedValue implements Comparable<DateOnlyValue> {
+  DateOnlyValue(this.value) {
+    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(value);
+    if (match == null) throw ArgumentError.value(value, 'value');
+    final year = int.parse(match.group(1)!);
+    final month = int.parse(match.group(2)!);
+    final day = int.parse(match.group(3)!);
+    final date = DateTime.utc(year, month, day);
+    if (date.year != year || date.month != month || date.day != day) {
+      throw ArgumentError.value(value, 'value');
+    }
+  }
+
+  final String value;
+
+  @override
+  int compareTo(DateOnlyValue other) => value.compareTo(other.value);
+
+  @override
+  bool operator ==(Object other) => other is DateOnlyValue && value == other.value;
+
+  @override
+  int get hashCode => value.hashCode;
+}
+
+/// Time of day without a date or timezone. Fractional seconds retain up to
+/// nine digits so storage and transport do not truncate source precision.
+final class TimeOnlyValue extends TypedValue implements Comparable<TimeOnlyValue> {
+  TimeOnlyValue(this.value) {
+    final match = RegExp(
+      r'^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?$',
+    ).firstMatch(value);
+    if (match == null ||
+        int.parse(match.group(1)!) > 23 ||
+        int.parse(match.group(2)!) > 59 ||
+        int.parse(match.group(3)!) > 59) {
+      throw ArgumentError.value(value, 'value');
+    }
+  }
+
+  final String value;
+
+  BigInt get nanosecondsSinceMidnight {
+    final parts = value.split('.');
+    final time = parts.first.split(':').map(int.parse).toList();
+    final fraction = parts.length == 1 ? '' : parts[1];
+    final nanos = int.parse((fraction + '000000000').substring(0, 9));
+    return BigInt.from(((time[0] * 60 + time[1]) * 60 + time[2])) *
+            BigInt.from(1000000000) +
+        BigInt.from(nanos);
+  }
+
+  @override
+  int compareTo(TimeOnlyValue other) =>
+      nanosecondsSinceMidnight.compareTo(other.nanosecondsSinceMidnight);
+
+  @override
+  bool operator ==(Object other) =>
+      other is TimeOnlyValue && compareTo(other) == 0;
+
+  @override
+  int get hashCode => nanosecondsSinceMidnight.hashCode;
+}
+
 final class BinaryValue extends TypedValue {
   BinaryValue(List<int> value) : value = List<int>.unmodifiable(value);
   final List<int> value;

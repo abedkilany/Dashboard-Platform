@@ -32,7 +32,11 @@ final class BasicColumnQuality {
     required this.nullCount,
     required this.distinctCount,
     required this.errorCount,
+    required this.validCount,
     required Map<String, int> errorReasons,
+    this.minimum,
+    this.maximum,
+    this.average,
   }) : errorReasons = Map<String, int>.unmodifiable(errorReasons);
 
   final ColumnId columnId;
@@ -40,9 +44,14 @@ final class BasicColumnQuality {
   final int nullCount;
   final int distinctCount;
   final int errorCount;
+  final TypedValue? minimum;
+  final TypedValue? maximum;
+  final DecimalValue? average;
 
   /// Number of sampled error cells grouped by safe reason code.
   final Map<String, int> errorReasons;
+  int get totalCount => rowCount;
+  final int validCount;
 }
 
 /// A selected error row whose issue cells are masked null placeholders.

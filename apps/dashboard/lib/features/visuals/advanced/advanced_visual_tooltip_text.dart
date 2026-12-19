@@ -10,6 +10,8 @@ String formatAdvancedTooltipTypedValue(TypedValue value) => switch (value) {
   DecimalValue(:final value) => _bounded(value),
   TextValue(:final value) => _bounded(value),
   DateTimeValue(:final value) => _bounded(value.toIso8601String()),
+  DateOnlyValue(:final value) => _bounded(value),
+  TimeOnlyValue(:final value) => _bounded(value),
   BinaryValue() => '[binary]',
 };
 

@@ -128,6 +128,26 @@ abstract final class SqlServerExecuteCodec {
           if (parsed != null && parsed.isUtc) return DateTimeValue(parsed);
         }
         break;
+      case 'date':
+        final raw = value['value'];
+        if (exactKeys(value, const {'kind', 'value'}) && raw is String) {
+          try {
+            return DateOnlyValue(raw);
+          } on ArgumentError {
+            // Rejected below as a malformed provider response.
+          }
+        }
+        break;
+      case 'time':
+        final raw = value['value'];
+        if (exactKeys(value, const {'kind', 'value'}) && raw is String) {
+          try {
+            return TimeOnlyValue(raw);
+          } on ArgumentError {
+            // Rejected below as a malformed provider response.
+          }
+        }
+        break;
       case 'binary':
         final raw = value['value'];
         if (exactKeys(value, const {'kind', 'value'}) && raw is String) {

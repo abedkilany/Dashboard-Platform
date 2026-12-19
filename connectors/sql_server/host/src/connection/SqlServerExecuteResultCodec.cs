@@ -30,7 +30,9 @@ internal static class SqlServerExecuteResultCodec
             "decimal" => new Dictionary<string, object?>
                 { ["kind"] = "decimal", ["value"] = ReadDecimal(reader, ordinal) },
             "date" => new Dictionary<string, object?>
-                { ["kind"] = "datetime", ["value"] = DateTime.SpecifyKind(reader.GetDateTime(ordinal).Date, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) },
+                { ["kind"] = "date", ["value"] = reader.GetDateTime(ordinal).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+            "time" => new Dictionary<string, object?>
+                { ["kind"] = "time", ["value"] = ReadTime(reader, ordinal) },
             "datetime" => new Dictionary<string, object?>
                 { ["kind"] = "datetime", ["value"] = ReadUtcDateTime(reader, ordinal) },
             "text" => new Dictionary<string, object?>
@@ -59,6 +61,15 @@ internal static class SqlServerExecuteResultCodec
         };
         if (utc.Ticks % 10 != 0) throw new InvalidDataException();
         return utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
+    }
+
+    private static string ReadTime(SqlDataReader reader, int ordinal)
+    {
+        var value = reader.GetTimeSpan(ordinal);
+        if (value < TimeSpan.Zero || value >= TimeSpan.FromDays(1))
+            throw new InvalidDataException();
+        return value.ToString(@"hh\:mm\:ss\.fffffff", CultureInfo.InvariantCulture)
+            .TrimEnd('0').TrimEnd('.');
     }
 
     private static async Task<string> ReadBoundedTextAsync(

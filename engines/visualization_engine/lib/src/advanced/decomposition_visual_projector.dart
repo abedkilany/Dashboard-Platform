@@ -102,6 +102,8 @@ abstract final class DecompositionVisualProjector {
     TextValue(:final value) => 'text:' + value.length.toString() + ':' + value,
     DateTimeValue(:final value) =>
       'datetime:' + value.toUtc().toIso8601String(),
+    DateOnlyValue(:final value) => 'date:' + value,
+    TimeOnlyValue(:final value) => 'time:' + value,
     BinaryValue() => 'binary-not-supported',
   };
 }
