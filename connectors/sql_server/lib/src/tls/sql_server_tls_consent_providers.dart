@@ -17,22 +17,24 @@ final class OneAttemptSqlServerTlsConsentSource
   final int maximumPending;
   final Map<(String, String, String, int), _PendingApproval> _approvals = {};
 
+  /// Called only through the already-authorized UI capability. The operation
+  /// context supplies the app principal and nullable role scope; this provider
+  /// intentionally defines no role vocabulary of its own.
   bool approve(
     ConnectionProfile profile,
-    SqlServerTlsExceptionConsent approval, {
-    required String authorizingPrincipal,
-    required String authorizingRole,
-  }) {
+    SqlServerTlsExceptionConsent approval,
+    OperationContext context,
+  ) {
+    try { context.checkActive(); } on Object { return false; }
     final key = _scope(profile);
-    final pin = approval.pin;
+    final principal = context.principalId;
     final now = DateTime.now().toUtc();
     _approvals.removeWhere((_, pending) => !pending.consent.pin.expiresAt.toUtc().isAfter(now));
-    if (maximumPending <= 0 || key == null ||
-        authorizingPrincipal.trim().isEmpty || authorizingPrincipal.length > 256 ||
-        !_trustedRoles.contains(authorizingRole) ||
-        !_validPin(profile, pin, now)) return false;
+    if (maximumPending <= 0 || key == null || context.projectId != profile.projectId ||
+        principal == null || principal.trim().isEmpty || principal.length > 256 ||
+        !_validPin(profile, approval.pin, now)) return false;
     if (_approvals.length >= maximumPending || _approvals.containsKey(key)) return false;
-    _approvals[key] = _PendingApproval(approval, authorizingPrincipal.trim(), authorizingRole);
+    _approvals[key] = _PendingApproval(approval, principal, context.roleId);
     return true;
   }
 
@@ -44,10 +46,17 @@ final class OneAttemptSqlServerTlsConsentSource
     context.checkActive();
     final key = _scope(profile);
     if (key == null) return null;
-    final pending = _approvals.remove(key);
+    final pending = _approvals[key];
+    final principal = context.principalId;
+    if (pending == null || context.projectId != profile.projectId ||
+        principal == null || principal != pending.authorizingPrincipal ||
+        context.roleId != pending.authorizingRole) return null;
     final now = DateTime.now().toUtc();
-    context.checkActive();
-    if (pending == null || !_validPin(profile, pending.consent.pin, now)) return null;
+    if (!_validPin(profile, pending.consent.pin, now)) {
+      _approvals.remove(key);
+      return null;
+    }
+    _approvals.remove(key);
     return pending.consent;
   }
 
@@ -76,14 +85,13 @@ final class OneAttemptSqlServerTlsConsentSource
         expires.difference(approved) <= const Duration(minutes: 5);
   }
 
-  static const _trustedRoles = {'operator', 'administrator'};
 }
 
 final class _PendingApproval {
   const _PendingApproval(this.consent, this.authorizingPrincipal, this.authorizingRole);
   final SqlServerTlsExceptionConsent consent;
   final String authorizingPrincipal;
-  final String authorizingRole;
+  final String? authorizingRole;
 }
 
 /// Durable redacted audit sink. [privateDirectory] must be supplied by trusted
@@ -131,7 +139,7 @@ final class FileSqlServerTlsConsentAuditSink
       final file = File('${privateDirectory.path}${Platform.pathSeparator}tls-consent-audit.jsonl');
       final auditFile = await file.open(mode: FileMode.append);
       try {
-        await auditFile.writeString('${jsonEncode(_record(event))}\n');
+        await auditFile.writeString('${jsonEncode(_record(event, context))}\n');
         await auditFile.flush();
       } finally {
         await auditFile.close();
@@ -153,9 +161,11 @@ final class FileSqlServerTlsConsentAuditSink
     }
   }
 
-  Map<String, Object> _record(SqlServerTlsConsentAuditEvent event) => {
+  Map<String, Object> _record(SqlServerTlsConsentAuditEvent event, OperationContext context) => {
     'schema': 1,
     'consentId': event.consentId,
+    // Authentication supplies an opaque stable subject ID, never a display name.
+    if (context.principalId != null) 'consumingSubject': context.principalId,
     'reasonCode': event.reasonCode,
     'projectId': event.projectId,
     'profileId': event.profileId,

@@ -15,8 +15,8 @@ void main() {
       pin: _pin(profile),
       reasonCode: 'operator_approved',
     );
-    expect(source.approve(profile, consent, authorizingPrincipal: 'alice', authorizingRole: 'operator'), isTrue);
-    expect(source.approve(profile, consent, authorizingPrincipal: 'alice', authorizingRole: 'operator'), isFalse);
+    expect(source.approve(profile, consent, _context()), isTrue);
+    expect(source.approve(profile, consent, _context()), isFalse);
     expect(await source.consumeApproved(profile, _context()), same(consent));
     expect(await source.consumeApproved(profile, _context()), isNull);
   });
@@ -26,11 +26,24 @@ void main() {
     final source = OneAttemptSqlServerTlsConsentSource(maximumPending: 1);
     final now = DateTime.now().toUtc();
     final expired = _pin(profile, approvedAt: now.subtract(const Duration(minutes: 2)), expiresAt: now.subtract(const Duration(minutes: 1)));
-    expect(source.approve(profile, SqlServerTlsExceptionConsent(pin: expired, reasonCode: 'operator_approved'), authorizingPrincipal: 'alice', authorizingRole: 'operator'), isFalse);
+    expect(source.approve(profile, SqlServerTlsExceptionConsent(pin: expired, reasonCode: 'operator_approved'), _context()), isFalse);
     final wrongScope = _pin(profile, host: 'other.example');
-    expect(source.approve(profile, SqlServerTlsExceptionConsent(pin: wrongScope, reasonCode: 'operator_approved'), authorizingPrincipal: 'alice', authorizingRole: 'operator'), isFalse);
-    expect(source.approve(profile, SqlServerTlsExceptionConsent(pin: _pin(profile), reasonCode: 'operator_approved'), authorizingPrincipal: 'alice', authorizingRole: 'operator'), isTrue);
-    expect(source.approve(_profile(id: 'second'), SqlServerTlsExceptionConsent(pin: _pin(_profile(id: 'second')), reasonCode: 'operator_approved'), authorizingPrincipal: 'alice', authorizingRole: 'operator'), isFalse);
+    expect(source.approve(profile, SqlServerTlsExceptionConsent(pin: wrongScope, reasonCode: 'operator_approved'), _context()), isFalse);
+    expect(source.approve(profile, SqlServerTlsExceptionConsent(pin: _pin(profile), reasonCode: 'operator_approved'), _context()), isTrue);
+    expect(source.approve(_profile(id: 'second'), SqlServerTlsExceptionConsent(pin: _pin(_profile(id: 'second')), reasonCode: 'operator_approved'), _context()), isFalse);
+  });
+
+  test('different principal or nullable role cannot burn approval', () async {
+    final profile = _profile();
+    final source = OneAttemptSqlServerTlsConsentSource();
+    final consent = SqlServerTlsExceptionConsent(pin: _pin(profile), reasonCode: 'operator_approved');
+    expect(source.approve(profile, consent, _context(roleId: null)), isTrue);
+    expect(await source.consumeApproved(profile, _context(principalId: 'bob', roleId: null)), isNull);
+    expect(await source.consumeApproved(profile, _context(roleId: 'other')), isNull);
+    expect(await source.consumeApproved(profile, _context(principalId: null, roleId: null)), isNull);
+    expect(await source.consumeApproved(profile, _context(projectId: 'other', roleId: null)), isNull);
+    await expectLater(source.consumeApproved(profile, _context(cancellation: CancellationToken()..cancel())), throwsA(anything));
+    expect(await source.consumeApproved(profile, _context(roleId: null)), same(consent));
   });
 
   test('approval that expires before consumption is discarded', () async {
@@ -38,9 +51,9 @@ void main() {
     final source = OneAttemptSqlServerTlsConsentSource();
     final now = DateTime.now().toUtc();
     final pin = _pin(profile, expiresAt: now.add(const Duration(milliseconds: 100)));
-    expect(source.approve(profile, SqlServerTlsExceptionConsent(pin: pin, reasonCode: 'operator_approved'), authorizingPrincipal: 'alice', authorizingRole: 'administrator'), isTrue);
+    expect(source.approve(profile, SqlServerTlsExceptionConsent(pin: pin, reasonCode: 'operator_approved'), _context(roleId: 'custom_admin')), isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 150));
-    expect(await source.consumeApproved(profile, _context()), isNull);
+    expect(await source.consumeApproved(profile, _context(roleId: 'custom_admin')), isNull);
   });
 
   test('audit appends redacted event and excludes certificate bytes', () async {
@@ -57,6 +70,7 @@ void main() {
       expect(await sink.recordUse(event, _context()), isTrue);
       final text = await File('${temp.path}${Platform.pathSeparator}tls-consent-audit.jsonl').readAsString();
       expect(jsonDecode(text) as Map<String, dynamic>, containsPair('consentId', 'consent-1'));
+      expect(jsonDecode(text) as Map<String, dynamic>, containsPair('consumingSubject', 'alice'));
       expect(text, isNot(contains('certificateDer')));
     } finally {
       await temp.delete(recursive: true);
@@ -109,7 +123,8 @@ TlsCertificatePin _pin(ConnectionProfile profile, {String? host, DateTime? appro
   );
 }
 
-OperationContext _context() => OperationContext(
-  correlationId: 'tls-test', cancellation: CancellationToken(),
-  deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)), projectId: 'project',
+OperationContext _context({String? principalId = 'alice', String? roleId = 'operator', String? projectId = 'project', CancellationToken? cancellation}) => OperationContext(
+  correlationId: 'tls-test', cancellation: cancellation ?? CancellationToken(),
+  deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)), projectId: projectId,
+  principalId: principalId, roleId: roleId,
 );

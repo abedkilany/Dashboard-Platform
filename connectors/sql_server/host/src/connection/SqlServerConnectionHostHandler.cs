@@ -91,8 +91,8 @@ public sealed class SqlServerConnectionHostHandler
             {
                 if (authMode != "sqlPassword" || expectedPrincipal is null)
                     return Failure(requestId, "tls_consent_unavailable", false);
-                certificatePinExpiresAt = EphemeralCertificateFile.ReadExpiry(pin);
                 certificateFile = EphemeralCertificateFile.Create(pin);
+                certificatePinExpiresAt = certificateFile.ExpiresAt;
                 builder.ServerCertificate = certificateFile.Path;
                 certificatePinUsed = true;
             }
@@ -120,6 +120,9 @@ public sealed class SqlServerConnectionHostHandler
             {
                 if (!string.Equals(authenticatedPrincipal, expectedPrincipal, StringComparison.OrdinalIgnoreCase))
                     return Failure(requestId, "tls_consent_scope_mismatch", false);
+                if (certificatePinExpiresAt is null
+                    || certificatePinExpiresAt.Value <= DateTimeOffset.UtcNow)
+                    return Failure(requestId, "tls_consent_expired", false);
             }
             var sessionId = Guid.NewGuid().ToString("N");
             SqlServerHostSessionRegistry.Add(sessionId, connection, generation);
@@ -262,25 +265,14 @@ public sealed class SqlServerConnectionHostHandler
 
     private sealed class EphemeralCertificateFile
     {
-        private EphemeralCertificateFile(string path) => Path = path;
+        private EphemeralCertificateFile(string path, DateTimeOffset expiresAt)
+        {
+            Path = path;
+            ExpiresAt = expiresAt;
+        }
 
         internal string Path { get; }
-
-        internal static DateTimeOffset ReadExpiry(JsonElement pin)
-        {
-            try
-            {
-                var text = RequiredString(pin, "expiresAt", 64);
-                if (!DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture,
-                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var expiry)
-                    || expiry <= DateTimeOffset.UtcNow
-                    || expiry > DateTimeOffset.UtcNow.AddMinutes(5))
-                    throw new InvalidTlsCertificatePinException();
-                return expiry;
-            }
-            catch (InvalidTlsCertificatePinException) { throw; }
-            catch (Exception) { throw new InvalidTlsCertificatePinException(); }
-        }
+        internal DateTimeOffset ExpiresAt { get; }
 
         internal static EphemeralCertificateFile Create(JsonElement pin)
         {
@@ -350,7 +342,7 @@ public sealed class SqlServerConnectionHostHandler
                 stream.Flush(flushToDisk: true);
                 File.SetAttributes(path, FileAttributes.Hidden | FileAttributes.Temporary);
                 createdPath = null;
-                return new EphemeralCertificateFile(path);
+                return new EphemeralCertificateFile(path, expiresAt);
             }
             catch (InvalidTlsCertificatePinException)
             {
