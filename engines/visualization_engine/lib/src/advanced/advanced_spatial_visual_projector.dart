@@ -87,8 +87,10 @@ abstract final class AdvancedSpatialVisualProjector {
       if (byLabel != 0) return byLabel;
       return (a['sourceRow']! as int).compareTo(b['sourceRow']! as int);
     });
-    if (total.isZero)
+    if (total.isZero) {
       warnings.add('Treemap total is zero; render an explicit empty state.');
+      return const AdvancedProjectionSuccess(<Map<String, Object?>>[]);
+    }
     if (AdvancedBasicVisualProjector.plot(total) == null) {
       return const AdvancedProjectionFailure(
         'limitExceeded',

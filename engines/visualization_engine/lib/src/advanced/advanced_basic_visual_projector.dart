@@ -66,10 +66,17 @@ abstract final class AdvancedBasicVisualProjector {
     final rawOrder = spec.style.fields['stageOrder'];
     if (rawOrder is! List ||
         rawOrder.isEmpty ||
-        rawOrder.any((item) => item is! String)) {
+        rawOrder.length > 2000 ||
+        rawOrder.any(
+          (item) =>
+              item is! String ||
+              item.trim().isEmpty ||
+              item.length > 256 ||
+              item.contains('\u0000'),
+        )) {
       return const AdvancedProjectionFailure(
         'invalidConfiguration',
-        'Funnel requires a declared stageOrder.',
+        'Funnel requires one to 2000 bounded, non-empty stage labels.',
       );
     }
     final order = rawOrder.cast<String>();
@@ -82,9 +89,16 @@ abstract final class AdvancedBasicVisualProjector {
     if (batch.rows.isEmpty)
       return AdvancedProjectionSuccess(const <Map<String, Object?>>[]);
     final values = <String, DecimalAmount>{};
+    final observedStages = <String>{};
     for (var i = 0; i < batch.rows.length; i++) {
       final row = batch.rows[i];
       final stage = display(row[roles['stage']!]);
+      if (!observedStages.add(stage)) {
+        return const AdvancedProjectionFailure(
+          'invalidConfiguration',
+          'Duplicate funnel stage requires a stable distinct key.',
+        );
+      }
       final value = _decimal(row[roles['value']!]);
       if (value == null) {
         warnings.add('Missing funnel value at row ' + i.toString() + '.');
@@ -96,24 +110,46 @@ abstract final class AdvancedBasicVisualProjector {
           'Funnel values must be nonnegative.',
         );
       }
-      if (values.containsKey(stage)) {
-        return const AdvancedProjectionFailure(
-          'invalidConfiguration',
-          'Duplicate funnel stage requires a stable distinct key.',
-        );
-      }
       values[stage] = value;
     }
-    if (values.keys.any((stage) => !order.contains(stage)) ||
-        order.any((stage) => !values.containsKey(stage))) {
+    final unexpectedStages = observedStages.any(
+      (stage) => !order.contains(stage),
+    );
+    final missingStages = order
+        .where((stage) => !observedStages.contains(stage))
+        .toList(growable: false);
+    final incomplete = batch.partial || batch.continuation != null;
+    if (unexpectedStages || missingStages.isNotEmpty && !incomplete) {
       return const AdvancedProjectionFailure(
         'invalidConfiguration',
         'Observed stages must exactly match declared stageOrder.',
       );
     }
+    if (missingStages.isNotEmpty) {
+      warnings.add(
+        'One or more declared funnel stages are missing from this incomplete result.',
+      );
+    }
+    if (!incomplete &&
+        missingStages.isEmpty &&
+        values.length == order.length &&
+        values.values.every((value) => value.isZero)) {
+      warnings.add('Funnel total is zero; render an explicit empty state.');
+      return const AdvancedProjectionSuccess(<Map<String, Object?>>[]);
+    }
     final points = <Map<String, Object?>>[];
     for (final stage in order) {
-      final value = values[stage]!;
+      final value = values[stage];
+      if (value == null) {
+        points.add(<String, Object?>{
+          'category': stage,
+          'value': null,
+          'displayValue': null,
+          'sourceRow': null,
+          'missing': true,
+        });
+        continue;
+      }
       final plotted = plot(value);
       if (plotted == null) {
         return const AdvancedProjectionFailure(
