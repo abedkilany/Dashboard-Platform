@@ -124,7 +124,11 @@ final class ErrorAwareTransformationAdapter
               nullCount: column.nullCount,
               distinctCount: column.distinctCount,
               errorCount: column.errorCount,
+              validCount: column.validCount,
               errorReasons: column.errorReasons,
+              minimum: column.minimum,
+              maximum: column.maximum,
+              average: column.average,
             ),
         ],
         issues: <QualityReportIssue>[

@@ -31,6 +31,8 @@ String _describe(TypedValue value) => switch (value) {
   DecimalValue(:final value) => 'decimal:$value',
   TextValue(:final value) => 'text:$value',
   DateTimeValue(:final value) => 'date:${value.toUtc().toIso8601String()}',
+  DateOnlyValue(:final value) => 'date-only:$value',
+  TimeOnlyValue(:final value) => 'time-only:$value',
   BinaryValue(:final value) => 'binary:${value.length}',
 };
 

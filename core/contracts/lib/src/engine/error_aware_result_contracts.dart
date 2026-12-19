@@ -110,6 +110,10 @@ final class ErrorAwareResultPage {
             text(value);
           case DateTimeValue(:final value):
             text(value.toUtc().toIso8601String());
+          case DateOnlyValue(:final value):
+            text(value);
+          case TimeOnlyValue(:final value):
+            text(value);
           case BinaryValue(:final value):
             add(value.length);
         }

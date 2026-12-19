@@ -268,6 +268,8 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
           DecimalValue(:final value) => utf8.encode(value).length,
           TextValue(:final value) => utf8.encode(value).length,
           DateTimeValue(:final value) => value.toUtc().toIso8601String().length,
+          DateOnlyValue(:final value) => value.length,
+          TimeOnlyValue(:final value) => value.length,
           BinaryValue(:final value) => value.length,
         };
       }

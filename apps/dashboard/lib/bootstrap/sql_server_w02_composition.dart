@@ -22,7 +22,7 @@ final class SqlServerW02Composition {
     required SourcePrivacyAuthority privacyAuthority,
     required AuthorizeTrustedQueryPlan authorizeQueryPlan,
     required TransformPipelineRepositoryPort transformPipelines,
-    required CurrentVisualSpecResolver resolveCurrentVisualSpec,
+    required ProjectVisualSpecStore visualSpecs,
     required String hostExecutablePath,
     required Directory appPrivateDataDirectory,
   }) {
@@ -60,6 +60,7 @@ final class SqlServerW02Composition {
     late final TrustedQueryPlanRegistry queryPlans;
     late final RegisteredCatalogPreviews previews;
     late final RegisteredQueryResults results;
+    late final RegisteredQualityReports qualityReports;
     late final ScopedQueryCache cache;
     final sessionInvalidation = CallbackPermissionSessionInvalidator(
       (event, context) async {
@@ -74,6 +75,7 @@ final class SqlServerW02Composition {
         queryPlans: () => queryPlans,
         previews: () => previews,
         results: () => results,
+        qualityReports: () => qualityReports,
       ),
       caches: _W02PermissionCacheInvalidation(() => cache),
     );
@@ -254,9 +256,13 @@ final class SqlServerW02Composition {
       previewExecution: previewExecution,
       derivedEvaluator: derivedEvaluator,
     );
+    qualityReports = RegisteredQualityReports(
+      results: results,
+      transformation: transformationAdapter,
+    );
     final visuals = RegisteredVisualRegistry(
       resultsPort: results,
-      currentSpecResolver: resolveCurrentVisualSpec,
+      currentSpecResolver: visualSpecs.resolve,
     );
     final transformFolding = TransformPlanFoldingAdapter(
       engine: transformations,
@@ -297,6 +303,8 @@ final class SqlServerW02Composition {
       transformations: transformations,
       transformFolding: transformFolding,
       visuals: visuals,
+      visualSpecs: visualSpecs,
+      qualityReports: qualityReports,
     );
   }
 }
@@ -323,6 +331,8 @@ final class SqlServerW02Runtime {
     required this.transformations,
     required this.transformFolding,
     required this.visuals,
+    required this.visualSpecs,
+    required this.qualityReports,
   });
 
   final SqlServerConnectionClient connector;
@@ -345,6 +355,8 @@ final class SqlServerW02Runtime {
   final StructuredTransformationEngine transformations;
   final TransformPlanFoldingAdapter transformFolding;
   final RegisteredVisualRegistry visuals;
+  final ProjectVisualSpecStore visualSpecs;
+  final RegisteredQualityReports qualityReports;
 }
 
 final class _W02PermissionResultInvalidation
@@ -353,11 +365,13 @@ final class _W02PermissionResultInvalidation
     required this.queryPlans,
     required this.previews,
     required this.results,
+    required this.qualityReports,
   });
 
   final TrustedQueryPlanRegistry Function() queryPlans;
   final RegisteredCatalogPreviews Function() previews;
   final RegisteredQueryResults Function() results;
+  final RegisteredQualityReports Function() qualityReports;
 
   @override
   Future<void> discardResults(
@@ -378,6 +392,7 @@ final class _W02PermissionResultInvalidation
       generation: generation,
       context: context,
     );
+    qualityReports().invalidateAll();
   }
 }
 

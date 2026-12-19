@@ -20,6 +20,12 @@ int compareTypedValues(TypedValue left, TypedValue right) {
   if (left is DateTimeValue && right is DateTimeValue) {
     return left.value.compareTo(right.value);
   }
+  if (left is DateOnlyValue && right is DateOnlyValue) {
+    return left.compareTo(right);
+  }
+  if (left is TimeOnlyValue && right is TimeOnlyValue) {
+    return left.compareTo(right);
+  }
   throw const ConditionalRuleException(
     'Threshold and cell value types are incompatible.',
   );

@@ -213,6 +213,9 @@ final class RegisteredQueryDerivation {
     (TextValue(value: final a), TextValue(value: final b)) => a == b,
     (DateTimeValue(value: final a), DateTimeValue(value: final b)) =>
       a.toUtc() == b.toUtc(),
+    (DateOnlyValue(value: final a), DateOnlyValue(value: final b)) => a == b,
+    (TimeOnlyValue(), TimeOnlyValue()) =>
+      (left as TimeOnlyValue).compareTo(right as TimeOnlyValue) == 0,
     (BinaryValue(value: final a), BinaryValue(value: final b)) =>
       a.length == b.length && List<bool>.generate(a.length, (i) => a[i] == b[i])
           .every((same) => same),

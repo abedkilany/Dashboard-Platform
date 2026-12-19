@@ -48,8 +48,10 @@ void main() {
       const QueryParameter(name: 'p2', value: DecimalValue('-12.50')),
       const QueryParameter(name: 'p3', value: TextValue('fixture')),
       QueryParameter(name: 'p4', value: DateTimeValue(DateTime.utc(2026, 1, 1))),
+      QueryParameter(name: 'p5', value: DateOnlyValue('2026-01-02')),
+      QueryParameter(name: 'p6', value: TimeOnlyValue('12:30:00.123456789')),
     ];
-    expect(MySqlReadPolicy.validateParameters(values), hasLength(4));
+    expect(MySqlReadPolicy.validateParameters(values), hasLength(6));
     expect(
       () => MySqlReadPolicy.validateParameters(<QueryParameter>[
         const QueryParameter(name: 'p1', value: TextValue('SELECT 1')),

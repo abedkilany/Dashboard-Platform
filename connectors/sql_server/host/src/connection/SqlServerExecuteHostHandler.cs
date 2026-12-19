@@ -79,7 +79,7 @@ internal sealed class SqlServerExecuteHostHandler
                         StringComparison.Ordinal))
                     return Failure(requestId, "query_projection_invalid", false);
                 var logicalType = SqlServerCatalogReader.LogicalType(column.TypeName);
-                if (logicalType is not ("boolean" or "integer" or "decimal" or "text" or "binary" or "date" or "datetime"))
+                if (logicalType is not ("boolean" or "integer" or "decimal" or "text" or "binary" or "date" or "time" or "datetime"))
                     return Failure(requestId, "query_type_unsupported", false);
                 if (string.Equals(column.TypeName, "xml", StringComparison.OrdinalIgnoreCase))
                     return Failure(requestId, "query_type_unsupported", false);

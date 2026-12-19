@@ -42,6 +42,7 @@ QualityReportResult profileQualityResult() => QualityReportResult(
       nullCount: 1,
       distinctCount: 1,
       errorCount: 0,
+      validCount: 0,
       errorReasons: const {},
     ),
     QualityColumnReport(
@@ -50,6 +51,7 @@ QualityReportResult profileQualityResult() => QualityReportResult(
       nullCount: 0,
       distinctCount: 1,
       errorCount: 0,
+      validCount: 1,
       errorReasons: const {},
     ),
   ],

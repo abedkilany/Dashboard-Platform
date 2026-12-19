@@ -60,6 +60,8 @@ String chartCategoryLabel(TypedValue value) => switch (value) {
   DecimalValue(:final value) => value,
   TextValue(:final value) => value,
   DateTimeValue(:final value) => value.toIso8601String(),
+  DateOnlyValue(:final value) => value,
+  TimeOnlyValue(:final value) => value,
   BinaryValue() => throw const ChartDataException(
     ChartErrorCode.unsupportedValue,
     'Binary values cannot be used as chart categories.',

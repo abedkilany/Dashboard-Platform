@@ -386,6 +386,8 @@ final class AuthorizedDerivedResultEvaluator {
     if (a is DecimalValue && b is DecimalValue) return a.value == b.value;
     if (a is TextValue && b is TextValue) return a.value == b.value;
     if (a is DateTimeValue && b is DateTimeValue) return a.value.toUtc() == b.value.toUtc();
+    if (a is DateOnlyValue && b is DateOnlyValue) return a.value == b.value;
+    if (a is TimeOnlyValue && b is TimeOnlyValue) return a.compareTo(b) == 0;
     if (a is BinaryValue && b is BinaryValue) return _bytesEqual(a.value, b.value);
     return false;
   }

@@ -324,10 +324,14 @@ final class RelationalPlanValidator {
   bool _compatible(String t, TypedValue v) => switch (t) {
     'boolean' => v is BooleanValue, 'integer' => v is IntegerValue,
     'decimal' => v is IntegerValue || v is DecimalValue, 'text' => v is TextValue,
-    'datetime' => v is DateTimeValue, _ => false,
+    'datetime' || 'timestamp' => v is DateTimeValue,
+    'date' => v is DateOnlyValue,
+    'time' => v is TimeOnlyValue,
+    _ => false,
   };
   bool _numeric(String t) => t == 'integer' || t == 'decimal';
-  bool _ordered(String t) => _numeric(t) || t == 'text' || t == 'datetime';
+  bool _ordered(String t) => _numeric(t) || t == 'text' ||
+      t == 'datetime' || t == 'date' || t == 'time';
   void _keys(Map<String, Object?> m, Set<String> expected) {
     if (m.keys.toSet().length != expected.length || !m.keys.toSet().containsAll(expected)) _fail();
   }

@@ -101,7 +101,7 @@ internal sealed class SqlServerQueryPredicateCompiler
             _ => throw new NotSupportedException("Predicate operation is not allowed."),
         };
         if ((operation is "lt" or "lte" or "gt" or "gte") &&
-            logicalType is not ("integer" or "decimal" or "text" or "date" or "datetime"))
+            logicalType is not ("integer" or "decimal" or "text" or "date" or "time" or "datetime"))
             throw new InvalidDataException();
         return quoted + " " + symbol + " " + Bind(RequiredString(predicate, "parameter", 128), column);
     }
@@ -144,6 +144,16 @@ internal sealed class SqlServerQueryPredicateCompiler
                 if (physical == "datetimeoffset") { parameter.SqlDbType = SqlDbType.DateTimeOffset; parameter.Value = timestamp; }
                 else { parameter.SqlDbType = SqlDbType.DateTime2; parameter.Value = timestamp.UtcDateTime; }
                 break;
+            case "date" when physical == "date":
+                Exact(value, "kind", "value");
+                if (raw.ValueKind != JsonValueKind.String || !DateOnly.TryParseExact(raw.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) throw new InvalidDataException();
+                parameter.SqlDbType = SqlDbType.Date; parameter.Value = date.ToDateTime(TimeOnly.MinValue); break;
+            case "time" when physical == "time":
+                Exact(value, "kind", "value");
+                if (raw.ValueKind != JsonValueKind.String ||
+                    !Regex.IsMatch(raw.GetString()!, "^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\\.[0-9]{1,7})?$") ||
+                    !TimeOnly.TryParse(raw.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)) throw new InvalidDataException();
+                parameter.SqlDbType = SqlDbType.Time; parameter.Scale = 7; parameter.Value = time; break;
             default: throw new InvalidDataException();
         }
         _parameters.Add(parameter);

@@ -81,6 +81,8 @@ abstract final class AdvancedOperatorSupport {
         DecimalValue() => logicalType == 'decimal',
         TextValue() => logicalType == 'text',
         DateTimeValue() => logicalType == 'datetime',
+        DateOnlyValue() => logicalType == 'date',
+        TimeOnlyValue() => logicalType == 'time',
         BinaryValue() => logicalType == 'binary',
       };
 

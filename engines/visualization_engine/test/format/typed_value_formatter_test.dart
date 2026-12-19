@@ -208,6 +208,16 @@ void main() {
       },
     );
 
+    test('formats date-only values without timezone conversion', () {
+      final configuration = FormatConfiguration.fromSpec(
+        spec(kind: 'date', date: <String, Object?>{'style': 'isoDate'}),
+      );
+      expect(
+        formatter.format(DateOnlyValue('2026-12-17'), configuration),
+        '2026-12-17',
+      );
+    });
+
     test('rejects incompatible tagged values and invalid format fields', () {
       final number = FormatConfiguration.fromSpec(spec(kind: 'number'));
       expect(

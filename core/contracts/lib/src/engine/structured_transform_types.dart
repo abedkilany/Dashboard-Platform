@@ -125,6 +125,10 @@ final class _TransformArgumentBudget {
             addText(value);
           case DateTimeValue(:final value):
             addText(value.toUtc().toIso8601String());
+          case DateOnlyValue(:final value):
+            addText(value);
+          case TimeOnlyValue(:final value):
+            addText(value);
           case BinaryValue():
             throw ArgumentError(
               'Binary transform arguments are not supported.',

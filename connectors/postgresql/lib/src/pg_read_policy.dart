@@ -85,6 +85,12 @@ final class PgReadPolicy {
         DateTimeValue(:final value) when value.isUtc => <String, Object>{
           'kind': 'datetime', 'value': value.toIso8601String(),
         },
+        DateOnlyValue(:final value) => <String, Object>{
+          'kind': 'date', 'value': value,
+        },
+        TimeOnlyValue(:final value) => <String, Object>{
+          'kind': 'time', 'value': value,
+        },
         _ => throw const InvalidPgReadPolicy('parameterType'),
       };
       encodedBytes += utf8.encode(jsonEncode(<String, Object>{

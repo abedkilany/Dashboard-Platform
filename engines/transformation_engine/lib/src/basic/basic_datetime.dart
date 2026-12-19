@@ -2,6 +2,22 @@ import 'basic_types.dart';
 
 /// Strict ISO-8601 datetime parsing with an explicit UTC offset.
 abstract final class BasicDateTime {
+  static DateOnlyValue parseDateOnly(String value) {
+    try {
+      return DateOnlyValue(value);
+    } on ArgumentError {
+      throw const BasicOperatorFailure('conversion_invalid_value');
+    }
+  }
+
+  static TimeOnlyValue parseTimeOnly(String value) {
+    try {
+      return TimeOnlyValue(value);
+    } on ArgumentError {
+      throw const BasicOperatorFailure('conversion_invalid_value');
+    }
+  }
+
   static DateTime parseIso8601(String value) {
     final strictIso = RegExp(
       r'^(\d{4})-(\d\d)-(\d\d)[Tt](\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-](\d\d):(\d\d))$',

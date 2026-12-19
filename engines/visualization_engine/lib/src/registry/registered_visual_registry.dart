@@ -1210,6 +1210,12 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     if (left is DateTimeValue && right is DateTimeValue) {
       return left.value.isAtSameMomentAs(right.value);
     }
+    if (left is DateOnlyValue && right is DateOnlyValue) {
+      return left.value == right.value;
+    }
+    if (left is TimeOnlyValue && right is TimeOnlyValue) {
+      return left.compareTo(right) == 0;
+    }
     return left == right;
   }
 }

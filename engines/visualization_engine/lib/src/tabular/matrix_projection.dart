@@ -264,6 +264,8 @@ String _groupKey(TypedValue value) => switch (value) {
   DecimalValue(:final value) => 'decimal:$value',
   TextValue(:final value) => 'text:$value',
   DateTimeValue(:final value) => 'date:' + value.toIso8601String(),
+  DateOnlyValue(:final value) => 'date-only:' + value,
+  TimeOnlyValue(:final value) => 'time-only:' + value,
   BinaryValue() => throw const MatrixProjectionException(
     'Binary values cannot be matrix grouping keys.',
   ),

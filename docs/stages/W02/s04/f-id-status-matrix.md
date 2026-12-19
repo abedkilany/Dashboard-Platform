@@ -7,7 +7,7 @@ This matrix covers all 66 W02 assignments in D02, D03, D04 and D08. `SOURCE_COMP
 | F001 | D02 | PARTIAL | Local SQL Server session and query execution path authored; application/native-host composition and clean Windows evidence remain. | NOT ACCEPTED | NOT RUN |
 | F002 | D02 | PARTIAL | Network SQL Server path, TLS defaults and constrained certificate consent authored; application/native-host composition and live network/certificate evidence remain. | NOT ACCEPTED | NOT RUN |
 | F006 | D02 | PARTIAL | Qualified table/view discovery with current grant checks implemented; production binding and controlled inaccessible-object evidence remain. | NOT ACCEPTED | NOT RUN |
-| F007 | D02 | BLOCKED | Preview authorization exists, but current SQL Server host accepts query.read, not preview.read; D03 issuance/registration binding is incomplete. | NOT ACCEPTED | NOT RUN |
+| F007 | D02 | PARTIAL | Review correction: preview.read and host preview parsing are implemented and the D02/D03 service path is composed inside SqlServerW02Composition; preview executes exactly one bounded page. No application-root callsite instantiates that composition yet, so true app binding remains. | NOT ACCEPTED | NOT RUN |
 | F016 | D02 | PARTIAL | Stable qualified column identities and schema/grant checks are implemented; production binding and provider conformance remain. | NOT ACCEPTED | NOT RUN |
 | F017 | D02 | PARTIAL | Typed mapping exists; float/real and other source types remain unsupported or precision constrained. | NOT ACCEPTED | NOT RUN |
 | F110 | D02 | PARTIAL | Application principal and provider login identities are separated and session-bound; full application auth composition and runtime cases remain. | NOT ACCEPTED | NOT RUN |
@@ -17,7 +17,7 @@ This matrix covers all 66 W02 assignments in D02, D03, D04 and D08. `SOURCE_COMP
 | F139 | D02 | PARTIAL | Actual grant evidence mapping exists; full provider evidence and composition cases remain. | NOT ACCEPTED | NOT RUN |
 | F140 | D02 | PARTIAL | Required-operation comparison exists; current policy sequence and production composition remain. | NOT ACCEPTED | NOT RUN |
 | F141 | D02 | PARTIAL | Excess grants are reported without granting writes; risk classification evidence remains. | NOT ACCEPTED | NOT RUN |
-| F142 | D02 | PARTIAL | Permission revision recheck and session invalidation hooks exist; end-to-end D03 cache/result/D08 lease revocation binding remains. | NOT ACCEPTED | NOT RUN |
+| F142 | D02 | PARTIAL | Permission invalidation fan-out is implemented for SQL sessions, plans, previews, D03 results and cache; visual leases observe result revocations. The W02 composition factory still has no application-root callsite, so integrated runtime composition remains. | NOT ACCEPTED | NOT RUN |
 | F003 | D03 | PARTIAL | Source-scoped identity and single-source execution exist; production multi-source execution/composition does not. | NOT ACCEPTED | NOT RUN |
 | F008 | D03 | PARTIAL | Trusted query-plan issue, reauthorization and bounded B01 frame binding exist; D02 host/application composition and runtime result path remain. | NOT ACCEPTED | NOT RUN |
 | F009 | D03 | NOT_IMPLEMENTED | No production isolated local import execution path is present; reader, atomic commit and integration must be implemented. | NOT ACCEPTED | NOT RUN |
@@ -35,7 +35,7 @@ This matrix covers all 66 W02 assignments in D02, D03, D04 and D08. `SOURCE_COMP
 | F020 | D04 | SOURCE_COMPLETE | Typed filters, null behavior and malformed-predicate rejection implemented. | NOT ACCEPTED | NOT RUN |
 | F021 | D04 | SOURCE_COMPLETE | Multi-key sorting with explicit null placement implemented. | NOT ACCEPTED | NOT RUN |
 | F022 | D04 | SOURCE_COMPLETE | Configured null replacement/removal and type validation implemented. | NOT ACCEPTED | NOT RUN |
-| F023 | D04 | PARTIAL | Boolean/number/text/datetime conversions exist; date-only and time-only types, canonical encoding and temporal comparison rules are undefined and rejected. | NOT ACCEPTED | NOT RUN |
+| F023 | D04 | SOURCE_COMPLETE | Distinct DateOnlyValue (YYYY-MM-DD) and TimeOnlyValue (up to 9 fractional digits) preserve timezone-free semantics across conversion, comparison, M type coercion, codecs, budgets and visual formatting; SQL Server native time precision remains bounded to its 7-digit source precision. | NOT ACCEPTED | NOT RUN |
 | F024 | D04 | SOURCE_COMPLETE | Key-scoped deduplication, deterministic boundaries and error-key rejection implemented. | NOT ACCEPTED | NOT RUN |
 | F025 | D04 | SOURCE_COMPLETE | Typed error discovery, safe reasons, examples and bounds implemented. | NOT ACCEPTED | NOT RUN |
 | F026 | D04 | SOURCE_COMPLETE | Bounded text split with explicit count/remainder and overflow rejection implemented. | NOT ACCEPTED | NOT RUN |
@@ -45,31 +45,31 @@ This matrix covers all 66 W02 assignments in D02, D03, D04 and D08. `SOURCE_COMP
 | F030 | D04 | PARTIAL | Bounded typed joins implemented; full join and unsupported M join shapes fail closed. | NOT ACCEPTED | NOT RUN |
 | F031 | D04 | SOURCE_COMPLETE | Schema-checked append with row bounds and warnings implemented. | NOT ACCEPTED | NOT RUN |
 | F032 | D04 | SOURCE_COMPLETE | Typed pivot/unpivot bounds and declared category order implemented. | NOT ACCEPTED | NOT RUN |
-| F033 | D04/D03 | BLOCKED | D04 returns typed `QualityReportResult`, but D03 has no typed registration/storage path; quality schema lacks numeric min/max/average and average precision is unspecified. | NOT ACCEPTED | NOT RUN |
+| F033 | D04/D03 | SOURCE_COMPLETE | D04 computes total/valid/null/error/distinct and exact numeric min/max/mean (18 decimal places, round-half-even); D03 RegisteredQualityReports registers QualityReportResult separately from QueryBatch, revalidates parent authority/lineage/current transform revision on publication and read, and clears reports on permission invalidation. | NOT ACCEPTED | NOT RUN |
 | F034 | D04 | PARTIAL | Persisted transform plan replay checks current identity/revision, but integrated application composition and result registration remain. | NOT ACCEPTED | NOT RUN |
 | F035 | D04 | PARTIAL | Bounded M evaluator/compiler implements reviewed forms; the approved full F018–F034 conformance corpus is not implemented, and unsupported syntax remains. | NOT ACCEPTED | NOT RUN |
-| F049 | D08 | PARTIAL | Typed currency/formatting and mixed-currency guards implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F071 | D08 | PARTIAL | KPI card value/comparator/status and explicit missing/error states implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F072 | D08 | PARTIAL | Numeric card units and explicit null/missing/error states implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F073 | D08 | PARTIAL | Page-aware table, typed cell errors and stable row selection implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F074 | D08 | PARTIAL | Matrix bounds, currency authorization and incomplete total handling implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F075 | D08 | PARTIAL | Column chart projection and explicit data states implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F076 | D08 | PARTIAL | Bar projection, negative values and bounded geometry implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F077 | D08 | PARTIAL | Date ordering and explicit line gaps implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F078 | D08 | PARTIAL | Pie input validation and explicit empty state implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F079 | D08 | PARTIAL | Donut proportions, legend and zero-total state implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F080 | D08 | PARTIAL | Area axis/baseline and bounded geometry implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F081 | D08 | PARTIAL | Combo series and separate-scale validation implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F082 | D08 | PARTIAL | Gauge bounds/target and accessible summary implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F083 | D08 | PARTIAL | Waterfall partial totals are omitted and completeness is surfaced; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F084 | D08 | PARTIAL | Funnel ordering, missing partial stages and zero-total state implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F085 | D08 | PARTIAL | Scatter null coordinates and bounded geometry implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F086 | D08 | PARTIAL | Treemap nonnegative weights and overflow-safe normalization implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
+| F049 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F071 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F072 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F073 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F074 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F075 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F076 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F077 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F078 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F079 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F080 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F081 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F082 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F083 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F084 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F085 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F086 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
 | F087 | D08 | BLOCKED | Region geometry source, exact license, dataset version and SHA-256 are unverified; no unapproved asset is used. | NOT ACCEPTED | NOT RUN |
-| F088 | D08 | PARTIAL | Bounded decomposition intents preserve typed selection identity; persisted current-spec binding and D09 reauthorization composition remain. | NOT ACCEPTED | NOT RUN |
-| F089 | D08 | PARTIAL | Visual payload is declarative/data-only and bounded; trusted persisted spec store and approved extension registration remain. | NOT ACCEPTED | NOT RUN |
-| F096 | D08 | PARTIAL | Typed literal conditional rules and masked-error behavior implemented; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
-| F104 | D08 | PARTIAL | Tooltips use bounded typed projected fields and omission summaries; persisted current-spec store binding remains. | NOT ACCEPTED | NOT RUN |
+| F088 | D08 | PARTIAL | Bounded decomposition intents preserve typed selection identity and current-spec store injection is authored; app-root binding and D09 reauthorization/application composition remain. | NOT ACCEPTED | NOT RUN |
+| F089 | D08 | PARTIAL | Visual payload is declarative/data-only and bounded; project-backed spec persistence is implemented but app-root binding and approved extension registration remain. | NOT ACCEPTED | NOT RUN |
+| F096 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
+| F104 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
 
 ## S04 authored test inventory
 
@@ -110,3 +110,19 @@ S04 diff inventory: 29 D04 test files and 25 D08 test files (54 test files added
 - D04: `docs/stages/D04/s04/integration/final-report.md`
 - D08: `docs/stages/D08/s04/integration-report.md`
 - Acceptance definitions: `docs/g0/05_ACCEPTANCE_MATRIX.md`
+
+## W02/S04 owner-authorized remediation test additions
+
+All below are authored test source and remain **NOT RUN**:
+
+- `engines/transformation_engine/test/basic/quality_profile_boundary_test.dart` — exact numeric extrema/average, null/error exclusion, empty numeric set and valid/total counts.
+- `engines/transformation_engine/test/basic/type_conversion_boundary_test.dart` — strict civil-date/time conversions, 9-digit precision, validation, comparison and timezone independence.
+- `engines/query_engine/test/registered_query_results_test.dart` — typed F033 registration, current-parent revalidation and principal isolation.
+- `engines/visualization_engine/test/registry/project_visual_spec_store_test.dart` — project/user/role isolation, typed round-trip, per-visual CAS, tombstone and monotonic revision.
+- `engines/visualization_engine/test/format/typed_value_formatter_test.dart` — date-only formatting without timezone conversion.
+- `connectors/sql_server/test/connection/sql_server_execute_temporal_codec_test.dart` — date/time tagged values and invalid timezone/precision rejection.
+- `engines/transformation_engine/test/advanced/basic_advanced_transformations_test.dart`, `group_join_advanced_transformations_test.dart`, `pivot_advanced_transformations_test.dart` — exhaustive typed-value test descriptions for the new civil date/time values.
+- `engines/transformation_engine/test/m_language/m_profile_evaluator_test_support.dart` and `test/pipeline/quality_report_contract_test.dart` — explicit valid-count fixtures and contract construction.
+- Provider parameter policy source tests in PostgreSQL, MySQL, MariaDB and SQLite — date-only and time-only typed parameters.
+
+These additions do not change the baseline S04 inventory above; no test command was executed.

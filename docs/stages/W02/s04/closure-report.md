@@ -1,5 +1,7 @@
 # W02/S04 Architect Integration and Closure Review
 
+> Historical S04 integration snapshot. Current source remediation and superseding W02 closure recommendation are in [remediation-report.md](remediation-report.md); this original checkpoint review remains preserved as the pre-owner-remediation record.
+
 ## Disposition
 
 The three approved source checkpoints are integrated on `architect/W02/s04/closure`. This is a source integration review, not acceptance of any F-ID or runtime behavior. W02 is **not ready to close** and W03 must remain gated. The exact final commit is recorded in the PR and Issue #1 after this report is committed.

@@ -91,6 +91,7 @@ void main() {
         nullCount: 0,
         distinctCount: 2,
         errorCount: 0,
+        validCount: 1,
         errorReasons: const <String, int>{},
       ),
       throwsArgumentError,
