@@ -91,7 +91,7 @@ final class AuthorizedDerivedResultEvaluator {
         if (current.ref.value != supplied.single.ref.value ||
             current.intent != ResultReadIntent.query ||
             (intent != null && intent != current.intent) ||
-            !current.page.complete || current.parentResults.isNotEmpty ||
+            !current.page.complete ||
             current.projectId != context.projectId ||
             current.principalId != context.principalId ||
             current.roleId != context.roleId ||
