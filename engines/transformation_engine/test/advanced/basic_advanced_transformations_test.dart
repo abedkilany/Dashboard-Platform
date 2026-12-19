@@ -109,6 +109,38 @@ void main() {
       },
     );
 
+    test('split sends overflow to the configured remainder output', () {
+      final input = _batch(
+        <QueryColumn>[_column('source', 'Source', 'text')],
+        <List<TypedValue>>[
+          <TypedValue>[const TextValue('a|b|c|d')],
+        ],
+      );
+      final output = _value(
+        SplitAdvancedOperator.splitColumn(
+          input,
+          const SplitColumnSpec(
+            sourceColumnId: 'source',
+            delimiter: '|',
+            outputs: <OutputColumnSpec>[
+              OutputColumnSpec(id: 'first', name: 'First', logicalType: 'text'),
+              OutputColumnSpec(
+                id: 'rest',
+                name: 'Rest',
+                logicalType: 'text',
+              ),
+            ],
+            remainderOutputIndex: 1,
+          ),
+          _context(),
+        ),
+      );
+      expect(output.rows.single.map(_describe).toList(), <String>[
+        'text:a',
+        'text:b|c|d',
+      ]);
+    });
+
     test('combine distinguishes propagate, empty, and skip null behavior', () {
       final input = _batch(
         <QueryColumn>[
