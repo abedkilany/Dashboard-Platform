@@ -1,5 +1,15 @@
 part of 'm_parser.dart';
 
+const _approvedMFunctionNames = <String>{
+  'List.Sum',
+  'List.Min',
+  'List.Max',
+  'List.Count',
+  'Table.RowCount',
+  'Splitter.SplitTextByDelimiter',
+  'Combiner.CombineTextByDelimiter',
+};
+
 mixin _MParserExpressions on _MParserStateBase {
   MExpression _parseExpression() => _parseOr();
 
@@ -120,13 +130,6 @@ mixin _MParserExpressions on _MParserStateBase {
     if (_matchWord('each')) {
       final start = _previous;
       final body = _nested(_parseExpression);
-      if (!_isSupportedPredicate(body)) {
-        _failAt(
-          'operator.unsupportedPredicate',
-          'Only one typed column comparison is supported in an each predicate.',
-          body.span,
-        );
-      }
       return MEach(span: _span(start, _previous), body: body);
     }
     return _parsePrimary();
@@ -163,6 +166,15 @@ mixin _MParserExpressions on _MParserStateBase {
     }
     if (_matchIdentifier('#date')) return _parseDate(false, _previous);
     if (_matchIdentifier('#datetime')) return _parseDate(true, _previous);
+    if (_peek().kind == MTokenKind.identifier &&
+        _peek().lexeme == 'Table' &&
+        _checkSymbolAt(1, '.') &&
+        _checkIdentifierAt(2, 'RowCount')) {
+      final start = _advance();
+      _advance();
+      final function = _advance();
+      return _parseApprovedFunctionCall(start, 'Table.${function.lexeme}');
+    }
     if (_matchIdentifier('Table')) return _parseTableCall(_previous);
     if (_matchSymbol('(')) {
       final start = _previous;
@@ -173,11 +185,15 @@ mixin _MParserExpressions on _MParserStateBase {
     if (_matchSymbol('{')) return _parseList(_previous);
     if (_matchSymbol('[')) return _parseRecordOrField(_previous);
     if (_match(MTokenKind.identifier)) {
+      final start = _previous;
       var name = _previous.lexeme;
       if (_matchSymbol('.')) {
         name = '$name.${_expectIdentifier().lexeme}';
       } else if (name == 'type' && _peek().kind == MTokenKind.identifier) {
         name = 'type ${_advance().lexeme}';
+      }
+      if (_approvedMFunctionNames.contains(name) && _checkSymbol('(')) {
+        return _parseApprovedFunctionCall(start, name);
       }
       return MIdentifier(span: _previous.span, name: name);
     }
@@ -185,6 +201,29 @@ mixin _MParserExpressions on _MParserStateBase {
       'syntax.unexpectedToken',
       'Expected a supported M expression.',
       _peek(),
+    );
+  }
+
+  MFunctionCall _parseApprovedFunctionCall(MToken start, String function) {
+    _expectSymbol('(');
+    final args = <MExpression>[];
+    if (!_checkSymbol(')')) {
+      do {
+        if (args.length >= 8) {
+          _fail(
+            'budget.argumentCount',
+            'Approved function call exceeds the argument limit.',
+            _peek(),
+          );
+        }
+        args.add(_nested(_parseExpression));
+      } while (_matchSymbol(','));
+    }
+    final end = _expectSymbol(')');
+    return MFunctionCall(
+      span: _span(start, end),
+      function: function,
+      args: args,
     );
   }
 }

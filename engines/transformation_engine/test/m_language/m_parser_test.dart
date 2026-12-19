@@ -53,22 +53,26 @@ in
     });
 
     test('rejects unknown table functions with a source location', () {
-      final result = MParser().parse(
-        'let SourceStep = Source, Bad = Table.Profile(SourceStep) in Bad',
-      );
+      const source =
+          'let SourceStep = Source, Bad = Table.UnknownFunction(SourceStep) in Bad';
+      final result = MParser().parse(source);
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'operator.unsupported');
+      expect(
+        result.diagnostics.single.span.startOffset,
+        source.indexOf('UnknownFunction'),
+      );
       expect(result.diagnostics.single.span.line, 1);
       expect(result.diagnostics.single.span.column, greaterThan(1));
     });
 
     test('reports Unicode code-point offsets after astral text', () {
       const source =
-          'let Caption = "🧭", SourceStep = Source, Bad = Table.Profile(SourceStep) in Bad';
+          'let Caption = "🧭", SourceStep = Source, Bad = Table.UnknownFunction(SourceStep) in Bad';
       final result = MParser().parse(source);
       final expected = source
-          .substring(0, source.indexOf('Table.Profile'))
+          .substring(0, source.indexOf('Table.UnknownFunction'))
           .runes
           .length;
 
@@ -102,12 +106,17 @@ in
     });
 
     test('rejects arbitrary member access', () {
-      final result = MParser().parse(
-        'let Step = File.Contents("secret.txt") in Step',
-      );
+      const source = 'let Step = File.Contents("secret.txt") in Step';
+      final result = MParser().parse(source);
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'syntax.expectedToken');
+      expect(
+        result.diagnostics.single.span.startOffset,
+        source.indexOf('('),
+      );
+      expect(result.diagnostics.single.span.line, 1);
+      expect(result.diagnostics.single.span.column, greaterThan(1));
     });
 
     test('rejects duplicate bindings', () {

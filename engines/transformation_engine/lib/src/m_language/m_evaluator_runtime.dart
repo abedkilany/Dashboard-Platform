@@ -4,31 +4,53 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
   void _validateExecutableShape(
     MExpression expression, {
     required bool allowEach,
+    bool allowAggregateEach = false,
+    bool allowSplitter = false,
+    bool allowCombiner = false,
     required void Function() onCall,
   }) {
     switch (expression) {
-      case MTableCall(:final function, :final args):
+      case MTableCall(:final function, :final args, :final span):
         onCall();
+        if (function == 'Profile') {
+          _fail(
+            'runtime.qualityReportPortRequired',
+            'Profile requires the typed quality-report port.',
+            span,
+          );
+        }
         for (var index = 0; index < args.length; index++) {
           _validateExecutableShape(
             args[index],
             allowEach: function == 'SelectRows' && index == 1,
+            allowAggregateEach: function == 'Group' && index == 2,
+            allowSplitter: function == 'SplitColumn' && index == 2,
+            allowCombiner: function == 'CombineColumns' && index == 2,
             onCall: onCall,
           );
         }
         break;
       case MEach(:final body, :final span):
-        if (!allowEach || !_isExecutablePredicate(body)) {
+        final predicate = allowEach && _isExecutablePredicate(body);
+        final aggregate = allowAggregateEach && _isExecutableAggregate(body);
+        if (!predicate && !aggregate) {
           _fail(
             'runtime.predicateUnsupported',
-            'M predicate is outside the executable subset.',
+            'M each expression is outside the executable subset.',
             span,
           );
         }
         break;
       case MList(:final values):
         for (final value in values) {
-          _validateExecutableShape(value, allowEach: false, onCall: onCall);
+          _validateExecutableShape(
+            value,
+            allowEach: false,
+            allowAggregateEach: allowAggregateEach,
+            allowSplitter: allowSplitter,
+            allowCombiner: allowCombiner,
+            onCall: onCall,
+          );
         }
         break;
       case MRecord(:final fields):
@@ -58,6 +80,36 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
           'Field reference is outside a supported predicate.',
           span,
         );
+      case MFunctionCall(:final function, :final args, :final span):
+        final helper =
+            (function == 'Splitter.SplitTextByDelimiter' && allowSplitter) ||
+            (function == 'Combiner.CombineTextByDelimiter' && allowCombiner);
+        if (!helper) {
+          _fail(
+            'runtime.expressionUnsupported',
+            'Function call is outside the reviewed bounded helper subset.',
+            span,
+          );
+        }
+        if ((args.length != 1 && args.length != 2) ||
+            args[0] is! MLiteral ||
+            (args[0] as MLiteral).kind != MLiteralKind.text ||
+            (args.length == 2 &&
+                (args[1] is! MIdentifier ||
+                    (args[1] as MIdentifier).name != 'QuoteStyle.None'))) {
+          _fail(
+            'runtime.expressionUnsupported',
+            'Text helper arguments are outside the approved subset.',
+            span,
+          );
+        }
+        for (final argument in args) {
+          _validateExecutableShape(
+            argument,
+            allowEach: false,
+            onCall: onCall,
+          );
+        }
       case MLiteral() || MIdentifier():
         break;
     }
@@ -118,18 +170,52 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
         _checkInputBudget(response.batch, context);
         return MRuntimeTable(response);
       case MEach(:final body, :final span):
-        if (!_isExecutablePredicate(body)) {
-          _fail(
-            'runtime.predicateUnsupported',
-            'M predicate is outside the supported subset.',
-            span,
+        if (_isExecutablePredicate(body)) {
+          return _evaluatePredicate(body);
+        }
+        if (_isExecutableAggregate(body)) {
+          final call = body as MFunctionCall;
+          return MRuntimeAggregate(
+            function: call.function,
+            columnName: call.args.single is MFieldReference
+                ? (call.args.single as MFieldReference).name
+                : null,
           );
         }
-        return _evaluatePredicate(body);
+        _fail(
+          'runtime.predicateUnsupported',
+          'M each expression is outside the supported subset.',
+          span,
+        );
       case MFieldReference(:final span):
         _fail(
           'runtime.fieldOutsidePredicate',
           'M field reference is outside a supported predicate.',
+          span,
+        );
+      case MFunctionCall(:final function, :final args, :final span):
+        if (function == 'Splitter.SplitTextByDelimiter' ||
+            function == 'Combiner.CombineTextByDelimiter') {
+          if ((args.length != 1 && args.length != 2) ||
+              args[0] is! MLiteral ||
+              (args[0] as MLiteral).kind != MLiteralKind.text ||
+              (args.length == 2 &&
+                  (args[1] is! MIdentifier ||
+                      (args[1] as MIdentifier).name != 'QuoteStyle.None'))) {
+            _fail(
+              'runtime.expressionUnsupported',
+              'Text helper requires a literal delimiter.',
+              span,
+            );
+          }
+          return MRuntimeTextHelper(
+            function: function,
+            delimiter: (args.first as MLiteral).value as String,
+          );
+        }
+        _fail(
+          'runtime.expressionUnsupported',
+          'Function call is outside the reviewed bounded helper subset.',
           span,
         );
       case MBinary(:final span):
@@ -217,6 +303,16 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
     _ => false,
   };
 
+  bool _isExecutableAggregate(MExpression expression) => switch (expression) {
+    MFunctionCall(:final function, :final args) =>
+      switch ((function, args)) {
+        ('List.Sum' || 'List.Min' || 'List.Max', [MFieldReference()]) => true,
+        ('Table.RowCount', [MIdentifier(name: '_')]) => true,
+        _ => false,
+      },
+    _ => false,
+  };
+
   bool _isBuiltInIdentifier(String name) => const {
     'Order.Ascending',
     'Order.Descending',
@@ -225,11 +321,25 @@ base mixin _MEvaluatorRuntime on _MEvaluatorRuntimeHost {
     'Text.Type',
     'Logical.Type',
     'DateTime.Type',
+    'Date.Type',
+    'Time.Type',
     'type integer',
     'type number',
     'type text',
     'type logical',
     'type datetime',
+    'type date',
+    'type time',
+    'Replacer.ReplaceValue',
+    'List.Sum',
+    'List.Min',
+    'List.Max',
+    'List.Count',
+    'Table.RowCount',
+    '_',
+    'QuoteStyle.None',
+    'JoinKind.Inner',
+    'JoinKind.LeftOuter',
   }.contains(name);
 
   MRuntimePredicate _evaluatePredicate(MExpression expression) {
