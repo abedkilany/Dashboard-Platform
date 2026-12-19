@@ -115,6 +115,125 @@ void main() {
       expect(range.maximum, 0);
     });
 
+    test('bar projection preserves signed values and category order', () {
+      final result = preparer.prepare(
+        _batch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+            QueryColumn(id: 'value', name: 'Value', logicalType: 'integer'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[TextValue('Loss'), IntegerValue(-2)],
+            <TypedValue>[TextValue('Gain'), IntegerValue(3)],
+          ],
+        ),
+        ChartSpec(
+          kind: ChartKind.bar,
+          categoryColumnId: 'category',
+          series: const <ChartSeriesSpec>[
+            ChartSeriesSpec(
+              id: 'amount',
+              label: 'Amount',
+              valueColumnId: 'value',
+            ),
+          ],
+        ),
+      );
+
+      expect(
+        result.series.single.points.map((point) => point.category),
+        <String>['Loss', 'Gain'],
+      );
+      expect(
+        result.series.single.points.map((point) => point.value),
+        <double?>[-2, 3],
+      );
+    });
+
+    test('valid combo keeps primary and secondary series on separate scales', () {
+      final result = preparer.prepare(
+        _batch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+            QueryColumn(id: 'revenue', name: 'Revenue', logicalType: 'decimal'),
+            QueryColumn(id: 'units', name: 'Units', logicalType: 'integer'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[
+              TextValue('Jan'),
+              DecimalValue('7.50'),
+              IntegerValue(25),
+            ],
+          ],
+        ),
+        ChartSpec(
+          kind: ChartKind.combo,
+          categoryColumnId: 'category',
+          primaryRange: const ChartAxisRange(minimum: 0, maximum: 10),
+          secondaryRange: const ChartAxisRange(minimum: 0, maximum: 100),
+          series: const <ChartSeriesSpec>[
+            ChartSeriesSpec(
+              id: 'revenue',
+              label: 'Revenue',
+              valueColumnId: 'revenue',
+              kind: ChartSeriesKind.column,
+            ),
+            ChartSeriesSpec(
+              id: 'units',
+              label: 'Units',
+              valueColumnId: 'units',
+              kind: ChartSeriesKind.line,
+              axis: ChartAxis.secondary,
+            ),
+          ],
+        ),
+      );
+
+      expect(result.series.map((series) => series.spec.axis), <ChartAxis>[
+        ChartAxis.primary,
+        ChartAxis.secondary,
+      ]);
+      expect(result.series.map((series) => series.points.single.value), <double?>[
+        7.5,
+        25,
+      ]);
+    });
+
+    test('rejects reversed area-axis ranges', () {
+      expect(
+        () => preparer.prepare(
+          _batch(
+            columns: const <QueryColumn>[
+              QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+              QueryColumn(id: 'value', name: 'Value', logicalType: 'integer'),
+            ],
+            rows: const <List<TypedValue>>[
+              <TypedValue>[TextValue('A'), IntegerValue(1)],
+            ],
+          ),
+          ChartSpec(
+            kind: ChartKind.area,
+            categoryColumnId: 'category',
+            primaryRange: const ChartAxisRange(minimum: 10, maximum: 0),
+            series: const <ChartSeriesSpec>[
+              ChartSeriesSpec(
+                id: 'value',
+                label: 'Value',
+                valueColumnId: 'value',
+              ),
+            ],
+          ),
+        ),
+        throwsA(
+          isA<ChartDataException>().having(
+            (error) => error.code,
+            'code',
+            ChartErrorCode.invalidRange,
+          ),
+        ),
+      );
+    });
+
     test('keeps partial query state explicit', () {
       final result = preparer.prepare(
         _batch(
@@ -143,6 +262,56 @@ void main() {
       expect(result.state, ChartDataState.partial);
       expect(result.warnings, contains('provider cap reached'));
       expect(result.toVisualData().fields['state'], 'partial');
+    });
+
+    test('null-only values are empty when complete and partial when incomplete', () {
+      final spec = ChartSpec(
+        kind: ChartKind.line,
+        categoryColumnId: 'category',
+        series: const <ChartSeriesSpec>[
+          ChartSeriesSpec(
+            id: 'value',
+            label: 'Value',
+            valueColumnId: 'value',
+          ),
+        ],
+      );
+      final columns = const <QueryColumn>[
+        QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+        QueryColumn(id: 'value', name: 'Value', logicalType: 'integer'),
+      ];
+      const nullOnlyRows = <List<TypedValue>>[
+        <TypedValue>[TextValue('A'), NullValue()],
+      ];
+
+      final complete = preparer.prepare(
+        _batch(columns: columns, rows: nullOnlyRows),
+        spec,
+      );
+      expect(complete.state, ChartDataState.empty);
+      expect(complete.toVisualData().fields['state'], 'empty');
+
+      final partial = preparer.prepare(
+        _batch(columns: columns, rows: nullOnlyRows, partial: true),
+        spec,
+      );
+      expect(partial.state, ChartDataState.partial);
+      expect(partial.toVisualData().fields['state'], 'partial');
+      expect(
+        partial.warnings,
+        contains('Result is incomplete; more data may be available.'),
+      );
+
+      final continued = preparer.prepare(
+        QueryBatch(
+          columns: columns,
+          rows: nullOnlyRows,
+          continuation: 'next-page',
+        ),
+        spec,
+      );
+      expect(continued.state, ChartDataState.partial);
+      expect(continued.toVisualData().fields['state'], 'partial');
     });
 
     test('does not label a partial empty page as a complete empty chart', () {

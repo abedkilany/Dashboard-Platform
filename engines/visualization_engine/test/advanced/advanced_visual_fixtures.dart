@@ -22,7 +22,13 @@ QueryBatch batch(
   List<QueryColumn> columns,
   List<List<TypedValue>> rows, {
   bool partial = false,
-}) => QueryBatch(columns: columns, rows: rows, partial: partial);
+  String? continuation,
+}) => QueryBatch(
+  columns: columns,
+  rows: rows,
+  partial: partial,
+  continuation: continuation,
+);
 
 QueryColumn column(String id, String logicalType) =>
     QueryColumn(id: id, name: id, logicalType: logicalType);

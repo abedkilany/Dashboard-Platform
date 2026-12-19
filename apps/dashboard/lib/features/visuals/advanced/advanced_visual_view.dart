@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../registry/authorized_visual_view.dart';
 import 'advanced_decomposition_tree.dart';
 import 'advanced_visual_painter.dart';
+import 'advanced_visual_presentation_state.dart';
 import 'advanced_visual_tooltip.dart';
 
 /// Advanced visual renderer. The shared view gate revalidates D03 references
@@ -83,6 +84,7 @@ final class _AdvancedVisualContent extends StatelessWidget {
     }
     final series = rawSeries.isEmpty
         ? <String, Object?>{
+            'id': spec.id,
             'label': 'Custom visual',
             'points': const <Object?>[],
           }
@@ -133,10 +135,25 @@ final class _AdvancedVisualContent extends StatelessWidget {
         message: 'Custom visual specification is unavailable.',
       );
     }
-    if (state == 'empty' || (points.isEmpty && kind != 'custom_declarative')) {
+    final AdvancedVisualPresentationState presentation;
+    try {
+      presentation = AdvancedVisualPresentationState.decode(
+        rawState: state,
+        rawWarnings: fields['warnings'],
+        pointCount: points.length,
+      );
+    } on FormatException {
       return const _StatusState(
+        icon: Icons.error_outline,
+        message: 'Visual status or warnings are invalid.',
+      );
+    }
+    final emptyMessage = presentation.emptyMessage;
+    if (kind != 'custom_declarative' && emptyMessage != null) {
+      return _StatusState(
         icon: Icons.insert_chart_outlined,
-        message: 'No rows matched this visual.',
+        message: emptyMessage,
+        warnings: presentation.warnings,
       );
     }
 
@@ -148,20 +165,25 @@ final class _AdvancedVisualContent extends StatelessWidget {
     final seriesLabel =
         customLabel ??
         (series['label'] is String ? series['label'] as String : kind);
-    final warning = fields['warnings'] is List
-        ? (fields['warnings'] as List).whereType<String>().join(' ')
-        : '';
+    final accessibleLabel = kind == 'custom_declarative'
+        ? seriesLabel
+        : '$seriesLabel, ${points.length} data points, ${presentation.state}.';
+    final warning = presentation.warningSummary;
     return Semantics(
       container: true,
-      label: seriesLabel,
+      label: accessibleLabel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          if (state == 'partial')
-            const ListTile(
-              leading: Icon(Icons.warning_amber_outlined),
-              title: Text('Partial result'),
-              dense: true,
+          if (presentation.isPartial)
+            const Semantics(
+              liveRegion: true,
+              label: 'Partial result. Some visual data is unavailable.',
+              child: ListTile(
+                leading: Icon(Icons.warning_amber_outlined),
+                title: Text('Partial result'),
+                dense: true,
+              ),
             ),
           if (kind == 'map')
             const Padding(
@@ -200,9 +222,24 @@ final class _AdvancedVisualContent extends StatelessWidget {
               child: Text(warning, style: theme.textTheme.bodySmall),
             ),
           const SizedBox(height: 8),
-          ...points
-              .take(20)
-              .map((point) => AdvancedVisualTooltip(point: point)),
+          ...points.take(20).map(
+            (point) => AdvancedVisualTooltip(point: point),
+          ),
+          if (points.length > 20)
+            ExpansionTile(
+              title: Text('${points.length - 20} more data points'),
+              children: <Widget>[
+                SizedBox(
+                  height: 240,
+                  child: ListView.builder(
+                    itemCount: points.length - 20,
+                    itemBuilder: (context, index) => AdvancedVisualTooltip(
+                      point: points[index + 20],
+                    ),
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -210,10 +247,15 @@ final class _AdvancedVisualContent extends StatelessWidget {
 }
 
 final class _StatusState extends StatelessWidget {
-  const _StatusState({required this.icon, required this.message});
+  const _StatusState({
+    required this.icon,
+    required this.message,
+    this.warnings = const <String>[],
+  });
 
   final IconData icon;
   final String message;
+  final List<String> warnings;
 
   @override
   Widget build(BuildContext context) => Center(
@@ -225,6 +267,15 @@ final class _StatusState extends StatelessWidget {
           Icon(icon),
           const SizedBox(height: 8),
           Text(message),
+          for (final warning in warnings)
+            Semantics(
+              liveRegion: true,
+              label: warning,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(warning),
+              ),
+            ),
         ],
       ),
     ),

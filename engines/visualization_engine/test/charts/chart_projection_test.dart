@@ -156,6 +156,39 @@ void main() {
       );
     });
 
+    test('retains canonical decimal text while projecting finite geometry', () {
+      final result = preparer.prepare(
+        _batch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
+            QueryColumn(id: 'value', name: 'Value', logicalType: 'decimal'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[TextValue('A'), DecimalValue('0.10')],
+          ],
+        ),
+        ChartSpec(
+          kind: ChartKind.line,
+          categoryColumnId: 'category',
+          series: const <ChartSeriesSpec>[
+            ChartSeriesSpec(
+              id: 'value',
+              label: 'Value',
+              valueColumnId: 'value',
+            ),
+          ],
+        ),
+      );
+      final point = result.series.single.points.single;
+
+      expect(
+        point.sourceValue,
+        isA<DecimalValue>().having((value) => value.value, 'value', '0.10'),
+      );
+      expect(point.displayValue, '0.10');
+      expect(point.value, 0.1);
+    });
+
     test('rejects pie negatives and keeps all-zero slices empty', () {
       final columns = const <QueryColumn>[
         QueryColumn(id: 'category', name: 'Category', logicalType: 'text'),
