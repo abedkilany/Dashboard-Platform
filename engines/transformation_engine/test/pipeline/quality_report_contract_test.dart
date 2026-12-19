@@ -44,6 +44,45 @@ void main() {
     expect(report.issues.single.code, 'conversion_invalid_value');
   });
 
+  test('F033 preserves a complete 256 row D03 page and issue offsets', () async {
+    final input = ErrorAwareResultPage(
+      maskedBatch: QueryBatch(
+        columns: const [
+          QueryColumn(
+            id: 'amount',
+            name: 'Amount',
+            logicalType: 'text',
+            nullable: true,
+          ),
+        ],
+        rows: List<List<TypedValue>>.generate(
+          256,
+          (index) => [index == 255 ? const NullValue() : TextValue('$index')],
+        ),
+      ),
+      issues: const [
+        ResultCellIssue(
+          rowIndex: 255,
+          columnId: 'amount',
+          code: 'conversion.invalid',
+        ),
+      ],
+    );
+    final result = await ErrorAwareTransformationAdapter(
+      engine: StructuredTransformationEngine.withDefaultHandlers(),
+    ).profileErrorAware(
+      input: input,
+      columnIds: const ['amount'],
+      context: _context(),
+    );
+
+    expect(result, isA<EngineSuccess<QualityReportResult>>());
+    final report = (result as EngineSuccess<QualityReportResult>).value;
+    expect(report.sampled, isFalse);
+    expect(report.observedRowCount, 256);
+    expect(report.issues.single.rowIndex, 255);
+  });
+
   test('quality report rejects counts that exceed observed coverage', () {
     expect(
       () => QualityColumnReport(
@@ -64,7 +103,7 @@ OperationContext _context() => OperationContext(
   cancellation: CancellationToken(),
   deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
   budget: const ExecutionBudget(
-    maxRows: 10,
+    maxRows: 1000,
     maxBytes: 16_384,
     timeout: Duration(seconds: 1),
     maxConcurrency: 1,

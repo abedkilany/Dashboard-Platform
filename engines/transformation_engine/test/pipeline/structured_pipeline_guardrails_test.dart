@@ -118,6 +118,61 @@ void main() {
       );
     });
 
+    test('folding adapter refuses local-only profile plans before delegation', () async {
+      var delegated = false;
+      final engine = StructuredTransformationEngine(
+        handlers: const {},
+        foldPlan: (plan, schemas, context) {
+          delegated = true;
+          return const EngineResult<QueryPlan>.failure(
+            EngineFailure(code: 'test.unexpectedFold', message: 'Unexpected fold.'),
+          );
+        },
+      );
+      final plan = TransformPlan(
+        schemaVersion: 2,
+        revision: 0,
+        declaredInputs: const ['Source'],
+        steps: [
+          TransformStep.structured(
+            id: 'profiled',
+            operator: 'profile',
+            structuredArgs: {
+              'columnIds': ListTransformArgument([
+                const ScalarTransformArgument(TextValue('amount')),
+              ]),
+            },
+            inputRefs: const [
+              TransformInputRef(kind: TransformInputKind.source, id: 'Source'),
+            ],
+          ),
+        ],
+      );
+
+      final result = await TransformPlanFoldingAdapter(engine: engine).foldStructured(
+        plan,
+        {
+          'Source': SchemaSnapshot(
+            sourceId: 'source',
+            databaseId: 'database',
+            tables: const [],
+            columns: const [],
+            keys: const [],
+            revision: 1,
+            fingerprint: 'schema-v1',
+          ),
+        },
+        _context(),
+      );
+
+      expect(result, isA<EngineFailed<QueryPlan>>());
+      expect(
+        (result as EngineFailed<QueryPlan>).failure.code,
+        'transform.foldingUnsupported',
+      );
+      expect(delegated, isFalse);
+    });
+
     test('codec rejects references to undeclared source inputs', () {
       expect(
         () => TransformPlanV2Codec.decodeObject({
@@ -136,6 +191,160 @@ void main() {
           ],
         }),
         throwsA(isA<TransformProtocolException>()),
+      );
+    });
+
+    test('persisted evaluation rejects a stale revision before execution', () async {
+      final repository = _FixedPipelineRepository(
+        StoredTransformPipeline(
+          projectId: 'project',
+          pipelineId: 'pipeline',
+          plan: _singleSelectPlan(),
+          projectRevision: 4,
+        ),
+      );
+      final results = await _identityEngine()
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: 'pipeline',
+            expectedRevision: 1,
+            declaredInputs: {
+              'Source': TransformErrorPage(
+                batch: _textBatch('safe'),
+                issues: const [],
+              ),
+            },
+            context: _context(projectId: 'project'),
+          )
+          .toList();
+
+      expect(results.single, isA<EngineFailed<TransformErrorPage>>());
+      expect(
+        (results.single as EngineFailed<TransformErrorPage>).failure.code,
+        'transform.pipelineStale',
+      );
+      expect(repository.loadCount, 1);
+    });
+
+    test('persisted evaluation uses the repository plan and exact identity', () async {
+      final repository = _FixedPipelineRepository(
+        StoredTransformPipeline(
+          projectId: 'project',
+          pipelineId: 'pipeline',
+          plan: _singleSelectPlan(),
+          projectRevision: 4,
+        ),
+      );
+      final results = await _identityEngine()
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: 'pipeline',
+            expectedRevision: 0,
+            declaredInputs: {
+              'Source': TransformErrorPage(
+                batch: _textBatch('safe'),
+                issues: const [],
+              ),
+            },
+            context: _context(projectId: 'project'),
+          )
+          .toList();
+
+      expect(results.single, isA<EngineSuccess<TransformErrorPage>>());
+      expect(repository.loadCount, 1);
+    });
+
+    test('persisted evaluation rejects invalid identity before repository access', () async {
+      final repository = _FixedPipelineRepository(
+        StoredTransformPipeline(
+          projectId: 'project',
+          pipelineId: 'pipeline',
+          plan: _singleSelectPlan(),
+          projectRevision: 4,
+        ),
+      );
+      final results = await _identityEngine()
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: '',
+            expectedRevision: 0,
+            declaredInputs: const {},
+            context: _context(projectId: 'project'),
+          )
+          .toList();
+
+      expect(
+        (results.single as EngineFailed<TransformErrorPage>).failure.code,
+        'transform.pipelineIdentityInvalid',
+      );
+      expect(repository.loadCount, 0);
+    });
+
+    test('persisted evaluation rejects a different project identity', () async {
+      final repository = _FixedPipelineRepository(
+        StoredTransformPipeline(
+          projectId: 'other-project',
+          pipelineId: 'pipeline',
+          plan: _singleSelectPlan(),
+          projectRevision: 4,
+        ),
+      );
+      final results = await _identityEngine()
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: 'pipeline',
+            expectedRevision: 0,
+            declaredInputs: const {},
+            context: _context(projectId: 'project'),
+          )
+          .toList();
+
+      expect(
+        (results.single as EngineFailed<TransformErrorPage>).failure.code,
+        'transform.pipelineStale',
+      );
+      expect(repository.loadCount, 1);
+    });
+
+    test('persisted evaluation reports cancellation and deadline distinctly', () async {
+      final repository = _FixedPipelineRepository(
+        StoredTransformPipeline(
+          projectId: 'project',
+          pipelineId: 'pipeline',
+          plan: _singleSelectPlan(),
+          projectRevision: 4,
+        ),
+      );
+      final engine = _identityEngine();
+      final cancelled = await engine
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: 'pipeline',
+            expectedRevision: 0,
+            declaredInputs: const {},
+            context: _context(
+              projectId: 'project',
+              cancellation: CancellationToken()..cancel(),
+            ),
+          )
+          .toList();
+      final expired = await engine
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: 'pipeline',
+            expectedRevision: 0,
+            declaredInputs: const {},
+            context: _context(projectId: 'project', expired: true),
+          )
+          .toList();
+
+      expect(
+        (cancelled.single as EngineFailed<TransformErrorPage>).failure.code,
+        'transform.cancelled',
+      );
+      expect(
+        (expired.single as EngineFailed<TransformErrorPage>).failure.code,
+        'transform.deadlineExceeded',
       );
     });
   });
@@ -224,10 +433,16 @@ QueryBatch _maskedTextBatch() => QueryBatch(
   ],
 );
 
-OperationContext _context({int maxBytes = 1024 * 1024}) => OperationContext(
+OperationContext _context({
+  int maxBytes = 1024 * 1024,
+  String? projectId,
+  CancellationToken? cancellation,
+  bool expired = false,
+}) => OperationContext(
   correlationId: 'pipeline-guardrail-test',
-  cancellation: CancellationToken(),
-  deadline: DateTime.utc(2030),
+  projectId: projectId,
+  cancellation: cancellation ?? CancellationToken(),
+  deadline: expired ? DateTime.utc(2000) : DateTime.utc(2030),
   modelRevision: 0,
   budget: ExecutionBudget(
     maxRows: 100,
@@ -236,3 +451,33 @@ OperationContext _context({int maxBytes = 1024 * 1024}) => OperationContext(
     maxConcurrency: 1,
   ),
 );
+
+final class _FixedPipelineRepository implements TransformPipelineRepositoryPort {
+  _FixedPipelineRepository(this.pipeline);
+
+  final StoredTransformPipeline pipeline;
+  int loadCount = 0;
+
+  @override
+  Future<EngineResult<StoredTransformPipeline>> loadPipeline(
+    String pipelineId,
+    OperationContext context,
+  ) async {
+    loadCount++;
+    return EngineResult<StoredTransformPipeline>.success(pipeline);
+  }
+
+  @override
+  Future<EngineResult<StoredTransformPipeline>> savePipeline(
+    String pipelineId,
+    TransformPlan plan,
+    int? expectedPipelineRevision,
+    int expectedProjectRevision,
+    OperationContext context,
+  ) async => EngineResult<StoredTransformPipeline>.failure(
+    const EngineFailure(
+      code: 'test.repositoryReadOnly',
+      message: 'Test repository is read only.',
+    ),
+  );
+}

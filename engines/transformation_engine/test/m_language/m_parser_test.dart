@@ -96,6 +96,9 @@ in
 
       expect(outside.diagnostics.single.code, 'operator.unsupportedPredicate');
       expect(compound.diagnostics.single.code, 'operator.unsupportedPredicate');
+      expect(compound.diagnostics.single.span.startOffset, greaterThan(0));
+      expect(compound.diagnostics.single.span.line, 1);
+      expect(compound.diagnostics.single.span.column, greaterThan(1));
     });
 
     test('rejects arbitrary member access', () {

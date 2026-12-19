@@ -7,6 +7,18 @@ import 'structured_transformation_engine.dart';
 final class TransformPlanFoldingAdapter {
   const TransformPlanFoldingAdapter({required this.engine});
 
+  // Only relational operators whose structured arguments and semantics are
+  // represented by the D03 fold contract may cross the delegate boundary.
+  // Operators with local error side channels, profiling, or broader advanced
+  // semantics remain local until a fold mapping is explicitly reviewed.
+  static const Set<String> _foldableOperators = <String>{
+    'selectColumns',
+    'renameColumns',
+    'filterRows',
+    'sortRows',
+    'distinctRows',
+  };
+
   final StructuredTransformationEngine engine;
 
   Future<EngineResult<QueryPlan>> foldStructured(
@@ -24,6 +36,16 @@ final class TransformPlanFoldingAdapter {
         return EngineResult<QueryPlan>.failure(failure);
       case EngineSuccess<TransformValidation>():
         break;
+    }
+    if (plan.steps.any(
+      (step) => !_foldableOperators.contains(step.operator),
+    )) {
+      return const EngineResult<QueryPlan>.failure(
+        EngineFailure(
+          code: 'transform.foldingUnsupported',
+          message: 'The transformation plan is not supported for folding.',
+        ),
+      );
     }
     final fold = engine.foldPlan;
     if (fold == null) {
