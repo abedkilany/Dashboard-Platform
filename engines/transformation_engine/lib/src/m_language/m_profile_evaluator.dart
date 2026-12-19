@@ -86,6 +86,7 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntimeHost {
         columnIds: columnIds,
         context: context,
       );
+      context.checkActive();
       return switch (result) {
         EngineSuccess<QualityReportResult>(:final value) =>
           MExecutionResult.qualityReportSuccess(value),
