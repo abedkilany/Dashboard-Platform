@@ -19,7 +19,7 @@ OperationContext _context({
   CancellationToken? cancellation,
   Duration timeout = const Duration(seconds: 10),
   List<String> sourceScope = const <String>[],
-  String? principalId,
+  String? principalId = 'app-principal-fixture',
   int? modelRevision,
   ExecutionBudget? budget,
 }) => OperationContext(
@@ -79,12 +79,9 @@ ContractPayload _executeFrame(
       'fingerprint': 'sha256:${List<String>.filled(64, 'a').join()}',
     },
     'ast': <String, Object?>{
-      'schemaVersion': 2,
-      'fields': <String, Object?>{
         'op': 'project',
         'input': <String, Object?>{'op': 'scan', 'tableId': _tableId()},
         'columns': <String>[_columnId()],
-      },
     },
     'parameters': <Object?>[],
     'projection': <String>[_columnId()],
@@ -133,6 +130,7 @@ Map<String, Object?> _executeResponse({
   int rowCount = 1,
   bool partial = false,
   String? continuation,
+  List<String> warnings = const <String>[],
 }) => <String, Object?>{
       'schemaVersion': 2,
       'columns': <Object?>[
@@ -151,7 +149,7 @@ Map<String, Object?> _executeResponse({
       ),
       'continuation': continuation,
       'partial': partial,
-      'warnings': <Object?>[],
+      'warnings': warnings,
     };
 
 

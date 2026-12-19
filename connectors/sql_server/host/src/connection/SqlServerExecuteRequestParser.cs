@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Security.Cryptography;
 
 namespace DashboardPlatform.Connectors.SqlServer.Host;
 
@@ -62,14 +64,16 @@ internal static class SqlServerExecuteRequestParser
         var projection = ReadStringArray(payload.GetProperty("projection"), 256);
         if (projection.Count is 0 or > 256 || projection.Distinct(StringComparer.Ordinal).Count() != projection.Count)
             throw new InvalidDataException();
-        if (ast.Projection is not null
+        if (!ast.HasAggregate && ast.Projection is not null
             && !ast.Projection.SequenceEqual(projection, StringComparer.Ordinal))
             throw new InvalidDataException();
         if (payload.GetProperty("parameters").ValueKind != JsonValueKind.Array
-            || payload.GetProperty("parameters").GetArrayLength() != 0
+            || payload.GetProperty("parameters").GetArrayLength() > 100
             || payload.GetProperty("order").ValueKind != JsonValueKind.Array
-            || payload.GetProperty("order").GetArrayLength() != 0)
+            || payload.GetProperty("order").GetArrayLength() > 128)
             throw new InvalidDataException();
+        ValidateBoundedJson(payload.GetProperty("ast"), 1, new[] { 0 });
+        ValidateBoundedJson(payload.GetProperty("parameters"), 1, new[] { 0 });
 
         var limit = ReadInt(payload.GetProperty("limit"), 1, 1000);
         var budget = payload.GetProperty("budget");
@@ -101,16 +105,23 @@ internal static class SqlServerExecuteRequestParser
             throw new InvalidDataException();
         var operations = grant.GetProperty("operations");
         if (operations.ValueKind != JsonValueKind.Array || operations.GetArrayLength() != 1
-            || operations[0].GetString() != "query.read"
+            || operations[0].GetString() is not ("query.read" or "preview.read" or "import.read")
             || !grant.GetProperty("policyRevision").TryGetInt32(out var policyRevision)
             || policyRevision < 1
             || !grant.GetProperty("grantRevision").TryGetInt32(out var grantRevision)
             || grantRevision < 1)
             throw new InvalidDataException();
+        var operation = operations[0].GetString()!;
+        if (operation == "preview.read" && (payload.GetProperty("parameters").GetArrayLength() != 0
+            || payload.GetProperty("order").GetArrayLength() != 0
+            || ast.RootOperation is not ("scan" or "project") || ast.HasAggregate))
+            throw new InvalidDataException();
 
         var page = payload.GetProperty("page");
         HostPayloadValidator.RequireExactProperties(page, "limit", "cursor");
         var pageLimit = ReadInt(page.GetProperty("limit"), 1, Math.Min(1000, limit));
+        if (operation == "preview.read" && pageLimit != limit)
+            throw new InvalidDataException();
         string? cursor = null;
         if (page.GetProperty("cursor").ValueKind == JsonValueKind.String)
         {
@@ -122,22 +133,25 @@ internal static class SqlServerExecuteRequestParser
         {
             throw new InvalidDataException();
         }
+        var cursorPayload = JsonNode.Parse(payload.GetRawText())!.AsObject();
+        cursorPayload["page"]!.AsObject().Remove("cursor");
+        cursorPayload.Remove("deadlineUtc");
+        var cursorBinding = Convert.ToHexString(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(cursorPayload)));
         return new SqlServerExecuteRequest(sessionId, planId, databaseId, schemaRevision, fingerprint,
             ast.TableId, projection, limit, maxBytes, Math.Max(1, (int)Math.Ceiling(remaining.TotalMilliseconds)),
-            pageLimit, modelRevision, cursor);
+            pageLimit, modelRevision, cursor, cursorBinding, operation, payload.GetProperty("ast"),
+            payload.GetProperty("parameters"), payload.GetProperty("order"), ast.HasAggregate);
     }
 
-    private static (string TableId, IReadOnlyList<string>? Projection) ParseScanProject(JsonElement ast)
+    private static (string TableId, IReadOnlyList<string>? Projection, string RootOperation, bool HasAggregate) ParseScanProject(JsonElement ast)
     {
-        if (ast.ValueKind != JsonValueKind.Object
-            || ast.EnumerateObject().Count() != 2
-            || !ast.GetProperty("schemaVersion").TryGetInt32(out var version)
-            || version != 2
-            || !ast.TryGetProperty("fields", out var fields)
-            || fields.ValueKind != JsonValueKind.Object)
+        if (ast.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException();
-        var node = fields;
+        var node = ast;
         var depth = 0;
+        var rootOperation = HostPayloadValidator.RequiredString(node, "op", 16);
+        var hasAggregate = false;
         IReadOnlyList<string>? projection = null;
         while (true)
         {
@@ -147,17 +161,43 @@ internal static class SqlServerExecuteRequestParser
             {
                 HostPayloadValidator.RequireExactProperties(node, "op", "tableId");
                 var tableId = HostPayloadValidator.RequiredString(node, "tableId", 4096);
-                return (tableId, projection);
+                return (tableId, projection, rootOperation, hasAggregate);
             }
-            if (op != "project")
-                throw new NotSupportedException("Only single-table scan/project is implemented.");
-            HostPayloadValidator.RequireExactProperties(node, "op", "input", "columns");
-            if (projection is not null) throw new NotSupportedException();
-            var columns = ReadStringArray(node.GetProperty("columns"), 256);
-            if (columns.Count is 0 or > 256
-                || columns.Distinct(StringComparer.Ordinal).Count() != columns.Count)
-                throw new InvalidDataException();
-            projection = columns;
+            switch (op)
+            {
+                case "project":
+                    HostPayloadValidator.RequireExactProperties(node, "op", "input", "columns");
+                    if (projection is not null) throw new NotSupportedException();
+                    var columns = ReadStringArray(node.GetProperty("columns"), 256);
+                    if (columns.Count is 0 or > 256 || columns.Distinct(StringComparer.Ordinal).Count() != columns.Count)
+                        throw new InvalidDataException();
+                    projection = columns;
+                    break;
+                case "filter":
+                    HostPayloadValidator.RequireExactProperties(node, "op", "input", "predicate");
+                    break;
+                case "sort":
+                    if (depth != 1) throw new InvalidDataException();
+                    HostPayloadValidator.RequireExactProperties(node, "op", "input", "keys");
+                    break;
+                case "limit":
+                    HostPayloadValidator.RequireExactProperties(node, "op", "input", "count");
+                    _ = ReadInt(node.GetProperty("count"), 1, 1000);
+                    break;
+                case "aggregate":
+                    if (depth != 1 && !(depth == 2 && (rootOperation is "sort" or "limit")))
+                        throw new InvalidDataException();
+                    hasAggregate = true;
+                    HostPayloadValidator.RequireExactProperties(node, "op", "input", "groups", "measures");
+                    var groups = node.GetProperty("groups");
+                    var measures = node.GetProperty("measures");
+                    if (groups.ValueKind != JsonValueKind.Array || groups.GetArrayLength() > 256
+                        || measures.ValueKind != JsonValueKind.Array || measures.GetArrayLength() is 0 or > 128)
+                        throw new InvalidDataException();
+                    break;
+                default:
+                    throw new NotSupportedException("Relational operation is outside the SQL Server single-table subset.");
+            }
             node = node.GetProperty("input");
         }
     }
@@ -183,6 +223,23 @@ internal static class SqlServerExecuteRequestParser
         if (!value.TryGetInt32(out var result) || result < minimum || result > maximum)
             throw new InvalidDataException();
         return result;
+    }
+
+    private static void ValidateBoundedJson(JsonElement value, int depth, int[] nodes)
+    {
+        if (depth > 32 || ++nodes[0] > 2000) throw new InvalidDataException();
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            if (value.EnumerateObject().Count() > 32) throw new InvalidDataException();
+            foreach (var property in value.EnumerateObject()) ValidateBoundedJson(property.Value, depth + 1, nodes);
+        }
+        else if (value.ValueKind == JsonValueKind.Array)
+        {
+            if (value.GetArrayLength() > 1000) throw new InvalidDataException();
+            foreach (var item in value.EnumerateArray()) ValidateBoundedJson(item, depth + 1, nodes);
+        }
+        else if (value.ValueKind == JsonValueKind.String && value.GetString()!.Length > 64 * 1024)
+            throw new InvalidDataException();
     }
 
     internal static SqlServerObjectIdentity ParseObjectIdentity(string tableId, string sourceId)
@@ -236,7 +293,8 @@ internal sealed record SqlServerExecuteRequest(
     string SessionId, string PlanId, string DatabaseId, int SchemaRevision,
     string SchemaFingerprint, string TableId, IReadOnlyList<string> Projection,
     int PlanLimit, int MaximumBytes, int TimeoutMilliseconds, int PageLimit, long ModelRevision,
-    string? Cursor);
+    string? Cursor, string CursorBinding, string Operation, JsonElement Ast,
+    JsonElement Parameters, JsonElement Order, bool HasAggregate);
 
 internal sealed record SqlServerObjectIdentity(
     string DatabaseId, string DatabaseName, string SchemaName, string ObjectName);
