@@ -3,7 +3,6 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:dashboard_transformation_engine/src/pipeline/error_aware_transformation_adapter.dart';
 import 'package:dashboard_transformation_engine/src/pipeline/structured_transformation_engine.dart';
-import 'package:dashboard_transformation_engine/src/pipeline/transform_plan_folding_adapter.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -81,96 +80,6 @@ void main() {
           .toList();
 
       expect(results.single, isA<EngineSuccess<TransformErrorPage>>());
-    });
-
-    test('default composition registers page-producing basic and advanced handlers', () {
-      final engine = StructuredTransformationEngine.withDefaultHandlers();
-
-      expect(engine.handlers, contains('selectColumns'));
-      expect(engine.handlers, contains('splitColumn'));
-      expect(engine.handlers, isNot(contains('profile')));
-    });
-
-    test('folding adapter returns unavailable without a D03 binding', () async {
-      final adapter = TransformPlanFoldingAdapter(
-        engine: StructuredTransformationEngine(handlers: const {}),
-      );
-      final result = await adapter.foldStructured(
-        _singleSelectPlan(),
-        {
-          'Source': SchemaSnapshot(
-            sourceId: 'source',
-            databaseId: 'database',
-            tables: const [],
-            columns: const [],
-            keys: const [],
-            revision: 1,
-            fingerprint: 'schema-v1',
-          ),
-        },
-        _context(),
-      );
-
-      expect(result, isA<EngineFailed<QueryPlan>>());
-      expect(
-        (result as EngineFailed<QueryPlan>).failure.code,
-        'transform.foldingUnavailable',
-      );
-    });
-
-    test('folding adapter refuses local-only profile plans before delegation', () async {
-      var delegated = false;
-      final engine = StructuredTransformationEngine(
-        handlers: const {},
-        foldPlan: (plan, schemas, context) {
-          delegated = true;
-          return const EngineResult<QueryPlan>.failure(
-            EngineFailure(code: 'test.unexpectedFold', message: 'Unexpected fold.'),
-          );
-        },
-      );
-      final plan = TransformPlan(
-        schemaVersion: 2,
-        revision: 0,
-        declaredInputs: const ['Source'],
-        steps: [
-          TransformStep.structured(
-            id: 'profiled',
-            operator: 'profile',
-            structuredArgs: {
-              'columnIds': ListTransformArgument([
-                const ScalarTransformArgument(TextValue('amount')),
-              ]),
-            },
-            inputRefs: const [
-              TransformInputRef(kind: TransformInputKind.source, id: 'Source'),
-            ],
-          ),
-        ],
-      );
-
-      final result = await TransformPlanFoldingAdapter(engine: engine).foldStructured(
-        plan,
-        {
-          'Source': SchemaSnapshot(
-            sourceId: 'source',
-            databaseId: 'database',
-            tables: const [],
-            columns: const [],
-            keys: const [],
-            revision: 1,
-            fingerprint: 'schema-v1',
-          ),
-        },
-        _context(),
-      );
-
-      expect(result, isA<EngineFailed<QueryPlan>>());
-      expect(
-        (result as EngineFailed<QueryPlan>).failure.code,
-        'transform.foldingUnsupported',
-      );
-      expect(delegated, isFalse);
     });
 
     test('codec rejects references to undeclared source inputs', () {

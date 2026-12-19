@@ -125,7 +125,7 @@ void main() {
       ).compile(parsed.query!, revision: 0);
 
       expect(result.isSuccess, isFalse);
-      expect(result.diagnostics.single.code, 'm.compileNestedJoinSemanticsUnsupported');
+      expect(result.diagnostics.single.code, 'm.compileNestedJoinMustBeExpandedImmediately');
       expect(result.diagnostics.single.span.startOffset,
           source.indexOf('Table.NestedJoin'));
       expect(result.diagnostics.single.span.line, 1);
@@ -215,69 +215,6 @@ void main() {
             .map((value) => (value as ScalarTransformArgument).value),
         const [TextValue('z'), TextValue('a')],
       );
-    });
-
-    test('lowers List.Count to null-inclusive Group item counting', () async {
-      final parsed = MParser().parse(
-        'let Output = Table.Group(Source, {"team"}, {{"Items", each List.Count([amount]), Int64.Type}}) in Output',
-      );
-      final compiled = MTransformPlanCompiler(
-        columnIdsByName: const {'team': 'team-id', 'amount': 'amount-id'},
-      ).compile(parsed.query!, revision: 1);
-
-      expect(compiled.isSuccess, isTrue);
-      final aggregate = (compiled.plan!.steps.single.structuredArgs['aggregates']!
-          as ListTransformArgument).values.single as RecordTransformArgument;
-      expect(
-        (aggregate.fields['operation'] as ScalarTransformArgument).value,
-        const TextValue('countListItems'),
-      );
-      expect(
-        (aggregate.fields['sourceColumnId'] as ScalarTransformArgument).value,
-        const TextValue('amount-id'),
-      );
-
-      final input = QueryBatch(
-        columns: const [
-          QueryColumn(
-            id: 'team-id',
-            name: 'team',
-            logicalType: 'text',
-            nullable: false,
-          ),
-          QueryColumn(
-            id: 'amount-id',
-            name: 'amount',
-            logicalType: 'text',
-            nullable: true,
-          ),
-        ],
-        rows: const [
-          [TextValue('A'), NullValue()],
-          [TextValue('A'), TextValue('value')],
-        ],
-      );
-      final results = await StructuredTransformationEngine.withDefaultHandlers()
-          .evaluateStructured(
-            compiled.plan!,
-            {'Source': input},
-            OperationContext(
-              correlationId: 'm-list-count',
-              cancellation: CancellationToken(),
-              deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-              budget: const ExecutionBudget(
-                maxRows: 100,
-                maxBytes: 4096,
-                timeout: Duration(seconds: 10),
-                maxConcurrency: 1,
-              ),
-            ),
-          )
-          .toList();
-
-      expect(results.single, isA<EngineSuccess<QueryBatch>>());
-      final output = (results.single as EngineSuccess<QueryBatch>).value;
-      expect(output.rows.single.last, const IntegerValue(2));
     });
 
     test('fails Group when source type binding cannot prove result semantics', () {

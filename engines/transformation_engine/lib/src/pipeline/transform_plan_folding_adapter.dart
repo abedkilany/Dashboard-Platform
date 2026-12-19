@@ -7,17 +7,9 @@ import 'structured_transformation_engine.dart';
 final class TransformPlanFoldingAdapter {
   const TransformPlanFoldingAdapter({required this.engine});
 
-  // Only relational operators whose structured arguments and semantics are
-  // represented by the D03 fold contract may cross the delegate boundary.
-  // Operators with local error side channels, profiling, or broader advanced
-  // semantics remain local until a fold mapping is explicitly reviewed.
-  static const Set<String> _foldableOperators = <String>{
-    'selectColumns',
-    'renameColumns',
-    'filterRows',
-    'sortRows',
-    'distinctRows',
-  };
+  // S04's public foldTransformPlan binding currently represents projection
+  // only. Every other operator stays on the bounded local evaluation path.
+  static const Set<String> _foldableOperators = <String>{'selectColumns'};
 
   final StructuredTransformationEngine engine;
 

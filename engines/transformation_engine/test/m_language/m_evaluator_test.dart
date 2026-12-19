@@ -72,7 +72,7 @@ void main() {
         let Output = Table.Group(
           Source,
           {"amount"},
-          {{"Rows", each Table.RowCount(_), Int64.Type}, {"Total", each List.Sum([amount]), Decimal.Type}}
+          {{"Rows", each Table.RowCount(_), Int64.Type}, {"Total", each List.Sum([amount]), Decimal.Type}, {"Count", each List.Count([amount]), Int64.Type}}
         ) in Output
       ''');
       var groupCalled = false;
@@ -89,6 +89,10 @@ void main() {
               .values[1] as MRuntimeAggregate;
           expect(sumAggregate.function, 'List.Sum');
           expect(sumAggregate.columnName, 'amount');
+          final countAggregate = (aggregates.values.last as MRuntimeList)
+              .values[2] as MRuntimeAggregate;
+          expect(countAggregate.function, 'List.Count');
+          expect(countAggregate.columnName, 'amount');
           return EngineResult<TransformErrorPageRecord>.success((
             batch: _batch(),
             issues: const [],
