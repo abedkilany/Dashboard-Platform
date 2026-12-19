@@ -27,12 +27,18 @@ The basic structured handler factory intentionally has no page-producing
 quality-report output has no D03 registration path. Therefore F033 has a D04
 typed operation but remains integration-partial.
 
-This pass adds focused authored cases for complete and empty profiles, sampled
-continuations, missing/duplicate/empty selections, invalid distinct/example
-caps, nullable versus non-nullable nulls, zero allowed issue examples, typed
-success/failure results and redacted quality output. Prior operator and
-contract cases remain in place. No implementation, analyzer, formatter, test,
-build, application, database/provider or Actions command was run.
+This pass adds focused authored cases for nested/ordinal predicates and
+malformed groups (F020), both null sort orders independent of direction (F021),
+strict boolean/datetime conversion and null preservation (F023), null distinct
+keys and error-marker rejection (F024), and complete/empty profiles,
+missing/duplicate/empty selections, invalid distinct/example caps, nullable
+versus non-nullable nulls, and zero allowed issue examples (F025/F033). The
+error-discovery cases also cover exact row/issue cap acceptance and overflow.
+typed-report test adds full-scope and missing-column cases; the existing S03
+sampled/error-redaction contract test remains authoritative for that behavior.
+Prior operator and contract cases remain in place. No implementation, analyzer,
+formatter, test, build, application, database/provider or Actions command was
+run.
 
 ## D03 integration requirement
 
@@ -48,6 +54,6 @@ this registration path is absent; no D03 files were changed here.
 
 ## Verification and limits
 
-- Authored tests: `engines/transformation_engine/test/basic/distinct_quality_test.dart` and `engines/transformation_engine/test/basic/quality_report_result_test.dart` — **NOT RUN**.
+- Authored tests: `projection_filter_test.dart`, `sort_null_conversion_test.dart`, `distinct_quality_test.dart`, and `quality_report_result_test.dart` — **NOT RUN**.
 - Ownership guard and `git diff --check` results are recorded in the worker handoff after commit.
 - No stage acceptance or runtime behavior is claimed. D03 typed report registration and architect review remain outstanding.

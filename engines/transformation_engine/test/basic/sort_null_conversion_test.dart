@@ -59,6 +59,42 @@ void main() {
         throwsA(isA<BasicOperatorFailure>()),
       );
     });
+
+    test('keeps null placement explicit regardless of sort direction', () {
+      final input = batch(
+        columns: integerColumn,
+        rows: const <List<TypedValue>>[
+          <TypedValue>[IntegerValue(1)],
+          <TypedValue>[NullValue()],
+          <TypedValue>[IntegerValue(3)],
+        ],
+      );
+      final descending = BasicFilterSort.sortRows(
+        input: input,
+        keys: const <BasicSortKey>[
+          BasicSortKey(columnId: 'n', ascending: false, nullsFirst: true),
+        ],
+        context: context(),
+      );
+      expect(descending.rows, const <List<TypedValue>>[
+        <TypedValue>[NullValue()],
+        <TypedValue>[IntegerValue(3)],
+        <TypedValue>[IntegerValue(1)],
+      ]);
+
+      final ascending = BasicFilterSort.sortRows(
+        input: input,
+        keys: const <BasicSortKey>[
+          BasicSortKey(columnId: 'n', ascending: true, nullsFirst: true),
+        ],
+        context: context(),
+      );
+      expect(ascending.rows.first.single, const NullValue());
+      expect(
+        ascending.rows.skip(1).map((row) => row.single).toList(),
+        const <TypedValue>[IntegerValue(1), IntegerValue(3)],
+      );
+    });
   });
 
   group('AC-F022 null handling', () {
@@ -236,6 +272,67 @@ void main() {
             'conversion_precision_overflow',
           ),
         ),
+      );
+    });
+
+    test(
+      'converts strict booleans and offset datetimes while preserving null',
+      () {
+        final input = batch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'flag', name: 'Flag', logicalType: 'text'),
+            QueryColumn(id: 'stamp', name: 'Stamp', logicalType: 'text'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[
+              TextValue('false'),
+              TextValue('2024-01-02T03:04:05+02:00'),
+            ],
+            <TypedValue>[NullValue(), NullValue()],
+          ],
+        );
+        final output = BasicTypeConversion.convert(
+          input: input,
+          conversions: const <BasicColumnConversion>[
+            BasicColumnConversion(columnId: 'flag', targetType: 'boolean'),
+            BasicColumnConversion(columnId: 'stamp', targetType: 'datetime'),
+          ],
+          context: context(),
+        );
+        expect(
+          output.rows[0][0],
+          isA<BooleanValue>().having((value) => value.value, 'value', false),
+        );
+        expect(
+          output.rows[0][1],
+          isA<DateTimeValue>().having(
+            (value) => value.value,
+            'value',
+            DateTime.utc(2024, 1, 2, 1, 4, 5),
+          ),
+        );
+        expect(output.rows[1], const <TypedValue>[NullValue(), NullValue()]);
+      },
+    );
+
+    test('rejects malformed boolean literals instead of coercing them', () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'flag', name: 'Flag', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('TRUE')],
+        ],
+      );
+      expect(
+        () => BasicTypeConversion.convert(
+          input: input,
+          conversions: const <BasicColumnConversion>[
+            BasicColumnConversion(columnId: 'flag', targetType: 'boolean'),
+          ],
+          context: context(),
+        ),
+        throwsA(isA<BasicOperatorFailure>()),
       );
     });
   });

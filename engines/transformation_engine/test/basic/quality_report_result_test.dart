@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 import 'support.dart';
 
 void main() {
-  test('F033 returns a typed report with explicit full and sampled scope', () async {
+  test('F033 returns a typed full-scope report for a complete page', () async {
     final operation = ErrorAwareTransformationAdapter(
       engine: StructuredTransformationEngine.withDefaultHandlers(),
     );
@@ -33,25 +33,6 @@ void main() {
     expect(fullReport.observedRowCount, 2);
     expect(fullReport.columns.single.nullCount, 1);
     expect(fullReport.columns.single.distinctCount, 1);
-
-    final sample = await operation.profileErrorAware(
-      input: ErrorAwareResultPage(
-        maskedBatch: QueryBatch(
-          columns: const <QueryColumn>[
-            QueryColumn(id: 'n', name: 'N', logicalType: 'integer'),
-          ],
-          rows: const <List<TypedValue>>[
-            <TypedValue>[IntegerValue(2)],
-          ],
-          continuation: 'more-pages',
-        ),
-        issues: const <ResultCellIssue>[],
-      ),
-      columnIds: const <String>['n'],
-      context: context(),
-    );
-    expect(sample, isA<EngineSuccess<QualityReportResult>>());
-    expect((sample as EngineSuccess<QualityReportResult>).value.sampled, isTrue);
   });
 
   test('F033 returns a typed failure for a missing profile column', () async {
