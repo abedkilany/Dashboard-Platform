@@ -56,6 +56,7 @@ final class CurrentQueryAuthorityResolver {
     required List<TableId> tableIds,
     required List<RequiredScope> scopes,
     required OperationContext context,
+    List<PermissionGrantSnapshot>? expectedGrants,
   }) async {
     try {
       context.checkActive();
@@ -71,8 +72,10 @@ final class CurrentQueryAuthorityResolver {
       }
       final initialGrants = await _authorizeAndResolveGrants(
         session, generation, scopes, context,
+        references: expectedGrants?.map((grant) => grant.ref).toList(),
       );
-      if (initialGrants == null) {
+      if (initialGrants == null ||
+          (expectedGrants != null && !_sameGrants(expectedGrants, initialGrants))) {
         return _denied('query.current_authority_unavailable');
       }
 

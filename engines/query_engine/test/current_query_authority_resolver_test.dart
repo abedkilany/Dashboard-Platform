@@ -19,6 +19,18 @@ void main() {
     expect(authority.schema.fingerprint, 'fingerprint-1');
     expect(authority.grants, hasLength(3));
     expect(f.schemaReads, 1);
+    final authorizeCount = f.authorization.authorizeCount;
+    final rebound = await resolver.authorizeAndResolve(
+      session: f.session,
+      generation: f.generation,
+      databaseId: 'database-1',
+      tableIds: const ['table-1'],
+      scopes: f.scopes,
+      context: f.context,
+      expectedGrants: authority.grants,
+    );
+    expect(rebound, isA<EngineSuccess<CurrentQueryAuthority>>());
+    expect(f.authorization.authorizeCount, authorizeCount);
   });
 
   test('denies changed privacy evidence after schema resolution', () async {
@@ -100,6 +112,7 @@ final class _Authorization implements PermissionAuthorizationPort {
   _Authorization(this.fixture);
   final _Fixture fixture;
   int _next = 0;
+  int authorizeCount = 0;
   final Map<String, RequiredScope> _scopes = {};
   final Map<String, PermissionGrantSnapshot> _snapshots = {};
 
@@ -107,6 +120,7 @@ final class _Authorization implements PermissionAuthorizationPort {
   Future<EngineResult<PermissionGrantRef>> authorizeRead(
     SessionRef session, RequiredScope scope, OperationContext context,
   ) async {
+    authorizeCount++;
     final ref = PermissionGrantRef('grant-reference-${_next++}');
     _scopes[ref.value] = scope;
     return EngineResult.success(ref);
