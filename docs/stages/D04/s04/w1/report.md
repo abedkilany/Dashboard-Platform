@@ -28,20 +28,29 @@ The basic structured handler factory intentionally has no page-producing
 quality-report output has no D03 registration path. Therefore F033 has a D04
 typed operation but remains integration-partial.
 
-This pass adds focused authored cases for nested/ordinal predicates and
-malformed groups (F020), both null sort orders independent of direction (F021),
-strict boolean/datetime conversion and null preservation, plus typed fail-closed
-`date`/`time` target rejection in direct and error-aware paths with unchanged
-input (F023), null distinct keys and error-marker rejection (F024), and
-complete/empty profiles,
-missing/duplicate/empty selections, invalid distinct/example caps, nullable
-versus non-nullable nulls, and zero allowed issue examples (F025/F033). The
-error-discovery cases also cover exact row/issue cap acceptance and overflow.
-The typed-report test adds full-scope and missing-column cases; the existing S03
-sampled/error-redaction contract test remains authoritative for that behavior.
-Prior operator and contract cases remain in place. No implementation, analyzer,
-formatter, test, build, application, database/provider or Actions command was
-run.
+S04 boundary cases live in focused companion test files. The S01–S03 baseline
+files `projection_filter_test.dart`, `sort_null_conversion_test.dart`, and
+`distinct_quality_test.dart` are restored byte-for-byte to the pinned parent.
+The companion inventory is:
+
+- `predicate_boundary_test.dart`: nested/ordinal predicates and malformed
+  groups (F020).
+- `sort_null_order_boundary_test.dart`: null placement independent of sort
+  direction (F021).
+- `type_conversion_boundary_test.dart`: strict boolean/datetime conversion,
+  null preservation, and typed fail-closed `date`/`time` rejection in direct
+  and error-aware paths with unchanged input (F023).
+- `distinct_key_boundary_test.dart`: null keys, zero/empty values, exact
+  distinct cap, and key/non-key error marker rejection (F024).
+- `quality_profile_boundary_test.dart`: complete/empty reports, invalid
+  selections/caps, nullability, zero issue examples and exact error-discovery
+  caps (F025/F033).
+- `quality_report_result_test.dart`: full-scope and missing-column typed
+  reports. The existing S03 sampled/error-redaction contract test remains
+  authoritative for those cases.
+
+All added tests are authored and **NOT RUN**. No implementation, analyzer,
+formatter, build, application, database/provider or Actions command was run.
 
 ## AC-F023 date/time gap
 
@@ -86,6 +95,6 @@ this registration path is absent; no D03 files were changed here.
 
 ## Verification and limits
 
-- Authored tests: `projection_filter_test.dart`, `sort_null_conversion_test.dart`, `distinct_quality_test.dart`, and `quality_report_result_test.dart` — **NOT RUN**.
+- S04 authored tests are the six companion files above; all are **NOT RUN**.
 - Final ownership guard used the re-anchored manifest digest and reported `OWNERSHIP OK`, 5 changed paths, at the documented W1 head. `git diff --check` passed for the pinned-parent-to-head range. Tests remain **NOT RUN**.
 - No stage acceptance or runtime behavior is claimed. D03 typed report registration and architect review remain outstanding.
