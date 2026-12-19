@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,21 +7,32 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import '../connection/sql_server_tls_consent.dart';
 
 /// Process-local, explicit operator approval capability. Only a trusted UI
-/// adapter may call [approve]; it must have obtained the DER fingerprint from
-/// an independent certificate inspection/verification flow (never TOFU).
-/// Approvals are exact-profile, short-lived and can be consumed once.
+/// adapter should hold this instance and call [approve] after explicit consent
+/// to an independently inspected fingerprint (never TOFU). The authorizing
+/// app principal and role are captured with each one-attempt approval.
 final class OneAttemptSqlServerTlsConsentSource
     implements SqlServerTlsConsentDecisionPort {
-  OneAttemptSqlServerTlsConsentSource();
+  OneAttemptSqlServerTlsConsentSource({this.maximumPending = 128});
 
-  final Map<String, SqlServerTlsExceptionConsent> _approvals = {};
+  final int maximumPending;
+  final Map<(String, String, String, int), _PendingApproval> _approvals = {};
 
-  /// Installs one approval after explicit user consent. Replacing an existing
-  /// approval is rejected to avoid silently changing the approved identity.
-  bool approve(ConnectionProfile profile, SqlServerTlsExceptionConsent approval) {
+  bool approve(
+    ConnectionProfile profile,
+    SqlServerTlsExceptionConsent approval, {
+    required String authorizingPrincipal,
+    required String authorizingRole,
+  }) {
     final key = _scope(profile);
-    if (key == null || _approvals.containsKey(key)) return false;
-    _approvals[key] = approval;
+    final pin = approval.pin;
+    final now = DateTime.now().toUtc();
+    _approvals.removeWhere((_, pending) => !pending.consent.pin.expiresAt.toUtc().isAfter(now));
+    if (maximumPending <= 0 || key == null ||
+        authorizingPrincipal.trim().isEmpty || authorizingPrincipal.length > 256 ||
+        !_trustedRoles.contains(authorizingRole) ||
+        !_validPin(profile, pin, now)) return false;
+    if (_approvals.length >= maximumPending || _approvals.containsKey(key)) return false;
+    _approvals[key] = _PendingApproval(approval, authorizingPrincipal.trim(), authorizingRole);
     return true;
   }
 
@@ -32,30 +44,79 @@ final class OneAttemptSqlServerTlsConsentSource
     context.checkActive();
     final key = _scope(profile);
     if (key == null) return null;
-    final approval = _approvals.remove(key);
+    final pending = _approvals.remove(key);
+    final now = DateTime.now().toUtc();
     context.checkActive();
-    return approval;
+    if (pending == null || !_validPin(profile, pending.consent.pin, now)) return null;
+    return pending.consent;
   }
 
-  String? _scope(ConnectionProfile profile) {
-    if (profile.providerId != 'sql_server' ||
-        !isValidProfileIncarnationId(profile.incarnationId) ||
+  (String, String, String, int)? _scope(ConnectionProfile profile) {
+    if (profile.providerId != 'sql_server' || profile.projectId.isEmpty ||
+        profile.id.isEmpty || !isValidProfileIncarnationId(profile.incarnationId) ||
         profile.revision <= 0) return null;
-    return '${profile.projectId}\u0000${profile.id}\u0000${profile.incarnationId}\u0000${profile.revision}';
+    return (profile.projectId, profile.id, profile.incarnationId, profile.revision);
   }
+
+  bool _validPin(ConnectionProfile profile, TlsCertificatePin pin, DateTime now) {
+    final username = profile.parameters['username'];
+    final expected = SourceGenerationStamp(
+      projectId: profile.projectId, profileId: profile.id,
+      incarnationId: profile.incarnationId, profileRevision: profile.revision,
+      sourceId: 'sql_server:${profile.projectId}:${profile.id}:${profile.incarnationId}',
+    );
+    final approved = pin.approvedAt.toUtc();
+    final expires = pin.expiresAt.toUtc();
+    return username is TextParameterValue && pin.generation == expected &&
+        pin.host.toLowerCase() == profile.endpoint.host.toLowerCase() &&
+        pin.port == profile.endpoint.port && pin.principalId == username.value.trim() &&
+        RegExp(r'^[0-9a-f]{64}$').hasMatch(pin.sha256) &&
+        pin.certificateDer.isNotEmpty && pin.certificateDer.length <= 16 * 1024 &&
+        !approved.isAfter(now) && expires.isAfter(now) &&
+        expires.difference(approved) <= const Duration(minutes: 5);
+  }
+
+  static const _trustedRoles = {'operator', 'administrator'};
+}
+
+final class _PendingApproval {
+  const _PendingApproval(this.consent, this.authorizingPrincipal, this.authorizingRole);
+  final SqlServerTlsExceptionConsent consent;
+  final String authorizingPrincipal;
+  final String authorizingRole;
 }
 
 /// Durable redacted audit sink. [privateDirectory] must be supplied by trusted
 /// platform bootstrap as an app-private directory with user-only access.
-/// Failure to create, lock, write or flush the append log returns false.
+/// Failure to create, lock, write or flush the append log returns false. A
+/// static per-path queue serializes all sink instances in one Dart isolate;
+/// bootstrap must provide one writer isolate/process per directory. POSIX
+/// advisory locks are not treated as cross-isolate/process serialization.
 final class FileSqlServerTlsConsentAuditSink
     implements SqlServerTlsConsentAuditPort {
   FileSqlServerTlsConsentAuditSink({required this.privateDirectory});
 
   final Directory privateDirectory;
+  static final Map<String, Future<void>> _isolateWriteTails = {};
 
   @override
   Future<bool> recordUse(
+    SqlServerTlsConsentAuditEvent event,
+    OperationContext context,
+  ) {
+    final key = privateDirectory.absolute.path;
+    final previous = _isolateWriteTails[key] ?? Future<void>.value();
+    final done = Completer<void>();
+    _isolateWriteTails[key] = done.future;
+    return previous.then((_) => _recordUseLocked(event, context)).whenComplete(() {
+      done.complete();
+      if (identical(_isolateWriteTails[key], done.future)) {
+        _isolateWriteTails.remove(key);
+      }
+    });
+  }
+
+  Future<bool> _recordUseLocked(
     SqlServerTlsConsentAuditEvent event,
     OperationContext context,
   ) async {
@@ -83,9 +144,10 @@ final class FileSqlServerTlsConsentAuditSink
       if (lock != null) {
         try {
           await lock.unlock();
-          await lock.close();
         } on Object {
-          // A failed unlock/close cannot retroactively enable consent.
+          // Always close the descriptor even if unlock reports an error.
+        } finally {
+          try { await lock.close(); } on Object { /* fail closed */ }
         }
       }
     }
