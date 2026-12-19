@@ -39,7 +39,7 @@ final class _TransformQueryFolding {
       }
 
       var projection = columns.map((column) => column.id).toList();
-      Map<String, Object?> ast = <String, Object?>{
+      final scan = <String, Object?>{
         'op': 'scan',
         'tableId': table.id,
       };
@@ -81,11 +81,6 @@ final class _TransformQueryFolding {
           return _failure('folding.invalidProjection');
         }
         projection = selected;
-        ast = <String, Object?>{
-          'op': 'project',
-          'input': ast,
-          'columns': selected,
-        };
         knownSteps.add(step.id);
         currentInputId = step.id;
       }
@@ -99,23 +94,15 @@ final class _TransformQueryFolding {
       if (requestedRows < 1 || requestedRows > 1000) {
         return _failure('folding.invalidBudget');
       }
-      final querySchema = QuerySchemaSnapshot(
-        sourceId: sourceId,
-        revision: schema.revision,
-        modelRevision: context.modelRevision!,
-        fingerprint: schema.fingerprint,
-        tables: <String, String>{table.id: table.physicalName},
-        columnTypes: <String, String>{
-          for (final column in columns) column.id: column.logicalType,
-        },
-        columnTables: <String, String>{
-          for (final column in columns) column.id: table.id,
-        },
-        physicalTables: <String, String>{table.id: table.physicalName},
-        physicalColumns: <String, String>{
-          for (final column in columns) column.id: column.physicalName,
-        },
-      );
+      final isIdentityProjection = projection.length == columns.length &&
+          projection.indexed.every((entry) => entry.$2 == columns[entry.$1].id);
+      final Map<String, Object?> ast = isIdentityProjection
+          ? scan
+          : <String, Object?>{
+              'op': 'project',
+              'input': scan,
+              'columns': projection,
+            };
       context.checkActive();
       return EngineResult<QueryPlan>.success(QueryPlan(
         sourceScopes: <String>[sourceId],
@@ -130,7 +117,7 @@ final class _TransformQueryFolding {
           principalId: principalId,
           roleId: context.roleId,
         ),
-        revision: querySchema.modelRevision,
+        revision: context.modelRevision!,
       ));
     } on OperationDeadlineExceeded {
       return _failure('folding.deadlineExceeded');
