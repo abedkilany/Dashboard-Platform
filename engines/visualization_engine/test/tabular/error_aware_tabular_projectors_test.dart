@@ -40,6 +40,7 @@ ResultPageLease _lease({
   int pageOrdinal = 0,
   String? executionId,
   String? requestedCursor,
+  int transformSchemaVersion = 2,
 }) => ResultPageLease(
   ref: QueryResultRef(ref),
   requestId: 'request-$ref',
@@ -61,7 +62,7 @@ ResultPageLease _lease({
   transformPlanIdentity: TransformPlanIdentity(
     pipelineId: 'pipeline_fixture_001',
     revision: 1,
-    schemaVersion: 2,
+    schemaVersion: transformSchemaVersion,
   ),
   pageOrdinal: pageOrdinal,
   executionId: executionId,
@@ -220,6 +221,52 @@ void main() {
           pageOrdinal: 1,
           executionId: 'execution-fixture-derived-01',
           requestedCursor: 'derived-cursor-001',
+        ),
+      ],
+      allPagesResolved: true,
+    );
+
+    expect(result, isA<EngineFailed<VisualData>>());
+    expect(
+      (result as EngineFailed<VisualData>).failure.code,
+      'incompatible_page_lease',
+    );
+  });
+
+  test('rejects derived page chains with a different transform schema version', () {
+    const columns = <QueryColumn>[
+      QueryColumn(id: 'amount', name: 'Amount', logicalType: 'integer'),
+    ];
+    final result = ErrorAwareTabularProjectors.table(
+      _spec('table', const <VisualBinding>[
+        VisualBinding(role: 'value', columnId: 'amount'),
+      ]),
+      <ResultPageLease>[
+        _lease(
+          ref: 'result_fixture_schema_page_1',
+          batch: QueryBatch(
+            columns: columns,
+            rows: const <List<TypedValue>>[
+              <TypedValue>[IntegerValue(1)],
+            ],
+            continuation: 'schema-cursor-001',
+          ),
+          omitQueryPlanIdentity: true,
+          executionId: 'execution-fixture-schema-01',
+        ),
+        _lease(
+          ref: 'result_fixture_schema_page_2',
+          batch: QueryBatch(
+            columns: columns,
+            rows: const <List<TypedValue>>[
+              <TypedValue>[IntegerValue(2)],
+            ],
+          ),
+          omitQueryPlanIdentity: true,
+          pageOrdinal: 1,
+          executionId: 'execution-fixture-schema-01',
+          requestedCursor: 'schema-cursor-001',
+          transformSchemaVersion: 3,
         ),
       ],
       allPagesResolved: true,

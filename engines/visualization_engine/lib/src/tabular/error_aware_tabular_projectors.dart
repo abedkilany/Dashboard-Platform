@@ -150,6 +150,8 @@ abstract final class ErrorAwareTabularProjectors {
               first.transformPlanIdentity?.pipelineId ||
           lease.transformPlanIdentity?.revision !=
               first.transformPlanIdentity?.revision ||
+          lease.transformPlanIdentity?.schemaVersion !=
+              first.transformPlanIdentity?.schemaVersion ||
           !_sameParentResults(lease.parentResults, first.parentResults) ||
           lease.pageOrdinal != index ||
           (index > 0 &&
