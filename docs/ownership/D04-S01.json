@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "stage": "D04",
+  "session": "S01",
+  "baselineSha": "89aaa179ca5cf72052dc89d258cdffcc0f613cb3",
+  "pinnedParentSha": "89aaa179ca5cf72052dc89d258cdffcc0f613cb3",
+  "contractVersion": "D01-contracts-0.2.0",
+  "reservationAuthority": "owner-approved issuecomment-7823556271 and owner-confirmed Luna 6 High; manager reservation; exact SHA256 published in Issue #1 before worker dispatch",
+  "requiredWorkers": ["W1", "W2", "W3"],
+  "expiresAtUtc": "2026-12-18T01:44:53Z",
+  "reservedPaths": [
+    "docs/ownership/**",
+    "docs/stages/D04/s01/integration/**",
+    "docs/g0/**",
+    "docs/checkpoints/**",
+    "docs/traceability/**",
+    "core/**",
+    "tools/**",
+    "packages/**",
+    "platforms/**",
+    ".github/**",
+    "pubspec.yaml",
+    "pubspec.lock",
+    "analysis_options.yaml",
+    "apps/dashboard/pubspec.yaml",
+    "apps/dashboard/lib/app/**",
+    "apps/dashboard/lib/bootstrap/**",
+    "apps/dashboard/lib/localization/**",
+    "engines/transformation_engine/pubspec.yaml",
+    "engines/transformation_engine/lib/transformation_engine.dart"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "engines/transformation_engine/lib/src/basic/**",
+        "engines/transformation_engine/test/basic/**",
+        "apps/dashboard/lib/features/transformation/basic/**",
+        "docs/stages/D04/s01/w1/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "engines/transformation_engine/lib/src/advanced/**",
+        "engines/transformation_engine/test/advanced/**",
+        "apps/dashboard/lib/features/transformation/advanced/**",
+        "docs/stages/D04/s01/w2/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "paths": [
+        "engines/transformation_engine/lib/src/pipeline/**",
+        "engines/transformation_engine/lib/src/m_language/**",
+        "engines/transformation_engine/test/pipeline/**",
+        "engines/transformation_engine/test/m_language/**",
+        "apps/dashboard/lib/features/transformation/pipeline/**",
+        "apps/dashboard/lib/features/transformation/m_editor/**",
+        "docs/stages/D04/s01/w3/**"
+      ]
+    }
+  ]
+}

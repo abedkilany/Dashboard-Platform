@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "stage": "D03",
+  "session": "S09",
+  "baselineSha": "4838a037da04b1067ad56945968ea47b093d6188",
+  "pinnedParentSha": "4838a037da04b1067ad56945968ea47b093d6188",
+  "contractVersion": "W02 S08 public contracts",
+  "reservationAuthority": "Owner W02 closure",
+  "requiredWorkers": [
+    "W1",
+    "W2",
+    "W3"
+  ],
+  "expiresAtUtc": "2026-12-20T18:03:00Z",
+  "reservedPaths": [
+    "docs/**",
+    ".github/**",
+    "core/**",
+    "tools/**",
+    "pubspec.lock",
+    "pubspec.yaml"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "engines/query_engine/**",
+        "engines/cache_engine/**",
+        "connectors/mysql/**",
+        "connectors/postgresql/**",
+        "connectors/mariadb/**",
+        "connectors/oracle/**",
+        "apps/dashboard/lib/bootstrap/project_relational_source.dart",
+        "apps/dashboard/lib/bootstrap/project_api_sources.dart",
+        "apps/dashboard/lib/bootstrap/project_sqlite_source.dart",
+        "apps/dashboard/lib/bootstrap/sources/**",
+        "apps/dashboard/test/s09_sources/**",
+        "connectors/relational_host/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "apps/dashboard/lib/bootstrap/native_local_import.dart",
+        "apps/dashboard/lib/bootstrap/local_import_workspace.dart",
+        "apps/dashboard/lib/bootstrap/local_import_registration.dart",
+        "apps/dashboard/lib/bootstrap/authorized_import_source.dart",
+        "apps/dashboard/test/s09_import/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "paths": [
+        "apps/dashboard/lib/bootstrap/composite/**",
+        "apps/dashboard/test/s09_composite/**"
+      ]
+    }
+  ]
+}

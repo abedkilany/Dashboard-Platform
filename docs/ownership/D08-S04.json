@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "stage": "D08",
+  "session": "S04",
+  "baselineSha": "106ec2e694ef20c6d9e50449b5062eb1af9b0ab6",
+  "pinnedParentSha": "106ec2e694ef20c6d9e50449b5062eb1af9b0ab6",
+  "contractVersion": "W02-S04-D08-architect-acceptance-at-106ec2e",
+  "reservationAuthority": "Owner-issued D08 W02/S04 execution request in Codex; report docs/stages/W02/architect/S04/integration-closure-report.md; manifest SHA-256 to be anchored in Issue #1 before worker dispatch.",
+  "requiredWorkers": [
+    "W1",
+    "W2",
+    "W3"
+  ],
+  "expiresAtUtc": "2026-12-19T15:04:53Z",
+  "reservedPaths": [
+    "core/contracts/**",
+    "engines/query_engine/**",
+    "apps/dashboard/lib/bootstrap/**",
+    "engines/visualization_engine/lib/visualization_engine.dart",
+    "engines/visualization_engine/pubspec.yaml",
+    "apps/dashboard/pubspec.yaml",
+    "pubspec.yaml",
+    "pubspec.lock",
+    "analysis_options.yaml",
+    "docs/ownership/**",
+    "docs/traceability/**",
+    ".github/workflows/**"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "engines/visualization_engine/lib/src/registry/**",
+        "engines/visualization_engine/test/registry/**",
+        "engines/visualization_engine/lib/src/interaction/**",
+        "engines/visualization_engine/test/interaction/**",
+        "apps/dashboard/lib/features/visuals/registry/**",
+        "apps/dashboard/lib/features/visuals/interaction/**",
+        "apps/dashboard/test/features/visuals/registry/**",
+        "apps/dashboard/test/features/visuals/interaction/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "engines/visualization_engine/lib/src/format/**",
+        "engines/visualization_engine/test/format/**",
+        "engines/visualization_engine/lib/src/tabular/**",
+        "engines/visualization_engine/test/tabular/**",
+        "apps/dashboard/lib/features/visuals/tabular/**",
+        "apps/dashboard/test/features/visuals/tabular/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "paths": [
+        "engines/visualization_engine/lib/src/charts/**",
+        "engines/visualization_engine/test/charts/**",
+        "engines/visualization_engine/lib/src/advanced/**",
+        "engines/visualization_engine/test/advanced/**",
+        "apps/dashboard/lib/features/visuals/charts/**",
+        "apps/dashboard/lib/features/visuals/advanced/**",
+        "apps/dashboard/test/features/visuals/charts/**",
+        "apps/dashboard/test/features/visuals/advanced/**"
+      ]
+    }
+  ]
+}
