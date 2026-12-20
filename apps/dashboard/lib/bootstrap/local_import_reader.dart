@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dashboard_connector_csv/csv_import.dart';
@@ -52,4 +53,18 @@ final class LocalImportReader {
         }
     }
   }
+}
+
+/// Composes the platform input resolver with the isolated import store.
+/// The host supplies current source and dataset authorization.
+ProjectLocalDatasetStore composeLocalImport({
+  required Directory privateDirectory,
+  required OpenLocalImportBytes openInput,
+  required AuthorizeLocalDataset authorize,
+  String? sheetName,
+}) {
+  final reader = LocalImportReader(openInput: openInput, sheetName: sheetName);
+  return ProjectLocalDatasetStore(
+    privateDirectory: privateDirectory, readInput: reader.read, authorize: authorize,
+  );
 }
