@@ -1,12 +1,15 @@
 import 'dart:async';
 
-import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_visualization_engine/visualization_engine.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/visuals/advanced/advanced_visual_view.dart';
 import '../features/visuals/charts/chart_visual.dart';
 import '../features/visuals/registry/registered_authorized_visual_view.dart';
+import '../features/visuals/tabular/conditional_cell_style_resolver.dart';
 import '../features/visuals/tabular/registered_metric_visual.dart';
+import '../features/visuals/tabular/visual_matrix_table.dart';
+import '../features/visuals/tabular/visual_table.dart';
 import 'sql_server_w02_composition.dart';
 
 typedef DashboardVisualInput = ({
@@ -100,7 +103,9 @@ final class _DashboardVisualPageState extends State<DashboardVisualPage> {
   bool _supports(String type) =>
       _charts.contains(type) ||
       _advanced.contains(type) ||
-      _metrics.contains(type);
+      _metrics.contains(type) ||
+      type == 'table' ||
+      type == 'matrix';
 
   @override
   void dispose() {
@@ -127,6 +132,9 @@ final class _DashboardVisualPageState extends State<DashboardVisualPage> {
 
   Widget _renderer(VisualSpec spec, RegisteredVisualRef ref) {
     final runtime = widget.runtime;
+    if (spec.type == 'table' || spec.type == 'matrix') {
+      return _tabular(spec, ref);
+    }
     if (_metrics.contains(spec.type)) {
       return RegisteredMetricVisual(
         results: runtime.results,
@@ -154,5 +162,46 @@ final class _DashboardVisualPageState extends State<DashboardVisualPage> {
           ? ChartVisual(spec: spec, data: lease.data)
           : const Center(child: Text('The current visual is unavailable.')),
     );
+  }
+
+  Widget _tabular(VisualSpec spec, RegisteredVisualRef ref) {
+    final runtime = widget.runtime;
+    final locale = LocaleTag(
+      Localizations.maybeLocaleOf(context)?.toLanguageTag() ?? 'en-US',
+    );
+    String formatValue(Object value, FormatSpec format, LocaleTag _) =>
+        const TypedValueFormatter().format(
+          value as TypedValue,
+          FormatConfiguration.fromSpec(format),
+        );
+    if (spec.type == 'matrix') {
+      return RegisteredVisualMatrix(
+        results: runtime.results,
+        visuals: runtime.visuals,
+        operation: widget.operation,
+        reference: ref,
+        valueFormat: spec.format,
+        locale: locale,
+        formatValue: formatValue,
+      );
+    }
+    try {
+      return RegisteredVisualTable(
+        results: runtime.results,
+        visuals: runtime.visuals,
+        operation: widget.operation,
+        reference: ref,
+        formats: {
+          for (final binding in spec.bindings) binding.columnId: spec.format,
+        },
+        locale: locale,
+        formatValue: formatValue,
+        resolveConditionalStyle: spec.style.fields.containsKey('rules')
+            ? compileConditionalCellStyles(spec.style)
+            : (_, _) => null,
+      );
+    } on FormatException {
+      return const Center(child: Text('The table format is unavailable.'));
+    }
   }
 }
