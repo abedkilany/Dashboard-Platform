@@ -83,6 +83,39 @@ void main() {
       expect(second.nextOffset, isNull);
       expect(await file.readAsBytes(), before);
 
+      final tinyPageBudget = OperationContext(
+        correlationId: 'sqlite-budget-fixture',
+        cancellation: CancellationToken(),
+        deadline: context.deadlineUtc,
+        projectId: context.projectId,
+        principalId: context.principalId,
+        roleId: context.roleId,
+        sourceScope: context.sourceScope,
+        budget: const ExecutionBudget(
+          maxRows: 100,
+          maxBytes: 16,
+          timeout: Duration(seconds: 5),
+          maxConcurrency: 1,
+        ),
+      );
+      await expectLater(
+        source.readPage(
+          generation: _generation,
+          expected: catalog.stamp,
+          table: 'orders',
+          projection: const ['label'],
+          limit: 1,
+          context: tinyPageBudget,
+        ),
+        throwsA(
+          isA<SqliteSnapshotException>().having(
+            (error) => error.code,
+            'code',
+            'page_byte_limit',
+          ),
+        ),
+      );
+
       allowed = false;
       await expectLater(
         source.catalog(_generation, context),
