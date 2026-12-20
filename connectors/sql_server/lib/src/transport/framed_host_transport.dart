@@ -35,7 +35,7 @@ final class ProcessHostChannel implements ProviderHostChannel {
       process.kill(signal);
 }
 
-/// One request/response channel to the bundled SQL Server provider host.
+/// One request/response channel to a bundled provider host.
 /// stdout is protocol-only; stderr is never surfaced as an unsanitized error.
 final class FramedHostTransport {
   FramedHostTransport._(this._process) {
@@ -63,8 +63,9 @@ final class FramedHostTransport {
 
   static Future<FramedHostTransport> start(
     ProviderHostProcessFactory factory,
-    OperationContext context,
-  ) async {
+    OperationContext context, {
+    String expectedHost = 'sql_server',
+  }) async {
     context.checkActive();
     final process = await factory.start();
     final transport = FramedHostTransport._(process);
@@ -74,7 +75,7 @@ final class FramedHostTransport {
         const <String, Object?>{},
         context,
       );
-      if (hello['protocolVersion'] != 1 || hello['host'] != 'sql_server') {
+      if (hello['protocolVersion'] != 1 || hello['host'] != expectedHost) {
         throw const HostTransportException('protocol_mismatch');
       }
       return transport;

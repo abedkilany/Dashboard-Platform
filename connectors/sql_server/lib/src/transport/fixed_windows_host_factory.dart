@@ -2,11 +2,11 @@ import 'dart:io';
 
 import 'framed_host_transport.dart';
 
-/// Launches the signed, self-contained SQL Server provider host at its fixed
+/// Launches the signed, self-contained database provider host at its fixed
 /// install path. No profile-controlled path, shell, arguments, or inherited env.
-final class FixedWindowsSqlServerHostFactory
+final class FixedWindowsProviderHostFactory
     implements ProviderHostProcessFactory {
-  const FixedWindowsSqlServerHostFactory({required this.executablePath});
+  const FixedWindowsProviderHostFactory({required this.executablePath});
 
   final String executablePath;
 
@@ -15,16 +15,16 @@ final class FixedWindowsSqlServerHostFactory
     final executable = File(executablePath);
     if (!Platform.isWindows || !executable.isAbsolute) {
       throw ProcessException(
-        'sqlserver-provider-host',
+        'dashboard-provider-host',
         [],
-        'The SQL Server host is only available from its fixed Windows install path.',
+        'The database provider host is only available from its fixed Windows install path.',
       );
     }
     if (!await executable.exists()) {
       throw ProcessException(
-        'sqlserver-provider-host',
+        'dashboard-provider-host',
         [],
-        'The bundled SQL Server provider host is unavailable.',
+        'The bundled database provider host is unavailable.',
       );
     }
     final systemRoot = Platform.environment['SystemRoot'];
@@ -42,3 +42,5 @@ final class FixedWindowsSqlServerHostFactory
     return ProcessHostChannel(process);
   }
 }
+
+typedef FixedWindowsSqlServerHostFactory = FixedWindowsProviderHostFactory;
