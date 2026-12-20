@@ -91,17 +91,131 @@ void main() {
       },
     );
 
-    test('folding rejects operators beyond the public projection contract before delegation', () async {
+    test('folding forwards filterRows to its typed query delegate', () async {
+      var delegatedPlan = <TransformStep>[];
+      final expected = QueryPlan(
+        sourceScopes: const ['Source'],
+        ast: RelationalQueryAst(schemaVersion: 2, fields: const {'op': 'scan'}),
+        parameterValues: const [],
+        projection: const [],
+        filters: const [],
+        aggregates: const [],
+        order: const [],
+        limit: 100,
+        securityScope: const SecurityScope(principalId: 'principal'),
+        revision: 0,
+      );
+      final adapter = TransformPlanFoldingAdapter(
+        engine: StructuredTransformationEngine(
+          handlers: const {},
+          foldPlan: (plan, schemas, context) {
+            delegatedPlan = plan.steps;
+            return EngineResult<QueryPlan>.success(expected);
+          },
+        ),
+      );
+      final filter = TransformStep.structured(
+        id: 'filtered',
+        operator: 'filterRows',
+        structuredArgs: {
+          'predicate': RecordTransformArgument({
+            'op': const ScalarTransformArgument(TextValue('eq')),
+            'columnId': const ScalarTransformArgument(TextValue('amount')),
+            'value': const ScalarTransformArgument(IntegerValue(3)),
+          }),
+        },
+        inputRefs: const [
+          TransformInputRef(kind: TransformInputKind.source, id: 'Source'),
+        ],
+      );
+      final result = await adapter.foldStructured(
+        TransformPlan(
+          schemaVersion: 2,
+          revision: 0,
+          declaredInputs: const ['Source'],
+          steps: [filter],
+        ),
+        {'Source': _foldSchema()},
+        _context(),
+      );
+
+      expect(result, isA<EngineSuccess<QueryPlan>>());
+      expect(delegatedPlan.single, same(filter));
+    });
+
+    test(
+      'folding forwards unsupported filter shapes for typed delegate rejection',
+      () async {
+        var delegated = false;
+        final adapter = TransformPlanFoldingAdapter(
+          engine: StructuredTransformationEngine(
+            handlers: const {},
+            foldPlan: (plan, schemas, context) {
+              delegated = true;
+              return const EngineResult<QueryPlan>.failure(
+                EngineFailure(
+                  code: 'folding.unsupportedSemantics',
+                  message: 'Transformation cannot be folded safely.',
+                ),
+              );
+            },
+          ),
+        );
+        final result = await adapter.foldStructured(
+          TransformPlan(
+            schemaVersion: 2,
+            revision: 0,
+            declaredInputs: const ['Source'],
+            steps: [
+              TransformStep.structured(
+                id: 'compound-filter',
+                operator: 'filterRows',
+                structuredArgs: {
+                  'predicate': RecordTransformArgument({
+                    'op': const ScalarTransformArgument(TextValue('and')),
+                    'left': RecordTransformArgument({
+                      'op': const ScalarTransformArgument(TextValue('eq')),
+                      'columnId': const ScalarTransformArgument(
+                        TextValue('amount'),
+                      ),
+                      'value': const ScalarTransformArgument(IntegerValue(1)),
+                    }),
+                    'right': RecordTransformArgument({
+                      'op': const ScalarTransformArgument(TextValue('eq')),
+                      'columnId': const ScalarTransformArgument(
+                        TextValue('amount'),
+                      ),
+                      'value': const ScalarTransformArgument(IntegerValue(2)),
+                    }),
+                  }),
+                },
+                inputRefs: const [
+                  TransformInputRef(
+                    kind: TransformInputKind.source,
+                    id: 'Source',
+                  ),
+                ],
+              ),
+            ],
+          ),
+          {'Source': _foldSchema()},
+          _context(),
+        );
+
+        expect(result, isA<EngineFailed<QueryPlan>>());
+        expect(
+          (result as EngineFailed<QueryPlan>).failure.code,
+          'folding.unsupportedSemantics',
+        );
+        expect(delegated, isTrue);
+      },
+    );
+
+    test('folding rejects operators outside the public fold contract before delegation', () async {
       final plans = <String, Map<String, TransformArgument>>{
         'renameColumns': {
           'renames': RecordTransformArgument({
             'amount': const ScalarTransformArgument(TextValue('Total')),
-          }),
-        },
-        'filterRows': {
-          'predicate': RecordTransformArgument({
-            'op': const ScalarTransformArgument(TextValue('isNull')),
-            'columnId': const ScalarTransformArgument(TextValue('amount')),
           }),
         },
         'sortRows': {
@@ -185,6 +299,17 @@ void main() {
     });
   });
 }
+
+SchemaSnapshot _foldSchema() => SchemaSnapshot(
+  schemaVersion: 2,
+  sourceId: 'Source',
+  databaseId: 'database',
+  tables: const [],
+  columns: const [],
+  keys: const [],
+  revision: 1,
+  fingerprint: 'schema-v1',
+);
 
 OperationContext _context() => OperationContext(
   correlationId: 'fold-adapter-test',
