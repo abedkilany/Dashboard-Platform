@@ -7,7 +7,8 @@
   "contractVersion": "W02 S08 public contracts",
   "reservationAuthority": "Owner W02 closure",
   "requiredWorkers": [
-    "W1"
+    "W1",
+    "W2"
   ],
   "expiresAtUtc": "2026-12-20T18:03:00Z",
   "reservedPaths": [
@@ -33,6 +34,16 @@
         "apps/dashboard/lib/bootstrap/project_sqlite_source.dart",
         "apps/dashboard/lib/bootstrap/sources/**",
         "apps/dashboard/test/s09_sources/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "apps/dashboard/lib/bootstrap/native_local_import.dart",
+        "apps/dashboard/lib/bootstrap/local_import_workspace.dart",
+        "apps/dashboard/lib/bootstrap/local_import_registration.dart",
+        "apps/dashboard/lib/bootstrap/authorized_import_source.dart",
+        "apps/dashboard/test/s09_import/**"
       ]
     }
   ]
