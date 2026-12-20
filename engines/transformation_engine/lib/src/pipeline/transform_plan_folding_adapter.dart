@@ -7,9 +7,12 @@ import 'structured_transformation_engine.dart';
 final class TransformPlanFoldingAdapter {
   const TransformPlanFoldingAdapter({required this.engine});
 
-  // S04's public foldTransformPlan binding currently represents projection
-  // only. Every other operator stays on the bounded local evaluation path.
-  static const Set<String> _foldableOperators = <String>{'selectColumns'};
+  // These operators have query-engine delegates with explicit semantics.
+  // Unsupported filter predicates still fail closed in that delegate.
+  static const Set<String> _foldableOperators = <String>{
+    'selectColumns',
+    'filterRows',
+  };
 
   final StructuredTransformationEngine engine;
 
