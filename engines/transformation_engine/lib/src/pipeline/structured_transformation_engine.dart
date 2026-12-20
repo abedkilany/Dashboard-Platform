@@ -308,7 +308,7 @@ final class StructuredTransformationEngine
 
   String? _validatePlan(TransformPlan plan, OperationContext context) {
     if (plan.schemaVersion != 2 ||
-        plan.steps.isEmpty ||
+        (plan.steps.isEmpty && plan.declaredInputs.length != 1) ||
         plan.steps.length > maxTransformSteps) {
       return 'transform.planInvalid';
     }

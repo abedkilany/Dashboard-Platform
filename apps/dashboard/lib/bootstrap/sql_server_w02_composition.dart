@@ -237,6 +237,7 @@ final class SqlServerW02Composition {
     final derivedEvaluator = AuthorizedDerivedResultEvaluator(
       pipelineResolver: transformPipelineResolver,
       transformation: transformationAdapter,
+      resolveOutputColumns: transformationAdapter.resolveOutputColumns,
       authorizeMaterialization: (schemas, context) =>
           _authorizeDerivedMaterialization(
             schemas,
@@ -350,6 +351,7 @@ final class SqlServerW02Composition {
       transformation: transformationAdapter,
       pipelineResolver: transformPipelineResolver,
       pipelineEvaluator: transformationAdapter,
+      resolveOutputColumns: transformationAdapter.resolveOutputColumns,
       authorizeMaterialization: (schemas, context) =>
           _authorizeDerivedMaterialization(
             schemas,

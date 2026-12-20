@@ -5,6 +5,64 @@ import 'package:dashboard_query_engine/src/registered_query_lineage.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('requires exact metadata proof for a generated output column', () async {
+    const generated = QueryColumn(
+      id: 'generated-1',
+      name: 'Generated',
+      logicalType: 'text',
+    );
+    final stored = StoredTransformPipeline(
+      projectId: 'project-1',
+      pipelineId: 'pipeline-1',
+      projectRevision: 3,
+      plan: _plan(operator: 'select'),
+    );
+    final input = _inputLease();
+    final transformation = _Transformation()
+      ..output = ErrorAwareResultPage(
+        maskedBatch: QueryBatch(
+          columns: const [generated],
+          rows: const [
+            [TextValue('value')],
+          ],
+          partial: false,
+        ),
+        issues: const [],
+      );
+    Future<EngineResult<DerivedResultDraft>> derive(
+      List<QueryColumn>? expected,
+    ) =>
+        AuthorizedDerivedResultEvaluator(
+          pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+            repository: _Repository(stored),
+          ),
+          transformation: transformation,
+          resolveOutputColumns: (_, columns, _) async {
+            expect(columns.values.single.single.id, 'column-1');
+            return expected;
+          },
+        ).deriveAuthorized(
+          identity: stored.identity,
+          callerPlan: stored.plan,
+          declaredInputs: {
+            'source-1': [input],
+          },
+          results: _Results()..lease = input,
+          context: _context(),
+        );
+
+    final denied = await derive(null);
+    expect(
+      (denied as EngineFailed<DerivedResultDraft>).failure.code,
+      'result.output_columns_unavailable',
+    );
+    final allowed = await derive(const [generated]);
+    expect(
+      (allowed as EngineSuccess<DerivedResultDraft>).value.authorizedColumnIds,
+      {'generated-1'},
+    );
+  });
+
   test('same-database lineage keeps both independently issued grants', () {
     final first = _inputLease().schemas.single;
     final otherGrant = PermissionGrantRef(
@@ -333,6 +391,7 @@ final class _Results implements ErrorAwareQueryResultsPort {
 final class _Transformation implements ErrorAwareTransformationPort {
   void Function()? onEvaluate;
   ErrorAwareResultPage? lastInput;
+  ErrorAwareResultPage? output;
   @override
   Stream<EngineResult<ErrorAwareResultPage>> evaluateErrorAware(
     TransformPlan plan,
@@ -341,7 +400,7 @@ final class _Transformation implements ErrorAwareTransformationPort {
   ) async* {
     onEvaluate?.call();
     lastInput = declaredInputs.values.single;
-    yield EngineResult.success(lastInput!);
+    yield EngineResult.success(output ?? lastInput!);
   }
 }
 

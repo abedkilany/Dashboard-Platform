@@ -8,6 +8,12 @@ typedef AuthorizeDerivedMaterialization = Future<EngineResult<void>> Function(
   OperationContext context,
 );
 
+typedef ResolveTransformOutputColumns = Future<List<QueryColumn>?> Function(
+  TransformPlan plan,
+  Map<String, List<QueryColumn>> inputColumns,
+  OperationContext context,
+);
+
 final class DerivedResultDraft {
   DerivedResultDraft({
     required this.planIdentity,
@@ -43,11 +49,13 @@ final class AuthorizedDerivedResultEvaluator {
     required this.pipelineResolver,
     required this.transformation,
     this.authorizeMaterialization,
+    this.resolveOutputColumns,
   });
 
   final RepositoryCurrentTransformPipelineResolver pipelineResolver;
   final ErrorAwareTransformationPort transformation;
   final AuthorizeDerivedMaterialization? authorizeMaterialization;
+  final ResolveTransformOutputColumns? resolveOutputColumns;
   static const _lineage = RegisteredQueryLineage();
 
   Future<EngineResult<DerivedResultDraft>> deriveAuthorized({
@@ -184,11 +192,16 @@ final class AuthorizedDerivedResultEvaluator {
       final inputColumns = inputLeases
           .expand((lease) => lease.authorizedColumnIds)
           .toSet();
-      final outputColumns = output.maskedBatchForErrorAwareProcessing.columns
-          .map((column) => column.id)
-          .toSet();
+      final outputSchema = output.maskedBatchForErrorAwareProcessing.columns;
+      final outputColumns = outputSchema.map((column) => column.id).toSet();
       if (!inputColumns.containsAll(outputColumns)) {
-        return _denied('result.output_columns_unavailable');
+        final expected = await resolveOutputColumns?.call(plan, {
+          for (final entry in pages.entries)
+            entry.key: entry.value.maskedBatchForErrorAwareProcessing.columns,
+        }, context);
+        if (!matchTransformOutputColumns(outputSchema, expected)) {
+          return _denied('result.output_columns_unavailable');
+        }
       }
       context.checkActive();
       final finalPipelineResult = await pipelineResolver.resolve(
@@ -491,3 +504,17 @@ final class AuthorizedDerivedResultEvaluator {
         ),
       );
 }
+
+bool matchTransformOutputColumns(
+  List<QueryColumn> actual,
+  List<QueryColumn>? expected,
+) =>
+    expected != null &&
+    actual.length == expected.length &&
+    actual.indexed.every((entry) {
+      final candidate = expected[entry.$1];
+      final column = entry.$2;
+      return column.id == candidate.id &&
+          column.name == candidate.name &&
+          column.logicalType == candidate.logicalType;
+    });

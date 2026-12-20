@@ -14,6 +14,7 @@ final class RegisteredQualityReports {
     this.pipelineResolver,
     this.pipelineEvaluator,
     this.authorizeMaterialization,
+    this.resolveOutputColumns,
     this.maxEntries = 128,
     this.maxBytes = 16 * 1024 * 1024,
   }) {
@@ -27,6 +28,7 @@ final class RegisteredQualityReports {
   final RepositoryCurrentTransformPipelineResolver? pipelineResolver;
   final ErrorAwareTransformationPort? pipelineEvaluator;
   final AuthorizeDerivedMaterialization? authorizeMaterialization;
+  final ResolveTransformOutputColumns? resolveOutputColumns;
   final int maxEntries;
   final int maxBytes;
   final Random _random = Random.secure();
@@ -99,6 +101,7 @@ final class RegisteredQualityReports {
       if (!binding) return _failure('qualityReport.pipelineUnavailable');
 
       var reportInput = page.page;
+      var allowedColumns = page.authorizedColumnIds;
       if (prefixSteps.isNotEmpty) {
         final prefix = TransformPlan(
           schemaVersion: 2,
@@ -119,6 +122,17 @@ final class RegisteredQualityReports {
         if (output == null || (!page.page.complete && output.complete)) {
           return _failure('qualityReport.pipelineUnavailable');
         }
+        final outputColumns = output.maskedBatchForErrorAwareProcessing.columns;
+        final allIds = outputColumns.map((column) => column.id).toSet();
+        if (!allowedColumns.containsAll(allIds)) {
+          final expected = await resolveOutputColumns?.call(prefix, {
+            sourceId: page.page.maskedBatchForErrorAwareProcessing.columns,
+          }, context);
+          if (!matchTransformOutputColumns(outputColumns, expected)) {
+            return _failure('qualityReport.pipelineUnavailable');
+          }
+        }
+        allowedColumns = allIds;
         reportInput = output;
       }
 
@@ -143,7 +157,7 @@ final class RegisteredQualityReports {
       if (columns.isEmpty ||
           columns.length > 256 ||
           columns.toSet().length != columns.length ||
-          columns.any((id) => !page.authorizedColumnIds.contains(id)) ||
+          columns.any((id) => !allowedColumns.contains(id)) ||
           fields.keys.any(
             (key) => !const {
               'columnIds',
