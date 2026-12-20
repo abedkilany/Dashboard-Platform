@@ -27,8 +27,11 @@ final class SqliteQueryPolicy {
     if (!_opaqueId(sessionId) || !_opaqueId(planId)) {
       throw const InvalidSqliteQueryPolicy('correlationId');
     }
-    if (pageLimit < 1 || pageLimit > 500 ||
-        maxRows < 1 || maxRows > 1000 || pageLimit > maxRows) {
+    if (pageLimit < 1 ||
+        pageLimit > 500 ||
+        maxRows < 1 ||
+        maxRows > 1000 ||
+        pageLimit > maxRows) {
       throw const InvalidSqliteQueryPolicy('rowBudget');
     }
     if (maxBytes < 1 || maxBytes > 2 * 1024 * 1024) {
@@ -66,37 +69,45 @@ final class SqliteQueryPolicy {
       final wireValue = switch (parameter.value) {
         NullValue() => <String, Object>{'kind': 'null'},
         BooleanValue(:final value) => <String, Object>{
-          'kind': 'boolean', 'value': value,
+          'kind': 'boolean',
+          'value': value,
         },
         IntegerValue(:final value) => <String, Object>{
-          'kind': 'integer', 'value': value.toString(),
+          'kind': 'integer',
+          'value': value.toString(),
         },
         DecimalValue(:final value)
             when value.length <= 512 &&
-                RegExp(r'^-?(0|[1-9][0-9]*)(\.[0-9]+)?$')
-                    .hasMatch(value) => <String, Object>{
-          'kind': 'decimal', 'value': value,
-        },
+                RegExp(r'^-?(0|[1-9][0-9]*)(\.[0-9]+)?$').hasMatch(value) =>
+          <String, Object>{'kind': 'decimal', 'value': value},
         TextValue(:final value)
             when !value.contains('\u0000') &&
-                utf8.encode(value).length <= 65536 => <String, Object>{
-          'kind': 'text', 'value': value,
-        },
+                utf8.encode(value).length <= 65536 =>
+          <String, Object>{'kind': 'text', 'value': value},
         DateTimeValue(:final value) when value.isUtc => <String, Object>{
-          'kind': 'datetime', 'value': value.toIso8601String(),
+          'kind': 'datetime',
+          'value': value.toIso8601String(),
         },
         DateOnlyValue(:final value) => <String, Object>{
-          'kind': 'date', 'value': value,
+          'kind': 'date',
+          'value': value,
         },
         TimeOnlyValue(:final value) => <String, Object>{
-          'kind': 'time', 'value': value,
+          'kind': 'time',
+          'value': value,
         },
         _ => throw const InvalidSqliteQueryPolicy('parameterType'),
       };
-      encodedBytes += utf8.encode(jsonEncode(<String, Object>{
-        'name': parameter.name,
-        'value': wireValue,
-      })).length + (encodedBytes > 2 ? 1 : 0);
+      encodedBytes +=
+          utf8
+              .encode(
+                jsonEncode(<String, Object>{
+                  'name': parameter.name,
+                  'value': wireValue,
+                }),
+              )
+              .length +
+          (encodedBytes > 2 ? 1 : 0);
       if (encodedBytes > 512 * 1024) {
         throw const InvalidSqliteQueryPolicy('parameterBudget');
       }
