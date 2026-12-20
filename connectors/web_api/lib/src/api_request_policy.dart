@@ -33,12 +33,15 @@ Uri validateApiRequest(
   required Map<String, Uri> aliases,
   required Map<String, Map<String, String>> routePaths,
 }) {
-  if (!_validAlias(request.alias)) throw const ApiPolicyException('invalid_alias');
+  if (!_validAlias(request.alias))
+    throw const ApiPolicyException('invalid_alias');
   final base = aliases[request.alias];
   final routes = routePaths[request.alias];
-  if (base == null || routes == null) throw const ApiPolicyException('alias_denied');
+  if (base == null || routes == null)
+    throw const ApiPolicyException('alias_denied');
   _validateBase(base);
-  if (request.routeId.isEmpty || request.routeId.length > 64 ||
+  if (request.routeId.isEmpty ||
+      request.routeId.length > 64 ||
       !RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(request.routeId)) {
     throw const ApiPolicyException('invalid_route');
   }
@@ -48,8 +51,10 @@ Uri validateApiRequest(
     throw const ApiPolicyException('page_limit');
   }
   final token = request.pageToken;
-  if (token != null && (token.isEmpty || token.length > maxApiPageTokenChars ||
-      token.contains(RegExp(r'[\r\n]')))) {
+  if (token != null &&
+      (token.isEmpty ||
+          token.length > maxApiPageTokenChars ||
+          token.contains(RegExp(r'[\r\n]')))) {
     throw const ApiPolicyException('invalid_page_token');
   }
   final path = _joinPath(base.path, route);
@@ -59,10 +64,8 @@ Uri validateApiRequest(
       'limit': request.pageSize.toString(),
       if (token != null) 'cursor': token,
     },
-    fragment: '',
   );
 }
-
 
 /// Transport redirect gate: only the original HTTPS origin and configured
 /// base-path subtree are permitted. Transport must disable auto-redirects and
@@ -73,10 +76,13 @@ bool isAllowedApiRedirect(Uri configuredBase, Uri candidate) =>
 /// Checks same-origin path containment after strict percent decoding. Encoded
 /// separators, dot segments and backslashes fail closed.
 bool isContainedApiPath(Uri configuredBase, Uri candidate) {
-  if (configuredBase.scheme != 'https' || candidate.scheme != 'https' ||
+  if (configuredBase.scheme != 'https' ||
+      candidate.scheme != 'https' ||
       configuredBase.host.toLowerCase() != candidate.host.toLowerCase() ||
-      configuredBase.port != candidate.port || candidate.userInfo.isNotEmpty ||
-      candidate.hasFragment) return false;
+      configuredBase.port != candidate.port ||
+      candidate.userInfo.isNotEmpty ||
+      candidate.hasFragment)
+    return false;
   final base = _safePathSegments(configuredBase.path);
   final path = _safePathSegments(candidate.path);
   if (base == null || path == null || path.length < base.length) return false;
@@ -92,10 +98,14 @@ List<String>? _safePathSegments(String path) {
   try {
     for (final part in parts) {
       final value = Uri.decodeComponent(part);
-      if (value.isEmpty || value == '.' || value == '..' ||
-          value.contains('/') || value.contains('\\') ||
+      if (value.isEmpty ||
+          value == '.' ||
+          value == '..' ||
+          value.contains('/') ||
+          value.contains('\\') ||
           value.contains('%') ||
-          value.contains(RegExp(r'[\r\n\x00]'))) return null;
+          value.contains(RegExp(r'[\r\n\x00]')))
+        return null;
       decoded.add(value);
     }
   } on FormatException {
@@ -137,7 +147,9 @@ final class ApiPaginationGuard {
     required int rowCount,
     required String? nextToken,
   }) {
-    if (_pages >= maxPages || responseBytes < 0 || rowCount < 0 ||
+    if (_pages >= maxPages ||
+        responseBytes < 0 ||
+        rowCount < 0 ||
         responseBytes > maxTotalBytes - _bytes ||
         rowCount > maxRows - _rows) {
       throw const ApiPolicyException('pagination_budget');
@@ -147,7 +159,8 @@ final class ApiPaginationGuard {
     _bytes += responseBytes;
     _rows += rowCount;
     if (nextToken == null) return false;
-    if (nextToken.isEmpty || nextToken.length > maxApiPageTokenChars ||
+    if (nextToken.isEmpty ||
+        nextToken.length > maxApiPageTokenChars ||
         nextToken.contains(RegExp(r'[\r\n\x00]')) ||
         !_seenNextTokens.add(nextToken)) {
       throw const ApiPolicyException('invalid_or_repeated_page_token');
@@ -157,7 +170,10 @@ final class ApiPaginationGuard {
 }
 
 /// Enforces a byte ceiling before a transport or decoder retains a body.
-void enforceApiResponseLimit(int receivedBytes, {int maxBytes = maxApiResponseBytes}) {
+void enforceApiResponseLimit(
+  int receivedBytes, {
+  int maxBytes = maxApiResponseBytes,
+}) {
   if (maxBytes < 0 || receivedBytes < 0 || receivedBytes > maxBytes) {
     throw const ApiPolicyException('response_limit');
   }
@@ -167,8 +183,14 @@ void enforceApiResponseLimit(int receivedBytes, {int maxBytes = maxApiResponseBy
 /// credential references, response bodies or API error text to diagnostics.
 Map<String, String> safeApiDiagnostic(String code) {
   const allowed = <String>{
-    'invalid_alias', 'alias_denied', 'invalid_route', 'route_denied',
-    'page_limit', 'invalid_page_token', 'invalid_base', 'response_limit',
+    'invalid_alias',
+    'alias_denied',
+    'invalid_route',
+    'route_denied',
+    'page_limit',
+    'invalid_page_token',
+    'invalid_base',
+    'response_limit',
   };
   return Map.unmodifiable(<String, String>{
     'event': 'api_request_rejected',
@@ -176,15 +198,22 @@ Map<String, String> safeApiDiagnostic(String code) {
   });
 }
 
-bool _validAlias(String value) => value.length <= maxApiAliasChars &&
+bool _validAlias(String value) =>
+    value.length <= maxApiAliasChars &&
     RegExp(r'^[a-z][a-z0-9_-]*$').hasMatch(value);
 
 void _validateBase(Uri base) {
   final host = base.host.toLowerCase();
-  if (!base.isAbsolute || base.scheme != 'https' || host.isEmpty ||
-      base.userInfo.isNotEmpty || base.hasQuery || base.hasFragment ||
-      host == 'localhost' || host.endsWith('.localhost') ||
-      host.endsWith('.local') || _isIpLiteral(host) ||
+  if (!base.isAbsolute ||
+      base.scheme != 'https' ||
+      host.isEmpty ||
+      base.userInfo.isNotEmpty ||
+      base.hasQuery ||
+      base.hasFragment ||
+      host == 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      _isIpLiteral(host) ||
       _safePathSegments(base.path) == null) {
     throw const ApiPolicyException('invalid_base');
   }
@@ -194,15 +223,25 @@ bool _isIpLiteral(String host) =>
     RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}$').hasMatch(host) || host.contains(':');
 
 String _joinPath(String prefix, String route) {
-  if (route.isEmpty || route.startsWith('/') || route.contains('\\') ||
-      route.contains('?') || route.contains('#')) {
+  if (route.isEmpty ||
+      route.startsWith('/') ||
+      route.contains('\\') ||
+      route.contains('?') ||
+      route.contains('#')) {
     throw const ApiPolicyException('invalid_route');
   }
   final segments = route.split('/');
-  if (segments.any((s) => s.isEmpty || s == '.' || s == '..' ||
-      !RegExp(r'^[a-zA-Z0-9._~-]+$').hasMatch(s))) {
+  if (segments.any(
+    (s) =>
+        s.isEmpty ||
+        s == '.' ||
+        s == '..' ||
+        !RegExp(r'^[a-zA-Z0-9._~-]+$').hasMatch(s),
+  )) {
     throw const ApiPolicyException('invalid_route');
   }
-  final base = prefix.endsWith('/') ? prefix.substring(0, prefix.length - 1) : prefix;
+  final base = prefix.endsWith('/')
+      ? prefix.substring(0, prefix.length - 1)
+      : prefix;
   return '$base/${segments.join('/')}';
 }

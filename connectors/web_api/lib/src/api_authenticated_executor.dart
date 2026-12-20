@@ -18,6 +18,9 @@ final class ApiExecutionAuthority {
     required this.credential,
     required this.baseUri,
     required this.policyRevision,
+    this.alias,
+    this.approvedRoutes,
+    this.privacy,
   });
 
   final String profileId;
@@ -26,6 +29,9 @@ final class ApiExecutionAuthority {
   final CredentialReference credential;
   final Uri baseUri;
   final int policyRevision;
+  final String? alias;
+  final Map<String, String>? approvedRoutes;
+  final SourcePrivacyStamp? privacy;
 }
 
 /// Must re-read the current profile generation, credential owner, API grant,
@@ -76,7 +82,7 @@ final class ApiTransportResponse {
 
 final class BoundedApiResponse {
   BoundedApiResponse({required this.statusCode, required List<int> bytes})
-      : bytes = Uint8List.fromList(bytes);
+    : bytes = Uint8List.fromList(bytes);
 
   final int statusCode;
   final Uint8List bytes;
@@ -114,17 +120,18 @@ final class AuthenticatedApiExecutor {
     required Map<String, Map<String, String>> routePaths,
     required OperationContext context,
     int maxResponseBytes = maxApiResponseBytes,
+    ApiExecutionAuthority? expectedAuthority,
   }) async {
-    if (maxRedirects < 0 || maxRedirects > 10 ||
-        maxResponseBytes < 0 || maxResponseBytes > maxApiResponseBytes) {
+    if (maxRedirects < 0 ||
+        maxRedirects > 10 ||
+        maxResponseBytes < 0 ||
+        maxResponseBytes > maxApiResponseBytes) {
       throw const ApiExecutionException('invalid_transport_budget');
     }
     context.checkActive();
-    final authority = await _authority.authorize(
-      profileId,
-      request.alias,
-      context,
-    );
+    final authority =
+        expectedAuthority ??
+        await _authority.authorize(profileId, request.alias, context);
     context.checkActive();
     _validateAuthority(authority, profileId, request.alias, aliases, context);
 
@@ -132,7 +139,9 @@ final class AuthenticatedApiExecutor {
     var target = validateApiRequest(
       request,
       aliases: aliases,
-      routePaths: routePaths,
+      routePaths: authority.approvedRoutes == null
+          ? routePaths
+          : {request.alias: authority.approvedRoutes!},
     );
     var redirects = 0;
     while (true) {
@@ -152,7 +161,8 @@ final class AuthenticatedApiExecutor {
 
       if (_isRedirect(response.statusCode)) {
         final location = response.redirectLocation;
-        if (location == null || redirects >= maxRedirects ||
+        if (location == null ||
+            redirects >= maxRedirects ||
             location.path != target.path ||
             !isAllowedApiRedirect(configuredBase, location)) {
           throw const ApiExecutionException('redirect_denied');
@@ -167,8 +177,7 @@ final class AuthenticatedApiExecutor {
         throw const ApiExecutionException('unexpected_redirect_metadata');
       }
       final declared = response.declaredBytes;
-      if (declared != null &&
-          (declared < 0 || declared > maxResponseBytes)) {
+      if (declared != null && (declared < 0 || declared > maxResponseBytes)) {
         throw const ApiExecutionException('response_limit');
       }
       final bytes = await _drainBounded(
@@ -192,6 +201,7 @@ final class AuthenticatedApiExecutor {
   ) {
     final base = aliases[alias];
     if (authority.profileId != profileId ||
+        (authority.alias != null && authority.alias != alias) ||
         authority.providerId.isEmpty ||
         authority.credential.providerId != authority.providerId ||
         authority.credential.id.isEmpty ||
@@ -216,8 +226,11 @@ final class AuthenticatedApiExecutor {
   }
 
   static bool _isRedirect(int status) =>
-      status == 301 || status == 302 || status == 303 ||
-      status == 307 || status == 308;
+      status == 301 ||
+      status == 302 ||
+      status == 303 ||
+      status == 307 ||
+      status == 308;
 
   static Future<List<int>> _drainBounded(
     Stream<List<int>> body,
