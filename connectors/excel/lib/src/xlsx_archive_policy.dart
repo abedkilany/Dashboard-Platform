@@ -151,7 +151,8 @@ int _findEndRecord(Uint8List bytes) {
   final lower = bytes.length - 22 - 65535;
   final start = lower < 0 ? 0 : lower;
   for (var index = bytes.length - 22; index >= start; index--) {
-    if (_u32(bytes, index) == 0x06054b50) return index;
+    if (_u32(bytes, index) == 0x06054b50 &&
+        index + 22 + _u16(bytes, index + 20) == bytes.length) return index;
   }
   return -1;
 }
