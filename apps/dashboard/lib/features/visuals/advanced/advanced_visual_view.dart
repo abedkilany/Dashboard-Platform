@@ -1,6 +1,5 @@
-import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../registry/authorized_visual_view.dart';
 import 'advanced_decomposition_tree.dart';

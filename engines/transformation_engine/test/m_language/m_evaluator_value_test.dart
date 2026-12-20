@@ -1,49 +1,50 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_evaluator.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_parser.dart';
-import 'package:dashboard_transformation_engine/src/m_language/m_syntax.dart';
 import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('MQueryEvaluator value semantics', () {
-    test('evaluates typed literals and combines table references in bounded calls', () {
-      final parsed = MParser().parse('''
+    test(
+      'evaluates typed literals and combines table references in bounded calls',
+      () {
+        final parsed = MParser().parse('''
         let
           Typed = Table.TransformColumnTypes(Source, {{"amount", Decimal.Type}}),
           Replaced = Table.ReplaceValue(Typed, "old", "new", Replacer.ReplaceValue, {"amount"}),
           Combined = Table.Combine({Replaced, Replaced})
         in Combined
       ''');
-      final calledFunctions = <String>[];
-      final result = MQueryEvaluator(
-        validateInput: _approveInput,
-        resolveTableCall: (call, context) {
-          calledFunctions.add(call.function);
-          if (call.function == 'Combine') {
-            expect(call.arguments.first, isA<MRuntimeList>());
-          }
-          return EngineResult<TransformErrorPageRecord>.success((
-            batch: _batch(),
-            issues: const [],
-          ));
-        },
-      ).evaluate(
-        query: parsed.query!,
-        boundedInput: _batch(),
-        context: _context(),
-      );
+        final calledFunctions = <String>[];
+        final result =
+            MQueryEvaluator(
+              validateInput: _approveInput,
+              resolveTableCall: (call, context) {
+                calledFunctions.add(call.function);
+                if (call.function == 'Combine') {
+                  expect(call.arguments.first, isA<MRuntimeList>());
+                }
+                return EngineResult<TransformErrorPageRecord>.success((
+                  batch: _batch(),
+                  issues: const [],
+                ));
+              },
+            ).evaluate(
+              query: parsed.query!,
+              boundedInput: _batch(),
+              context: _context(),
+            );
 
-      expect(parsed.isSuccess, isTrue);
-      expect(result.isSuccess, isTrue);
-      expect(calledFunctions, [
-        'TransformColumnTypes',
-        'ReplaceValue',
-        'Combine',
-      ]);
-    });
-
-
+        expect(parsed.isSuccess, isTrue);
+        expect(result.isSuccess, isTrue);
+        expect(calledFunctions, [
+          'TransformColumnTypes',
+          'ReplaceValue',
+          'Combine',
+        ]);
+      },
+    );
   });
 }
 

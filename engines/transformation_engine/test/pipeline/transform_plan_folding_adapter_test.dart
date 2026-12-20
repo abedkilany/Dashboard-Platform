@@ -1,5 +1,4 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:dashboard_transformation_engine/src/pipeline/structured_transformation_engine.dart';
 import 'package:dashboard_transformation_engine/src/pipeline/transform_plan_folding_adapter.dart';
 import 'package:test/test.dart';

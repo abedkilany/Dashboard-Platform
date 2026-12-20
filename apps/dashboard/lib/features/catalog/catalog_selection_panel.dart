@@ -1,5 +1,5 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Catalog picker presentation. Authorization and provider work stay in the
 /// discovery use case; the widget receives only the already-scoped state.
@@ -47,7 +47,7 @@ final class CatalogSelectionPanel extends StatelessWidget {
             Text('Choose data', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: databases.any((db) => db.id == selectedDatabaseId)
+              initialValue: databases.any((db) => db.id == selectedDatabaseId)
                   ? selectedDatabaseId
                   : null,
               isExpanded: true,
@@ -75,14 +75,17 @@ final class CatalogSelectionPanel extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: _hasSelectedTable ? selectedObjectId : null,
+              initialValue: _hasSelectedTable ? selectedObjectId : null,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Table or view'),
               items: (schema?.tables ?? const <SchemaTable>[])
                   .map(
                     (table) => DropdownMenuItem<String>(
                       value: table.id,
-                      child: Text(table.physicalName, overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        table.physicalName,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   )
                   .toList(growable: false),
@@ -119,7 +122,8 @@ final class CatalogSelectionPanel extends StatelessWidget {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: FilledButton.icon(
-                  onPressed: !busy && previewAllowed && selectedColumns.isNotEmpty
+                  onPressed:
+                      !busy && previewAllowed && selectedColumns.isNotEmpty
                       ? onPreview
                       : null,
                   icon: const Icon(Icons.preview_outlined),
@@ -149,9 +153,11 @@ final class CatalogSelectionPanel extends StatelessWidget {
   String _columnType(SchemaColumn column) {
     final parts = <String>[column.logicalType];
     if (column.precision != null) {
-      parts.add(column.scale == null
-          ? '${column.precision}'
-          : '${column.precision}, ${column.scale}');
+      parts.add(
+        column.scale == null
+            ? '${column.precision}'
+            : '${column.precision}, ${column.scale}',
+      );
     }
     if (!column.nullable) parts.add('required');
     return parts.join(' · ');

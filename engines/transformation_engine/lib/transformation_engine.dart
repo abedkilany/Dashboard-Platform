@@ -26,14 +26,14 @@ export 'src/operator_protocol.dart'
         TransformOperatorDescriptor,
         TransformPlanV2Codec,
         TransformProtocolException;
-export 'src/pipeline/project_pipeline_repository.dart'
-    show ProjectTransformPipelineRepository;
 export 'src/pipeline/error_aware_transformation_adapter.dart'
     show ErrorAwareTransformationAdapter;
-export 'src/pipeline/transform_plan_folding_adapter.dart'
-    show TransformPlanFoldingAdapter;
+export 'src/pipeline/project_pipeline_repository.dart'
+    show ProjectTransformPipelineRepository;
 export 'src/pipeline/structured_transformation_engine.dart'
     show StructuredTransformationEngine;
+export 'src/pipeline/transform_plan_folding_adapter.dart'
+    show TransformPlanFoldingAdapter;
 export 'src/pipeline/transform_step_handler.dart'
     show TransformPlanFoldDelegate, TransformStepHandler;
 

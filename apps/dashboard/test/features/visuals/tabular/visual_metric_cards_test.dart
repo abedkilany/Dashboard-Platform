@@ -1,13 +1,11 @@
 import 'package:dashboard_app/features/visuals/tabular/visual_metric_cards.dart';
 import 'package:dashboard_app/features/visuals/tabular/visual_state_panel.dart';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:test/test.dart';
 
-FormatSpec _format(String kind) => FormatSpec(
-  schemaVersion: 1,
-  fields: <String, Object?>{'kind': kind},
-);
+FormatSpec _format(String kind) =>
+    FormatSpec(schemaVersion: 1, fields: <String, Object?>{'kind': kind});
 
 String _formatValue(Object value, FormatSpec format, LocaleTag _) {
   if (format.fields['kind'] == 'currency') {
@@ -26,7 +24,10 @@ String _formatValue(Object value, FormatSpec format, LocaleTag _) {
 
 Widget _buildCard(Widget widget) {
   final context = _BuildContext();
+  // Structural fixture only. No widget tree is mounted by this unit test.
+  // ignore: invalid_use_of_protected_member
   final metric = (widget as StatelessWidget).build(context);
+  // ignore: invalid_use_of_protected_member
   return (metric as StatelessWidget).build(context);
 }
 
@@ -136,8 +137,7 @@ void main() {
       expect(label, contains('formatted:12.5'));
       expect(label, contains('Some pages are still missing.'));
       expect(
-        _cardColumn(built)
-            .children
+        _cardColumn(built).children
             .whereType<VisualStateMessage>()
             .single
             .message,
@@ -187,8 +187,7 @@ void main() {
       expect(built, isA<Card>());
       final label = (((built as Card).child! as Semantics).properties.label)!;
       expect(label, 'Gross profit. Unable to display this visual.');
-      final state = _cardColumn(built)
-          .children
+      final state = _cardColumn(built).children
           .whereType<VisualStatePanel>()
           .single;
       expect(state.state, VisualLoadState.error);
@@ -228,10 +227,7 @@ void main() {
 
 final class _BuildContext implements BuildContext {
   _BuildContext() {
-    final theme = Theme(
-      data: ThemeData(),
-      child: const SizedBox.shrink(),
-    );
+    final theme = Theme(data: ThemeData(), child: const SizedBox.shrink());
     _inheritedTheme = theme.build(this);
   }
 
@@ -242,7 +238,7 @@ final class _BuildContext implements BuildContext {
     Object? aspect,
   }) {
     final theme = _inheritedTheme;
-    return theme is T ? theme as T : null;
+    return theme is T ? theme : null;
   }
 
   @override

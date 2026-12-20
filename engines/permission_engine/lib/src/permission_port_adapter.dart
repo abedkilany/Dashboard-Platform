@@ -139,7 +139,7 @@ final class PermissionPortAdapter implements PermissionPort {
       final revision = previous == null
           ? 1
           : changed
-          ? tracked!.revision + 1
+          ? tracked.revision + 1
           : tracked!.revision;
       final report = comparePermissionScope(
         required: required,

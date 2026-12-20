@@ -1,10 +1,10 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import '../operator_protocol.dart';
+import 'default_transform_step_handlers.dart';
 import 'transform_pipeline_retention.dart';
 import 'transform_schema_bindings.dart';
 import 'transform_step_handler.dart';
-import 'default_transform_step_handlers.dart';
 
 /// Bounded local TransformPlan V2 executor. Implementations for every source
 /// operator are injected from their exclusive W1/W2 ownership lanes; a
@@ -187,9 +187,7 @@ final class StructuredTransformationEngine
       for (final page in sourcePages.values) {
         retainedBytes += TransformPipelineRetention.estimatePageBytes(page);
         if (retainedBytes > context.budget!.maxBytes) {
-          yield _failed<TransformErrorPage>(
-            'transform.retainedBudgetExceeded',
-          );
+          yield _failed<TransformErrorPage>('transform.retainedBudgetExceeded');
           return;
         }
       }

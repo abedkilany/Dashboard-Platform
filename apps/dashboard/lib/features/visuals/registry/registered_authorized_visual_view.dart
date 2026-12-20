@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../interaction/decomposition_tree_intent.dart';
 

@@ -23,7 +23,6 @@ abstract class _MParserStateBase {
   MExpression _parseList(MToken start);
   MExpression _parseRecordOrField(MToken start);
   MExpression _parseTableCall(MToken table);
-  bool _isSupportedPredicate(MExpression expression);
 
   MExpression _nested(MExpression Function() parse) {
     _depth++;

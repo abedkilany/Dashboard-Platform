@@ -1,5 +1,5 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../registry/authorized_visual_view.dart';
 import 'visual_cell_style.dart';
@@ -202,17 +202,18 @@ final class _VisualTableState extends State<_VisualTableContent> {
             liveRegion: true,
             label: 'Showing a bounded partial result; sorting is disabled.',
             child: _TableNotice(
-              text:
-                  'Showing a bounded partial result. Global sort and totals are unavailable.',
+              text: 'Showing a bounded partial result. Global sort and totals are unavailable.',
             ),
           ),
         if (_source.wasCapped)
           const _TableNotice(text: 'Display capped at the first 1000 rows.'),
         if (widget.sourcePageCount > 1)
           Semantics(
-            label: 'Combined ${widget.sourcePageCount} authorized result pages.',
+            label:
+                'Combined ${widget.sourcePageCount} authorized result pages.',
             child: _TableNotice(
-              text: 'Combined ${widget.sourcePageCount} authorized result pages.',
+              text:
+                  'Combined ${widget.sourcePageCount} authorized result pages.',
             ),
           ),
         if (widget.cellIssues.isNotEmpty)

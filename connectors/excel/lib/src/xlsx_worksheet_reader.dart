@@ -29,7 +29,7 @@ final class XlsxWorksheetReader {
     XmlDocument document(String name) => documents.putIfAbsent(name, () {
       final entry = entries[name];
       if (entry == null) _fail('missing_part');
-      final data = _inflate(bytes, entry!);
+      final data = _inflate(bytes, entry);
       final text = utf8.decode(data, allowMalformed: false);
       _checkXml(text);
       return XmlDocument.parse(text);
@@ -77,7 +77,7 @@ final class XlsxWorksheetReader {
         target.contains('#')) {
       _fail('sheet_relationship');
     }
-    final path = target!.startsWith('/') ? target.substring(1) : 'xl/' + target;
+    final path = target.startsWith('/') ? target.substring(1) : 'xl/' + target;
     if (!RegExp(r'^xl/worksheets/[A-Za-z0-9_.-]+\.xml$').hasMatch(path)) {
       _fail('sheet_relationship');
     }
@@ -100,7 +100,7 @@ final class XlsxWorksheetReader {
           rowNumber > 1048576) {
         _fail('row_identity');
       }
-      previousRow = rowNumber!;
+      previousRow = rowNumber;
       final cells = <int, String>{};
       for (final cell in row.findElements('c')) {
         if (cell.findElements('f').isNotEmpty) _fail('formula_unsupported');
@@ -110,7 +110,7 @@ final class XlsxWorksheetReader {
         if (match == null || int.tryParse(match.group(2)!) != rowNumber)
           _fail('cell_identity');
         var column = 0;
-        for (final char in match!.group(1)!.codeUnits) {
+        for (final char in match.group(1)!.codeUnits) {
           column = column * 26 + char - 64;
         }
         if (column < 1 || column > 4096 || cells.containsKey(column))
@@ -123,7 +123,7 @@ final class XlsxWorksheetReader {
             final index = int.tryParse(value);
             if (index == null || index < 0 || index >= shared.length)
               _fail('shared_string_index');
-            result = shared[index!];
+            result = shared[index];
           case 'inlineStr':
             result = cell.findAllElements('t').map((t) => t.innerText).join();
           case 'n':
@@ -148,7 +148,7 @@ final class XlsxWorksheetReader {
         }
         continue;
       }
-      final names = headers!;
+      final names = headers;
       if (++count > maxRows || cells.keys.any((i) => i > names.length))
         _fail('row_limit');
       yield {for (var i = 0; i < names.length; i++) names[i]: cells[i + 1]};

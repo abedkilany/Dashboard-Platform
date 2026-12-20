@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'chart_cartesian_painter.dart';
 import 'chart_pie_gauge_painter.dart';

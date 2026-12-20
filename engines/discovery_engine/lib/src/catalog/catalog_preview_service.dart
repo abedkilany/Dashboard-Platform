@@ -45,10 +45,7 @@ final class CatalogPreviewService {
 
   late final CatalogPreviewResultHandoff? _handoff = _queryResults == null
       ? null
-      : CatalogPreviewResultHandoff(
-          guard: _guard,
-          queryResults: _queryResults!,
-        );
+      : CatalogPreviewResultHandoff(guard: _guard, queryResults: _queryResults);
 
   /// Authorizes and executes at most one bounded preview page, yielding its
   /// registered opaque result reference. The consumer must resolve it again
@@ -206,7 +203,7 @@ final class CatalogPreviewService {
       context.cancellation.removeListener(cancel);
       await iterator.cancel();
       if (produced != null) {
-        await results.releaseResult(produced!, context);
+        await results.releaseResult(produced, context);
       }
     }
   }

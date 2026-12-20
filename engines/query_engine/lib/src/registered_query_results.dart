@@ -1,14 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'authorized_derived_result_evaluator.dart';
 import 'registered_catalog_preview.dart';
 import 'registered_catalog_preview_execution.dart';
-import 'registered_query_execution.dart';
 import 'registered_query_derivation.dart';
+import 'registered_query_execution.dart';
 import 'registered_query_lineage.dart';
 import 'result_ownership_registry.dart';
 
@@ -42,7 +40,6 @@ final class RegisteredQueryResults
   final AuthorizedDerivedResultEvaluator? derivedEvaluator;
   final int maxEntries;
   final int maxBytes;
-  final Random _random = Random.secure();
   final RegisteredQueryLineage _lineage = const RegisteredQueryLineage();
   final Map<String, _StoredPage> _pages = {};
   final ResultOwnershipRegistry _ownerships = ResultOwnershipRegistry();

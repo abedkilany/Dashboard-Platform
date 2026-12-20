@@ -119,7 +119,7 @@ abstract final class SqlServerExecuteFrameValidator {
     final astValue = payload['ast'];
     final aggregateNode = _aggregateNode(astValue);
     final aggregate = aggregateNode != null;
-    final validOutputs = aggregate ? _aggregateOutputs(aggregateNode!) : null;
+    final validOutputs = aggregate ? _aggregateOutputs(aggregateNode) : null;
     if (projection is! List<Object?> ||
         projection.isEmpty ||
         projection.length > 256 ||
@@ -371,12 +371,28 @@ abstract final class SqlServerExecuteFrameValidator {
             raw.length <= 512 &&
             RegExp(r'^-?(0|[1-9][0-9]*)(\.[0-9]+)?$').hasMatch(raw),
       'text' => raw is String && raw.length <= 4096,
+      'date' => raw is String && _isSqlDate(raw),
+      'time' =>
+        raw is String &&
+            RegExp(
+              r'^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]{1,7})?$',
+            ).hasMatch(raw),
       'datetime' =>
         raw is String &&
             raw.endsWith('Z') &&
             DateTime.tryParse(raw)?.isUtc == true,
       _ => false,
     };
+  }
+
+  static bool _isSqlDate(String value) {
+    if (value.length != 10 || value.startsWith('0000-')) return false;
+    try {
+      DateOnlyValue(value);
+      return true;
+    } on ArgumentError {
+      return false;
+    }
   }
 
   static List<String>? _projectedColumns(Object? ast) {

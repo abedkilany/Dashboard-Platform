@@ -1,8 +1,8 @@
-import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
-import 'package:dashboard_transformation_engine/src/m_language/m_syntax.dart';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_evaluator.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_parser.dart';
+import 'package:dashboard_transformation_engine/src/m_language/m_syntax.dart';
+import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {

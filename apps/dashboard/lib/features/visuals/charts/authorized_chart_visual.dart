@@ -1,5 +1,5 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../registry/authorized_visual_view.dart';
 import 'chart_visual.dart';
@@ -30,9 +30,6 @@ final class AuthorizedChartVisual extends StatelessWidget {
     data: data,
     isLoading: isLoading,
     hasError: hasError,
-    builder: (context, visualData) => ChartVisual(
-      spec: spec,
-      data: visualData,
-    ),
+    builder: (context, visualData) => ChartVisual(spec: spec, data: visualData),
   );
 }

@@ -1,5 +1,5 @@
-import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_app/features/visuals/tabular/conditional_cell_style_resolver.dart';
+import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:test/test.dart';
 
 Map<String, Object?> _rule({
@@ -8,9 +8,7 @@ Map<String, Object?> _rule({
   required int priority,
   required String operatorName,
   Object? threshold,
-  Map<String, Object?> style = const <String, Object?>{
-    'fillColor': '#FF0000',
-  },
+  Map<String, Object?> style = const <String, Object?>{'fillColor': '#FF0000'},
 }) => <String, Object?>{
   'id': id,
   'columnId': columnId,
@@ -43,10 +41,7 @@ void main() {
             columnId: 'amount',
             priority: 10,
             operatorName: 'greaterThan',
-            threshold: <String, Object?>{
-              'type': 'decimal',
-              'value': '2.50',
-            },
+            threshold: <String, Object?>{'type': 'decimal', 'value': '2.50'},
             style: const <String, Object?>{'fillColor': '#00FF00'},
           ),
         ]),
@@ -60,29 +55,32 @@ void main() {
       expect(resolve('amount', const NullValue()), isNull);
     });
 
-    test('preserves input order for equal priorities and matches null only', () {
-      final resolve = compileConditionalCellStyles(
-        _style(<Object?>[
-          _rule(
-            id: 'first',
-            columnId: 'value',
-            priority: 1,
-            operatorName: 'isNull',
-            style: const <String, Object?>{'textColor': '#123456'},
-          ),
-          _rule(
-            id: 'second',
-            columnId: 'value',
-            priority: 1,
-            operatorName: 'isNull',
-            style: const <String, Object?>{'textColor': '#654321'},
-          ),
-        ]),
-      );
+    test(
+      'preserves input order for equal priorities and matches null only',
+      () {
+        final resolve = compileConditionalCellStyles(
+          _style(<Object?>[
+            _rule(
+              id: 'first',
+              columnId: 'value',
+              priority: 1,
+              operatorName: 'isNull',
+              style: const <String, Object?>{'textColor': '#123456'},
+            ),
+            _rule(
+              id: 'second',
+              columnId: 'value',
+              priority: 1,
+              operatorName: 'isNull',
+              style: const <String, Object?>{'textColor': '#654321'},
+            ),
+          ]),
+        );
 
-      expect(resolve('value', const NullValue())?.textColor, '#123456');
-      expect(resolve('value', const IntegerValue(0)), isNull);
-    });
+        expect(resolve('value', const NullValue())?.textColor, '#123456');
+        expect(resolve('value', const IntegerValue(0)), isNull);
+      },
+    );
 
     test('rejects arbitrary code, unknown fields, bad colors, and over 64 per column', () {
       expect(

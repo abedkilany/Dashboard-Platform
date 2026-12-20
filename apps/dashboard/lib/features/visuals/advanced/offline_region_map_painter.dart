@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 final class OfflineRegionMapPainter extends CustomPainter {
   const OfflineRegionMapPainter({

@@ -1,6 +1,6 @@
 import 'package:dashboard_connector_sql_server/src/transport/framed_host_transport.dart';
-import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_connector_sql_server/src/transport/sql_server_execute_codec.dart';
+import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:test/test.dart';
 
 void main() {

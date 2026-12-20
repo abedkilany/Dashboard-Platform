@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:dashboard_cache_engine/cache_engine.dart';
 import 'package:dashboard_connector_sql_server/sql_server.dart';
-import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_discovery_engine/discovery_engine.dart';
 import 'package:dashboard_permission_engine/permission_engine.dart';
 import 'package:dashboard_query_engine/query_engine.dart';
@@ -27,14 +26,22 @@ final class SqlServerW02Composition {
     required Directory appPrivateDataDirectory,
   }) {
     final privacy = ProjectSourcePrivacyAuthority(
-      storage: storage, profiles: profiles, authorizeWrite: authorizePrivacyWrite,
+      storage: storage,
+      profiles: profiles,
+      authorizeWrite: authorizePrivacyWrite,
     );
     final plans = ProjectQueryPlanAuthorizer(storage);
-    final visuals = ProjectVisualSpecStore(storage: storage, authorize: authorizeVisualAccess);
+    final visuals = ProjectVisualSpecStore(
+      storage: storage,
+      authorize: authorizeVisualAccess,
+    );
     return compose(
-      profiles: profiles, permissionPolicies: PermissionPolicyRepository(storage, profiles),
-      privacyAuthority: privacy, authorizeQueryPlan: plans.authorize,
-      transformPipelines: ProjectTransformPipelineRepository(storage: storage), visualSpecs: visuals,
+      profiles: profiles,
+      permissionPolicies: PermissionPolicyRepository(storage, profiles),
+      privacyAuthority: privacy,
+      authorizeQueryPlan: plans.authorize,
+      transformPipelines: ProjectTransformPipelineRepository(storage: storage),
+      visualSpecs: visuals,
       hostExecutablePath: hostExecutablePath,
       appPrivateDataDirectory: appPrivateDataDirectory,
     );
@@ -51,9 +58,7 @@ final class SqlServerW02Composition {
     required Directory appPrivateDataDirectory,
   }) {
     final generationGuard = SqlServerProfileGenerationGuard(profiles);
-    final sessions = SqlServerSessionRegistry(
-      generationGuard: generationGuard,
-    );
+    final sessions = SqlServerSessionRegistry(generationGuard: generationGuard);
     final tlsConsentDecisions = OneAttemptSqlServerTlsConsentSource();
     final tlsConsentAudit = FileSqlServerTlsConsentAuditSink(
       privateDirectory: appPrivateDataDirectory,
@@ -86,13 +91,14 @@ final class SqlServerW02Composition {
     late final RegisteredQueryResults results;
     late final RegisteredQualityReports qualityReports;
     late final ScopedQueryCache cache;
-    final sessionInvalidation = CallbackPermissionSessionInvalidator(
-      (event, context) async {
-        if (!await sessions.invalidateSession(event.session, context)) {
-          throw StateError('SQL Server session invalidation did not complete.');
-        }
-      },
-    );
+    final sessionInvalidation = CallbackPermissionSessionInvalidator((
+      event,
+      context,
+    ) async {
+      if (!await sessions.invalidateSession(event.session, context)) {
+        throw StateError('SQL Server session invalidation did not complete.');
+      }
+    });
     final permissionInvalidation = CompositePermissionStateInvalidator(
       sessions: sessionInvalidation,
       results: _W02PermissionResultInvalidation(
@@ -153,15 +159,18 @@ final class SqlServerW02Composition {
       },
       resolveSchema: (session, generation, databaseId, tableIds, context) =>
           currentSchema.resolve(
-        session,
-        generation,
-        databaseId,
-        tableIds,
-        context,
-      ),
+            session,
+            generation,
+            databaseId,
+            tableIds,
+            context,
+          ),
       authorization: permissions,
       resolvePrivacy: (generation, context) async {
-        final stamp = await privacyAuthority.resolveCurrent(generation, context);
+        final stamp = await privacyAuthority.resolveCurrent(
+          generation,
+          context,
+        );
         if (stamp == null) {
           return const EngineResult<SourcePrivacyStamp>.failure(
             EngineFailure(
@@ -180,9 +189,10 @@ final class SqlServerW02Composition {
     final transformationAdapter = ErrorAwareTransformationAdapter(
       engine: transformations,
     );
-    final transformPipelineResolver = RepositoryCurrentTransformPipelineResolver(
-      repository: transformPipelines,
-    );
+    final transformPipelineResolver =
+        RepositoryCurrentTransformPipelineResolver(
+          repository: transformPipelines,
+        );
     final derivedEvaluator = AuthorizedDerivedResultEvaluator(
       pipelineResolver: transformPipelineResolver,
       transformation: transformationAdapter,
@@ -383,7 +393,8 @@ final class SqlServerW02Runtime {
   final RegisteredQualityReports qualityReports;
 
   SingleTableQueryAuthorizer get queryAuthorizer => SingleTableQueryAuthorizer(
-    registry: queryPlans, authorityResolver: authorityResolver,
+    registry: queryPlans,
+    authorityResolver: authorityResolver,
   );
 }
 

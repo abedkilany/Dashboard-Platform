@@ -4,12 +4,12 @@ import 'dart:typed_data';
 import 'package:dashboard_connector_csv/csv_import.dart';
 import 'package:dashboard_connector_excel/excel.dart';
 import 'package:dashboard_connector_json/json_import.dart';
-import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_storage_engine/storage_engine.dart';
 
 /// Resolves only platform-owned input references in the current operation.
 typedef OpenLocalImportBytes = Stream<List<int>> Function(
-  InputRef input, OperationContext context,
+  InputRef input,
+  OperationContext context,
 );
 
 final class LocalImportReader {
@@ -18,10 +18,13 @@ final class LocalImportReader {
   final String? sheetName;
 
   Stream<Map<String, Object?>> read(
-    InputRef input, LocalImportFormat format, int maxInputBytes,
+    InputRef input,
+    LocalImportFormat format,
+    int maxInputBytes,
     OperationContext context,
   ) async* {
-    if (maxInputBytes < 1 || maxInputBytes > ProjectLocalDatasetStore.maxInputBytes) {
+    if (maxInputBytes < 1 ||
+        maxInputBytes > ProjectLocalDatasetStore.maxInputBytes) {
       throw const LocalDatasetException('invalid_limits');
     }
     final bytes = BytesBuilder(copy: true);
@@ -39,7 +42,10 @@ final class LocalImportReader {
         final table = parseCsv(data, maxBytes: maxInputBytes);
         for (final row in table.rows) {
           context.checkActive();
-          yield {for (var i = 0; i < table.columns.length; i++) table.columns[i]: row[i]};
+          yield {
+            for (var i = 0; i < table.columns.length; i++)
+              table.columns[i]: row[i],
+          };
         }
       case LocalImportFormat.json:
         for (final row in parseJsonRows(data, maxBytes: maxInputBytes)) {
@@ -47,7 +53,10 @@ final class LocalImportReader {
           yield row;
         }
       case LocalImportFormat.xlsx:
-        for (final row in const XlsxWorksheetReader().read(data, sheetName: sheetName)) {
+        for (final row in const XlsxWorksheetReader().read(
+          data,
+          sheetName: sheetName,
+        )) {
           context.checkActive();
           yield row;
         }
@@ -65,7 +74,9 @@ ProjectLocalDatasetStore composeLocalImport({
 }) {
   final reader = LocalImportReader(openInput: openInput, sheetName: sheetName);
   return ProjectLocalDatasetStore(
-    privateDirectory: privateDirectory, readInput: reader.read, authorize: authorize,
+    privateDirectory: privateDirectory,
+    readInput: reader.read,
+    authorize: authorize,
   );
 }
 
@@ -78,6 +89,8 @@ SqliteLocalDatasetStore composeSqliteLocalImport({
 }) {
   final reader = LocalImportReader(openInput: openInput, sheetName: sheetName);
   return SqliteLocalDatasetStore(
-    database: database, readInput: reader.read, authorize: authorize,
+    database: database,
+    readInput: reader.read,
+    authorize: authorize,
   );
 }

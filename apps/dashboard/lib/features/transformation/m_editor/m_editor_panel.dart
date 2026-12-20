@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A presentation-only diagnostic supplied by the transformation feature.
 final class MEditorDiagnosticView {

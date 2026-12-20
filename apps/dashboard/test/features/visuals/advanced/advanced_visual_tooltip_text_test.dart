@@ -1,5 +1,5 @@
-import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_app/features/visuals/advanced/advanced_visual_tooltip_text.dart';
+import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -11,9 +11,6 @@ void main() {
 
     expect(formatted.length, advancedTooltipTextLimit);
     expect(formatted.endsWith('...'), isTrue);
-    expect(
-      formatAdvancedTooltipScalar(double.infinity),
-      isEmpty,
-    );
+    expect(formatAdvancedTooltipScalar(double.infinity), isEmpty);
   });
 }

@@ -92,7 +92,7 @@ void main() {
             {
               'id': 'first',
               'operator': 'selectColumns',
-              'structuredArgs': {},
+              'structuredArgs': <String, Object?>{},
               'inputRefs': [
                 {'kind': 'source', 'id': 'Missing'},
               ],

@@ -2,7 +2,6 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_parser.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_transform_plan_compiler.dart';
 import 'package:dashboard_transformation_engine/src/pipeline/structured_transformation_engine.dart';
-import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {

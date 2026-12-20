@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart' hide Page;
+import 'package:material_ui/material_ui.dart' hide Page;
 
 import '../features/catalog/catalog_selection_panel.dart';
 import 'sql_server_w02_composition.dart';
@@ -65,12 +65,11 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
   void releasePreview() {
     final old = ref;
     final context = previewContext;
-    final subscription = revocations;
     ref = null;
     previewContext = null;
+    unawaited(revocations?.cancel());
     revocations = null;
     preview = null;
-    if (subscription != null) unawaited(subscription.cancel());
     if (old != null && context != null) {
       unawaited(
         widget.app.runtime.catalogPreview.releasePreviewResult(old, context),

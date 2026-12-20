@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// View model keeps presentation independent of engine-private operators.
 final class PipelineStepRow {

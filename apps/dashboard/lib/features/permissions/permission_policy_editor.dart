@@ -1,5 +1,5 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 typedef SavePermissionPolicy = Future<int> Function(
   RequiredScope scope,
@@ -51,10 +51,14 @@ final class _PermissionPolicyEditorState extends State<PermissionPolicyEditor> {
   @override
   void initState() {
     super.initState();
-    _resourceIndex = widget.resources.indexWhere((resource) =>
-        resource.kind == widget.initialPolicy?.resource.kind &&
-        resource.id == widget.initialPolicy?.resource.id);
-    if (_resourceIndex < 0 && widget.initialPolicy == null && widget.resources.isNotEmpty) {
+    _resourceIndex = widget.resources.indexWhere(
+      (resource) =>
+          resource.kind == widget.initialPolicy?.resource.kind &&
+          resource.id == widget.initialPolicy?.resource.id,
+    );
+    if (_resourceIndex < 0 &&
+        widget.initialPolicy == null &&
+        widget.resources.isNotEmpty) {
       _resourceIndex = 0;
     }
     _initialResourceIndex = _resourceIndex;
@@ -73,25 +77,31 @@ final class _PermissionPolicyEditorState extends State<PermissionPolicyEditor> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text('Required source permissions',
-                style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              'Required source permissions',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 4),
             const Text(
               'Denied or unknown observations block use; this policy never grants source access.',
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<int>(
-              value: _resourceIndex >= 0 && _resourceIndex < widget.resources.length
+              initialValue:
+                  _resourceIndex >= 0 &&
+                      _resourceIndex < widget.resources.length
                   ? _resourceIndex
                   : null,
               decoration: const InputDecoration(labelText: 'Resource scope'),
               items: widget.resources
                   .asMap()
                   .entries
-                  .map((entry) => DropdownMenuItem(
-                        value: entry.key,
-                        child: Text('${entry.value.kind}: ${entry.value.id}'),
-                      ))
+                  .map(
+                    (entry) => DropdownMenuItem(
+                      value: entry.key,
+                      child: Text('${entry.value.kind}: ${entry.value.id}'),
+                    ),
+                  )
                   .toList(growable: false),
               onChanged: _saving || widget.resources.isEmpty
                   ? null
@@ -101,8 +111,8 @@ final class _PermissionPolicyEditorState extends State<PermissionPolicyEditor> {
                           _resourceIndex = value;
                           _expectedPolicyRevision =
                               value == _initialResourceIndex
-                                  ? widget.expectedPolicyRevision
-                                  : null;
+                              ? widget.expectedPolicyRevision
+                              : null;
                         });
                       }
                     },
@@ -117,12 +127,12 @@ final class _PermissionPolicyEditorState extends State<PermissionPolicyEditor> {
                 onChanged: _saving
                     ? null
                     : (checked) => setState(() {
-                          if (checked ?? false) {
-                            _selected.add(option.operation);
-                          } else {
-                            _selected.remove(option.operation);
-                          }
-                        }),
+                        if (checked ?? false) {
+                          _selected.add(option.operation);
+                        } else {
+                          _selected.remove(option.operation);
+                        }
+                      }),
               ),
             const SizedBox(height: 8),
             FilledButton.icon(
@@ -151,7 +161,9 @@ final class _PermissionPolicyEditorState extends State<PermissionPolicyEditor> {
       _resourceIndex >= 0 &&
       _resourceIndex < widget.resources.length &&
       _selected.isNotEmpty &&
-      _selected.every((item) => options.any((option) => option.operation == item));
+      _selected.every(
+        (item) => options.any((option) => option.operation == item),
+      );
 
   Future<void> _save() async {
     final operations = _selected.toList()..sort();
@@ -176,7 +188,9 @@ final class _PermissionPolicyEditorState extends State<PermissionPolicyEditor> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _status = 'Policy could not be saved. Reload and retry.');
+        setState(
+          () => _status = 'Policy could not be saved. Reload and retry.',
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);

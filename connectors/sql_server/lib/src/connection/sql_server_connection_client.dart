@@ -4,14 +4,14 @@ import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
-import '../transport/framed_host_transport.dart';
-import 'sql_server_profile_generation_guard.dart';
-import 'sql_server_authenticated_identity.dart';
-import 'sql_server_session_registry.dart';
-import '../transport/sql_server_execute_transport.dart';
 import '../catalog/sql_server_catalog_metadata.dart';
 import '../catalog/sql_server_provider_response_decoder.dart';
 import '../permissions/sql_server_permission_response_decoder.dart';
+import '../transport/framed_host_transport.dart';
+import '../transport/sql_server_execute_transport.dart';
+import 'sql_server_authenticated_identity.dart';
+import 'sql_server_profile_generation_guard.dart';
+import 'sql_server_session_registry.dart';
 
 const String sqlServerProviderId = 'sql_server';
 const String sqlPasswordAuthMode = 'sqlPassword';
@@ -29,8 +29,7 @@ final class SqlServerConnectionClient implements ConnectorPort {
   }) : _generationGuard = generationGuard,
        _sessions = sessions,
        _hostFactory = hostFactory,
-       _tlsCertificateConsent = tlsCertificateConsent,
-       _random = random ?? Random.secure() {
+       _tlsCertificateConsent = tlsCertificateConsent {
     _executeTransport = SqlServerExecuteTransport(
       sessions: sessions,
       resolver: resolveExecuteFrame,
@@ -42,7 +41,6 @@ final class SqlServerConnectionClient implements ConnectorPort {
   final ProviderHostProcessFactory _hostFactory;
   final TlsCertificateConsentPort? _tlsCertificateConsent;
   late final SqlServerExecuteTransport _executeTransport;
-  final Random _random;
   final SqlServerProviderResponseDecoder _decoder =
       const SqlServerProviderResponseDecoder();
   final SqlServerPermissionResponseDecoder _permissionDecoder =

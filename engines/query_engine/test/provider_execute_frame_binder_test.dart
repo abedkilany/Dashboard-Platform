@@ -1,9 +1,8 @@
 import 'dart:convert';
 
-import 'package:dashboard_query_engine/src/current_query_authority_resolver.dart';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_query_engine/src/current_query_authority_resolver.dart';
 import 'package:dashboard_query_engine/src/provider_execute_frame_binder.dart';
-import 'package:dashboard_query_engine/src/relational_plan_validator.dart';
 import 'package:dashboard_query_engine/src/registered_query_execution_checks.dart';
 import 'package:dashboard_query_engine/src/trusted_query_plan_registry.dart';
 import 'package:test/test.dart';
@@ -59,7 +58,7 @@ void main() {
     );
     expect(
       const RegisteredQueryExecutionChecks().validFrame(
-        (repeated as EngineSuccess<ContractPayload>).value,
+        repeated.value,
         f.context,
         f.binding,
         f.authorized,

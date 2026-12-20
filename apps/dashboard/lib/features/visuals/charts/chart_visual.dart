@@ -1,5 +1,5 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'chart_painter.dart';
 import 'chart_visual_model.dart';
@@ -61,10 +61,7 @@ final class ChartVisual extends StatelessWidget {
               liveRegion: true,
               label: warning,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 2,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 child: Text(warning),
               ),
             ),

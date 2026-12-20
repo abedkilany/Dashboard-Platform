@@ -2,7 +2,6 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_parser.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_transform_plan_compiler.dart';
-import 'package:dashboard_transformation_engine/src/pipeline/structured_transformation_engine.dart';
 import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:test/test.dart';
 
@@ -46,8 +45,9 @@ void main() {
         'sortRows',
       ]);
       expect(compiled.plan!.steps.last.inputRefs.single.id, 'Renamed');
-      final sortKeys = compiled.plan!.steps.last.structuredArgs['keys']!
-          as ListTransformArgument;
+      final sortKeys =
+          compiled.plan!.steps.last.structuredArgs['keys']!
+              as ListTransformArgument;
       final descending = sortKeys.values.single as RecordTransformArgument;
       expect(
         (descending.fields['ascending'] as ScalarTransformArgument).value,
@@ -83,10 +83,14 @@ void main() {
       expect(profileQuery.isSuccess, isTrue);
       final profile = compiler.compile(profileQuery.query!, revision: 0);
       expect(profile.isSuccess, isFalse);
-      expect(profile.diagnostics.single.code,
-          'm.compileProfileRequiresTypedQualityPort');
-      expect(profile.diagnostics.single.span.startOffset,
-          'let Stats = Table.Profile(Source) in Stats'.indexOf('Table.Profile'));
+      expect(
+        profile.diagnostics.single.code,
+        'm.compileProfileRequiresTypedQualityPort',
+      );
+      expect(
+        profile.diagnostics.single.span.startOffset,
+        'let Stats = Table.Profile(Source) in Stats'.indexOf('Table.Profile'),
+      );
     });
 
     test('rejects unresolved stable column IDs and unsupported semantics', () {
@@ -100,7 +104,5 @@ void main() {
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'm.compileUnknownColumn');
     });
-
-
   });
 }

@@ -1,14 +1,10 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Read-only presentation of effective permissions and provider evidence.
 /// The parent injects recheck behavior; this widget never probes a provider.
 final class PermissionAuditPanel extends StatelessWidget {
-  const PermissionAuditPanel({
-    required this.report,
-    this.onRecheck,
-    super.key,
-  });
+  const PermissionAuditPanel({required this.report, this.onRecheck, super.key});
 
   final PermissionReport report;
   final VoidCallback? onRecheck;
@@ -55,8 +51,7 @@ final class PermissionAuditPanel extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text('Required operations'),
-              for (final item in report.required)
-                _PermissionRow(item: item),
+              for (final item in report.required) _PermissionRow(item: item),
               if (report.unknown.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 12),
                 const _StatusBanner(
@@ -158,7 +153,12 @@ final class _StatusBanner extends StatelessWidget {
       padding: const EdgeInsets.all(10),
       child: Row(
         children: <Widget>[
-          Icon(icon, color: isWarning ? scheme.onErrorContainer : scheme.onPrimaryContainer),
+          Icon(
+            icon,
+            color: isWarning
+                ? scheme.onErrorContainer
+                : scheme.onPrimaryContainer,
+          ),
           const SizedBox(width: 8),
           Expanded(child: Text(label)),
         ],
@@ -193,7 +193,10 @@ final class _EvidenceDrawer extends StatelessWidget {
 }
 
 bool _isRisky(String operation) {
-  final normalized = operation.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  final normalized = operation.toLowerCase().replaceAll(
+    RegExp(r'[^a-z0-9]'),
+    '',
+  );
   return const <String>{
     'write',
     'insert',

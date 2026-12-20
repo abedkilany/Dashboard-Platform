@@ -1,5 +1,5 @@
-import 'package:dashboard_visualization_engine/src/charts/chart_spec.dart';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_visualization_engine/src/charts/chart_spec.dart';
 import 'package:dashboard_visualization_engine/src/charts/chart_visual_projector.dart';
 import 'package:test/test.dart';
 
