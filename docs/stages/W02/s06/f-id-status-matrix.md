@@ -71,6 +71,24 @@ This matrix covers all 66 W02 assignments in D02, D03, D04 and D08, incorporatin
 | F096 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
 | F104 | D08 | PARTIAL | Typed projector and bounded lineage are implemented. A durable project-backed, revisioned VisualSpec store with scoped authorization and CAS is now available and injected into the W02 composition factory; no application-root callsite yet binds it. | NOT ACCEPTED | NOT RUN |
 
+## S06 source totals and verification
+
+The 66 unique F-IDs total **17 SOURCE_COMPLETE and 49 PARTIAL**. S06 updates
+F012 with bounded read paths for the named provider families and F087 with
+verified Natural Earth asset provenance and geometry. Remaining composition,
+production binding and evidence gaps keep both PARTIAL. These source counts do
+not promote functional acceptance or test status.
+
+At source-and-fixture SHA
+`9ce1babbc683f3cb35ea4a03bef35a5e9d35dd0b`, Flutter 3.50.3 / Dart 3.14.3
+analysis, formatting, dependency resolution and the engine-boundary guard
+passed as recorded in the [S06 report](closure-report.md). On report head
+`b818ac7342d6bf964110f66a74dd4f7ade30cd61`, Flutter analysis returned no
+issues, formatting checked 435 files with zero changes, and
+`git diff --check f0a38d2bdb4aec80700af4ced7efdcdfc5ae7e8c...HEAD` passed.
+Tests, builds, application launches, provider connections and workflows were
+not run.
+
 ## Carried-forward authored test inventory
 
 All files below contain authored/changed test code and remain NOT RUN. Existing test suites from S01–S03 are retained. The D02/D03 reports enumerate their earlier test paths; the following inventory lists the S04 added or modified test files from the integrated deliveries.
