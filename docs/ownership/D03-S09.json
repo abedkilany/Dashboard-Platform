@@ -33,7 +33,8 @@
         "apps/dashboard/lib/bootstrap/project_api_sources.dart",
         "apps/dashboard/lib/bootstrap/project_sqlite_source.dart",
         "apps/dashboard/lib/bootstrap/sources/**",
-        "apps/dashboard/test/s09_sources/**"
+        "apps/dashboard/test/s09_sources/**",
+        "connectors/relational_host/**"
       ]
     },
     {
