@@ -135,7 +135,7 @@ abstract final class AdvancedBasicVisualProjector {
         values.length == order.length &&
         values.values.every((value) => value.isZero)) {
       warnings.add('Funnel total is zero; render an explicit empty state.');
-      return const AdvancedProjectionSuccess(<Map<String, Object?>>[]);
+      return AdvancedProjectionSuccess(const <Map<String, Object?>>[]);
     }
     final points = <Map<String, Object?>>[];
     for (final stage in order) {

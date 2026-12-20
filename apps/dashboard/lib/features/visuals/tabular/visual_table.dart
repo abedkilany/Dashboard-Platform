@@ -1,7 +1,8 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../registry/authorized_visual_view.dart';
+import '../registry/registered_authorized_visual_view.dart';
 import 'visual_cell_style.dart';
 import 'visual_state_panel.dart';
 import 'visual_table_data.dart';
@@ -43,31 +44,87 @@ final class VisualTable extends StatelessWidget {
     data: data,
     resultsPort: resultsPort,
     context: this.context,
-    builder: (context, visualData) {
-      late final TableViewData table;
-      try {
-        table = TableViewData.fromVisualData(visualData);
-      } on FormatException {
-        return const VisualStatePanel(
-          state: VisualLoadState.error,
-          message: 'Table data is invalid or incomplete.',
-          child: SizedBox.shrink(),
-        );
-      }
-      return _VisualTableContent(
-        batch: table.batch,
-        wasCapped: table.wasCapped,
-        sourcePageCount: table.sourcePageCount,
-        cellIssues: table.issues,
-        formats: formats,
-        locale: locale,
-        formatValue: formatValue,
-        resolveConditionalStyle: resolveConditionalStyle,
-        onRowSelectionChanged: onRowSelectionChanged,
-        pageSize: pageSize,
-      );
-    },
+    builder: (_, visualData) => _buildTable(
+      visualData,
+      formats,
+      locale,
+      formatValue,
+      resolveConditionalStyle,
+      onRowSelectionChanged,
+      pageSize,
+    ),
   );
+}
+
+final class RegisteredVisualTable extends StatelessWidget {
+  const RegisteredVisualTable({
+    required this.results,
+    required this.visuals,
+    required this.operation,
+    required this.reference,
+    required this.formats,
+    required this.locale,
+    required this.formatValue,
+    required this.resolveConditionalStyle,
+    super.key,
+  });
+  final ErrorAwareQueryResultsPort results;
+  final RegisteredVisualizationPort visuals;
+  final OperationContext operation;
+  final RegisteredVisualRef reference;
+  final Map<ColumnId, FormatSpec> formats;
+  final LocaleTag locale;
+  final TableCellFormatter formatValue;
+  final VisualCellStyleResolver resolveConditionalStyle;
+
+  @override
+  Widget build(BuildContext context) => RegisteredAuthorizedVisualView(
+    resultsPort: results,
+    visualPort: visuals,
+    context: operation,
+    visual: reference,
+    builder: (_, lease, _) => _buildTable(
+      lease.data,
+      formats,
+      locale,
+      formatValue,
+      resolveConditionalStyle,
+      null,
+      50,
+    ),
+  );
+}
+
+Widget _buildTable(
+  VisualData visualData,
+  Map<ColumnId, FormatSpec> formats,
+  LocaleTag locale,
+  TableCellFormatter formatValue,
+  VisualCellStyleResolver resolveConditionalStyle,
+  void Function(int, bool)? onRowSelectionChanged,
+  int pageSize,
+) {
+  try {
+    final table = TableViewData.fromVisualData(visualData);
+    return _VisualTableContent(
+      batch: table.batch,
+      wasCapped: table.wasCapped,
+      sourcePageCount: table.sourcePageCount,
+      cellIssues: table.issues,
+      formats: formats,
+      locale: locale,
+      formatValue: formatValue,
+      resolveConditionalStyle: resolveConditionalStyle,
+      onRowSelectionChanged: onRowSelectionChanged,
+      pageSize: pageSize,
+    );
+  } on FormatException {
+    return const VisualStatePanel(
+      state: VisualLoadState.error,
+      message: 'Table data is invalid or incomplete.',
+      child: SizedBox.shrink(),
+    );
+  }
 }
 
 final class _VisualTableContent extends StatefulWidget {
@@ -202,17 +259,18 @@ final class _VisualTableState extends State<_VisualTableContent> {
             liveRegion: true,
             label: 'Showing a bounded partial result; sorting is disabled.',
             child: _TableNotice(
-              text:
-                  'Showing a bounded partial result. Global sort and totals are unavailable.',
+              text: 'Showing a bounded partial result. Global sort and totals are unavailable.',
             ),
           ),
         if (_source.wasCapped)
           const _TableNotice(text: 'Display capped at the first 1000 rows.'),
         if (widget.sourcePageCount > 1)
           Semantics(
-            label: 'Combined ${widget.sourcePageCount} authorized result pages.',
+            label:
+                'Combined ${widget.sourcePageCount} authorized result pages.',
             child: _TableNotice(
-              text: 'Combined ${widget.sourcePageCount} authorized result pages.',
+              text:
+                  'Combined ${widget.sourcePageCount} authorized result pages.',
             ),
           ),
         if (widget.cellIssues.isNotEmpty)

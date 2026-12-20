@@ -18,10 +18,12 @@ void main() {
     sourceId: 'source-b',
   );
 
-  SourcePrivacyStamp stamp(SourceGenerationStamp generation,
-      {SourcePrivacyLabel label = SourcePrivacyLabel.internal,
-      String purpose = 'dashboard-read',
-      String audience = 'analyst'}) => SourcePrivacyStamp(
+  SourcePrivacyStamp stamp(
+    SourceGenerationStamp generation, {
+    SourcePrivacyLabel label = SourcePrivacyLabel.internal,
+    String purpose = 'dashboard-read',
+    String audience = 'analyst',
+  }) => SourcePrivacyStamp(
     generation: generation,
     label: label,
     policyRevision: 3,
@@ -31,7 +33,9 @@ void main() {
     evidenceId: 'evidence-${generation.sourceId}',
   );
 
-  OperationContext context({List<String> scope = const ['source-a', 'source-b']}) => OperationContext(
+  OperationContext context({
+    List<String> scope = const ['source-a', 'source-b'],
+  }) => OperationContext(
     correlationId: 'request-1',
     cancellation: CancellationToken(),
     deadline: DateTime.utc(2030),
@@ -41,36 +45,37 @@ void main() {
     sourceScope: scope,
   );
 
-  test('permits only same known label, purpose, and audience with current grants',
-      () async {
-    final a = stamp(generationA);
-    final b = stamp(generationB);
-    final policy = SourcePrivacyPolicy(_FakeAuthority({
-      'source-a': a,
-      'source-b': b,
-    }));
-    final result = await policy.authorizeMaterialization([a, b], context());
-    expect(result.sources, hasLength(2));
-    expect(result.projectId, 'project-1');
-    expect(result.purposeId, 'dashboard-read');
-    expect(result.audienceId, 'analyst');
-  });
+  test(
+    'permits only same known label, purpose, and audience with current grants',
+    () async {
+      final a = stamp(generationA);
+      final b = stamp(generationB);
+      final policy = SourcePrivacyPolicy(
+        _FakeAuthority({'source-a': a, 'source-b': b}),
+      );
+      final result = await policy.authorizeMaterialization([a, b], context());
+      expect(result.sources, hasLength(2));
+      expect(result.projectId, 'project-1');
+      expect(result.purposeId, 'dashboard-read');
+      expect(result.audienceId, 'analyst');
+    },
+  );
 
   test('denies absent evidence and cross-label source combinations', () async {
     final a = stamp(generationA);
-    final policy = SourcePrivacyPolicy(_FakeAuthority({
-      'source-a': a,
-    }));
+    final policy = SourcePrivacyPolicy(_FakeAuthority({'source-a': a}));
     await expectLater(
       policy.authorizeMaterialization([a, stamp(generationB)], context()),
       throwsA(isA<SourcePrivacyPolicyException>()),
     );
 
-    final confidential = stamp(generationB, label: SourcePrivacyLabel.confidential);
-    final crossLabel = SourcePrivacyPolicy(_FakeAuthority({
-      'source-a': a,
-      'source-b': confidential,
-    }));
+    final confidential = stamp(
+      generationB,
+      label: SourcePrivacyLabel.confidential,
+    );
+    final crossLabel = SourcePrivacyPolicy(
+      _FakeAuthority({'source-a': a, 'source-b': confidential}),
+    );
     await expectLater(
       crossLabel.authorizeMaterialization([a, confidential], context()),
       throwsA(isA<SourcePrivacyPolicyException>()),
@@ -80,10 +85,9 @@ void main() {
   test('denies purpose or audience mismatch and stale evidence', () async {
     final a = stamp(generationA);
     final otherPurpose = stamp(generationB, purpose: 'export');
-    final policy = SourcePrivacyPolicy(_FakeAuthority({
-      'source-a': a,
-      'source-b': otherPurpose,
-    }));
+    final policy = SourcePrivacyPolicy(
+      _FakeAuthority({'source-a': a, 'source-b': otherPurpose}),
+    );
     await expectLater(
       policy.authorizeMaterialization([a, otherPurpose], context()),
       throwsA(isA<SourcePrivacyPolicyException>()),
@@ -113,7 +117,9 @@ void main() {
       throwsA(isA<SourcePrivacyPolicyException>()),
     );
     await expectLater(
-      policy.authorizeMaterialization([a], context(scope: const ['other-source'])),
+      policy.authorizeMaterialization([
+        a,
+      ], context(scope: const ['other-source'])),
       throwsA(isA<SourcePrivacyPolicyException>()),
     );
   });
@@ -123,9 +129,7 @@ void main() {
     final b = stamp(generationB);
     final authority = _FakeAuthority({'source-a': a, 'source-b': b});
     await expectLater(
-      SourcePrivacyPolicy(authority).authorizeMaterialization(
-        [a], context(),
-      ),
+      SourcePrivacyPolicy(authority).authorizeMaterialization([a], context()),
       throwsA(isA<SourcePrivacyPolicyException>()),
     );
 
@@ -133,9 +137,8 @@ void main() {
       authority.stamps.remove('source-a');
     };
     await expectLater(
-      SourcePrivacyPolicy(authority).authorizeMaterialization(
-        [a, b], context(),
-      ),
+      SourcePrivacyPolicy(authority)
+          .authorizeMaterialization([a, b], context()),
       throwsA(isA<SourcePrivacyPolicyException>()),
     );
   });

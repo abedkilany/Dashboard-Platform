@@ -2,11 +2,41 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_parser.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_transform_plan_compiler.dart';
 import 'package:dashboard_transformation_engine/src/pipeline/structured_transformation_engine.dart';
-import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('MTransformPlanCompiler conformance', () {
+    test('lowers multi-column replacements and prunes unused steps', () {
+      final parsed = MParser().parse('''
+        let Replaced = Table.ReplaceValue(Source, null, "", Replacer.ReplaceValue, {"first", "last"}),
+            Unused = Table.SelectColumns(Source, {"first"})
+        in Replaced
+      ''');
+      expect(parsed.isSuccess, isTrue);
+      final compiler = MTransformPlanCompiler(
+        columnIdsByName: {'first': 'first-id', 'last': 'last-id'},
+      );
+      final result = compiler.compile(parsed.query!, revision: 7);
+      expect(result.isSuccess, isTrue, reason: '${result.diagnostics}');
+      final steps = result.plan!.steps;
+      expect(steps.map((step) => step.operator), [
+        'replaceValue',
+        'replaceValue',
+      ]);
+      expect(steps.last.id, 'Replaced');
+      expect(steps.last.inputRefs.single.id, steps.first.id);
+      expect(
+        steps.map(
+          (step) =>
+              ((step.structuredArgs['columnId'] as ScalarTransformArgument)
+                          .value
+                      as TextValue)
+                  .value,
+        ),
+        ['first-id', 'last-id'],
+      );
+    });
+
     test('lowers the supported F018-F034 Table transformation corpus', () {
       const columns = {
         'amount': 'amount-id',
@@ -49,13 +79,13 @@ void main() {
       );
       expect(
         compileSingle(
-          'Table.SplitColumn(Source, "name", Splitter.SplitTextByDelimiter(",", QuoteStyle.None), {"first", "last"})',
+          'Table.SplitColumn(Source, "name", Splitter.SplitTextByDelimiter(",", QuoteStyle.None), {"given", "family"})',
         ).operator,
         'splitColumn',
       );
       expect(
         compileSingle(
-          'Table.CombineColumns(Source, {"first", "last"}, Combiner.CombineTextByDelimiter(" ", QuoteStyle.None), "name")',
+          'Table.CombineColumns(Source, {"first", "last"}, Combiner.CombineTextByDelimiter(" ", QuoteStyle.None), "fullName")',
         ).operator,
         'combineColumns',
       );
@@ -73,25 +103,28 @@ void main() {
       );
       expect(
         compileSingle(
-          'Table.Unpivot(Source, {"amount", "tax"}, "attribute", "value")',
+          'Table.Unpivot(Source, {"amount", "tax"}, "measure", "measureValue")',
         ).operator,
         'unpivot',
       );
       final pivot = compileSingle(
         'Table.Pivot(Source, {"North", "South"}, "attribute", "value", List.Sum)',
       );
-      final pivotValues = pivot.structuredArgs['pivotValues']!
-          as ListTransformArgument;
+      final pivotValues =
+          pivot.structuredArgs['pivotValues']! as ListTransformArgument;
       expect(pivot.operator, 'pivot');
       expect(
         pivotValues.values.map(
-          (value) => (value as ScalarTransformArgument).value,
+          (value) =>
+              ((value as ScalarTransformArgument).value as TextValue).value,
         ),
-        const [TextValue('North'), TextValue('South')],
+        ['North', 'South'],
       );
       expect(
-        (pivot.structuredArgs['aggregate'] as ScalarTransformArgument).value,
-        const TextValue('sum'),
+        ((pivot.structuredArgs['aggregate'] as ScalarTransformArgument).value
+                as TextValue)
+            .value,
+        'sum',
       );
       final emptyPivot = compileSingle(
         'Table.Pivot(Source, {}, "attribute", "value")',
@@ -118,16 +151,21 @@ void main() {
     test('fails nested joins closed with a call-site diagnostic', () {
       const source =
           'let Output = Table.NestedJoin(Source, {"id"}, Other, {"id"}, "Joined", JoinKind.LeftOuter) in Output';
-      final parsed = MParser(sourceNames: const {'Source', 'Other'}).parse(source);
+      final parsed = MParser(sourceNames: const {'Source', 'Other'})
+          .parse(source);
       expect(parsed.isSuccess, isTrue);
-      final result = MTransformPlanCompiler(
-        columnIdsByName: const {'id': 'id'},
-      ).compile(parsed.query!, revision: 0);
+      final result = MTransformPlanCompiler(columnIdsByName: const {'id': 'id'})
+          .compile(parsed.query!, revision: 0);
 
       expect(result.isSuccess, isFalse);
-      expect(result.diagnostics.single.code, 'm.compileNestedJoinMustBeExpandedImmediately');
-      expect(result.diagnostics.single.span.startOffset,
-          source.indexOf('Table.NestedJoin'));
+      expect(
+        result.diagnostics.single.code,
+        'm.compileNestedJoinMustBeExpandedImmediately',
+      );
+      expect(
+        result.diagnostics.single.span.startOffset,
+        source.indexOf('Table.NestedJoin'),
+      );
       expect(result.diagnostics.single.span.line, 1);
       expect(result.diagnostics.single.span.column, greaterThan(1));
     });
@@ -143,52 +181,63 @@ void main() {
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'm.compileTypeUnsupported');
-      expect(result.diagnostics.single.span.startOffset,
-          source.indexOf('Table.TransformColumnTypes'));
+      expect(
+        result.diagnostics.single.span.startOffset,
+        source.indexOf('Table.TransformColumnTypes'),
+      );
     });
 
-    test('executes the compiled F023 conversion through the local handler', () async {
-      final parsed = MParser().parse(
-        'let Typed = Table.TransformColumnTypes(Source, {{"amount", Decimal.Type}}) in Typed',
-      );
-      final compiled = MTransformPlanCompiler(
-        columnIdsByName: const {'amount': 'amount-id'},
-      ).compile(parsed.query!, revision: 2);
-      final input = QueryBatch(
-        columns: const [
-          QueryColumn(
-            id: 'amount-id',
-            name: 'amount',
-            logicalType: 'text',
-            nullable: false,
-          ),
-        ],
-        rows: const [<TypedValue>[TextValue('42.5')]],
-      );
-      final results = await StructuredTransformationEngine.withDefaultHandlers()
-          .evaluateStructured(
-            compiled.plan!,
-            {'Source': input},
-            OperationContext(
-              correlationId: 'm-compiled-conversion',
-              cancellation: CancellationToken(),
-              deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-              budget: const ExecutionBudget(
-                maxRows: 100,
-                maxBytes: 4096,
-                timeout: Duration(seconds: 10),
-                maxConcurrency: 1,
-              ),
+    test(
+      'executes the compiled F023 conversion through the local handler',
+      () async {
+        final parsed = MParser().parse(
+          'let Typed = Table.TransformColumnTypes(Source, {{"amount", Decimal.Type}}) in Typed',
+        );
+        final compiled = MTransformPlanCompiler(
+          columnIdsByName: const {'amount': 'amount-id'},
+        ).compile(parsed.query!, revision: 2);
+        final input = QueryBatch(
+          partial: false,
+          columns: const [
+            QueryColumn(
+              id: 'amount-id',
+              name: 'amount',
+              logicalType: 'text',
+              nullable: false,
             ),
-          )
-          .toList();
+          ],
+          rows: const [
+            <TypedValue>[TextValue('42.5')],
+          ],
+        );
+        final results =
+            await StructuredTransformationEngine.withDefaultHandlers()
+                .evaluateStructured(
+                  compiled.plan!,
+                  {'Source': input},
+                  OperationContext(
+                    correlationId: 'm-compiled-conversion',
+                    cancellation: CancellationToken(),
+                    deadline: DateTime.now().toUtc().add(
+                      const Duration(minutes: 1),
+                    ),
+                    budget: const ExecutionBudget(
+                      maxRows: 100,
+                      maxBytes: 4096,
+                      timeout: Duration(seconds: 10),
+                      maxConcurrency: 1,
+                    ),
+                  ),
+                )
+                .toList();
 
-      expect(compiled.isSuccess, isTrue);
-      expect(results.single, isA<EngineSuccess<QueryBatch>>());
-      final output = (results.single as EngineSuccess<QueryBatch>).value;
-      expect(output.columns.single.logicalType, 'decimal');
-      expect(output.rows.single.single, const DecimalValue('42.5'));
-    });
+        expect(compiled.isSuccess, isTrue);
+        expect(results.single, isA<EngineSuccess<QueryBatch>>());
+        final output = (results.single as EngineSuccess<QueryBatch>).value;
+        expect(output.columns.single.logicalType, 'decimal');
+        expect(output.rows.single.single, const DecimalValue('42.5'));
+      },
+    );
 
     test('preserves input and declared pivot category order', () {
       final parsed = MParser().parse(
@@ -227,9 +276,10 @@ void main() {
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'm.compileGroupTypeMismatch');
-      expect(result.diagnostics.single.span.startOffset,
-          source.indexOf('Table.Group'));
+      expect(
+        result.diagnostics.single.span.startOffset,
+        source.indexOf('Table.Group'),
+      );
     });
-
   });
 }

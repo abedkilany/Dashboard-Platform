@@ -85,7 +85,10 @@ void main() {
         ),
       );
 
-      expect(result.series.single.points.map((point) => point.value), [2.5, null]);
+      expect(result.series.single.points.map((point) => point.value), [
+        2.5,
+        null,
+      ]);
       expect(result.state, ChartDataState.ready);
     });
 
@@ -150,10 +153,11 @@ void main() {
         ),
       );
 
-      expect(
-        result.series.single.points.map((point) => point.value),
-        <double?>[-2, 0, 3],
-      );
+      expect(result.series.single.points.map((point) => point.value), <double?>[
+        -2,
+        0,
+        3,
+      ]);
     });
 
     test('retains canonical decimal text while projecting finite geometry', () {
@@ -324,6 +328,5 @@ void main() {
         ),
       );
     });
-
   });
 }

@@ -27,6 +27,7 @@ void main() {
     final pivoted = _value(
       PivotAdvancedOperators.pivot(
         QueryBatch(
+          partial: false,
           columns: <QueryColumn>[
             _column('key', 'Key', 'text'),
             _column('period', 'Period', 'text'),
@@ -43,12 +44,15 @@ void main() {
         _context(),
       ),
     );
-    expect(pivoted.columns.map((column) => column.id).toList(), <String>['key']);
+    expect(pivoted.columns.map((column) => column.id).toList(), <String>[
+      'key',
+    ]);
     expect(pivoted.rows, isEmpty);
 
     final unpivoted = _value(
       UnpivotAdvancedOperator.unpivot(
         QueryBatch(
+          partial: false,
           columns: <QueryColumn>[
             _column('key', 'Key', 'text'),
             _column('a', 'A', 'integer'),

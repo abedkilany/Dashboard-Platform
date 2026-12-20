@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
@@ -23,15 +22,20 @@ abstract interface class ProviderHostChannel {
 final class ProcessHostChannel implements ProviderHostChannel {
   const ProcessHostChannel(this.process);
   final Process process;
-  @override Stream<List<int>> get stdout => process.stdout;
-  @override Stream<List<int>> get stderr => process.stderr;
-  @override IOSink get stdin => process.stdin;
-  @override Future<int> get exitCode => process.exitCode;
-  @override bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
+  @override
+  Stream<List<int>> get stdout => process.stdout;
+  @override
+  Stream<List<int>> get stderr => process.stderr;
+  @override
+  IOSink get stdin => process.stdin;
+  @override
+  Future<int> get exitCode => process.exitCode;
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
       process.kill(signal);
 }
 
-/// One request/response channel to the bundled SQL Server provider host.
+/// One request/response channel to a bundled provider host.
 /// stdout is protocol-only; stderr is never surfaced as an unsanitized error.
 final class FramedHostTransport {
   FramedHostTransport._(this._process) {
@@ -42,9 +46,11 @@ final class FramedHostTransport {
       cancelOnError: true,
     );
     _stderr = _process.stderr.listen((_) {}, cancelOnError: true);
-    unawaited(_process.exitCode.then((_) {
-      _failAll(const HostTransportException('host_closed'));
-    }));
+    unawaited(
+      _process.exitCode.then((_) {
+        _failAll(const HostTransportException('host_closed'));
+      }),
+    );
   }
 
   final ProviderHostChannel _process;
@@ -57,8 +63,9 @@ final class FramedHostTransport {
 
   static Future<FramedHostTransport> start(
     ProviderHostProcessFactory factory,
-    OperationContext context,
-  ) async {
+    OperationContext context, {
+    String expectedHost = 'sql_server',
+  }) async {
     context.checkActive();
     final process = await factory.start();
     final transport = FramedHostTransport._(process);
@@ -68,7 +75,7 @@ final class FramedHostTransport {
         const <String, Object?>{},
         context,
       );
-      if (hello['protocolVersion'] != 1 || hello['host'] != 'sql_server') {
+      if (hello['protocolVersion'] != 1 || hello['host'] != expectedHost) {
         throw const HostTransportException('protocol_mismatch');
       }
       return transport;
@@ -105,7 +112,9 @@ final class FramedHostTransport {
     };
     try {
       await _writeFrame(envelope);
-      final remaining = context.deadline.toUtc().difference(DateTime.now().toUtc());
+      final remaining = context.deadline.toUtc().difference(
+        DateTime.now().toUtc(),
+      );
       if (remaining <= Duration.zero) {
         throw const OperationDeadlineExceeded();
       }
@@ -113,22 +122,29 @@ final class FramedHostTransport {
       void onCancel() {
         if (!cancelled.isCompleted) cancelled.complete();
       }
+
       context.cancellation.addListener(onCancel);
       try {
-        final response = await Future.any<Map<String, Object?>>([
-          result.future,
-          cancelled.future.then<Map<String, Object?>>((_) {
-            throw const OperationCancelled();
-          }),
-        ]).timeout(remaining, onTimeout: () {
-          throw const OperationDeadlineExceeded();
-        });
+        final response =
+            await Future.any<Map<String, Object?>>([
+              result.future,
+              cancelled.future.then<Map<String, Object?>>((_) {
+                throw const OperationCancelled();
+              }),
+            ]).timeout(
+              remaining,
+              onTimeout: () {
+                throw const OperationDeadlineExceeded();
+              },
+            );
         context.checkActive();
         if (response['ok'] != true) {
           final error = response['error'];
           final code = error is Map ? error['code'] : null;
           throw HostTransportException(
-            code is String && _safeCode.hasMatch(code) ? code : 'provider_denied',
+            code is String && _safeCode.hasMatch(code)
+                ? code
+                : 'provider_denied',
           );
         }
         final responsePayload = response['payload'];
@@ -151,7 +167,6 @@ final class FramedHostTransport {
       _pending.remove(id);
     }
   }
-
 
   Future<void> _writeFrame(Map<String, Object?> envelope) {
     final frame = HostFrameCodec.encode(envelope);
@@ -213,9 +228,11 @@ final class FramedHostTransport {
         pending.complete(decoded);
       }
     } on Object catch (error) {
-      _failAll(error is HostTransportException
-          ? error
-          : const HostTransportException('malformed_response'));
+      _failAll(
+        error is HostTransportException
+            ? error
+            : const HostTransportException('malformed_response'),
+      );
       unawaited(close());
     }
   }
@@ -236,7 +253,14 @@ final class FramedHostTransport {
   }
 
   static const Set<String> _allowedOperations = {
-    'hello', 'connect', 'listDatabases', 'schema', 'grants', 'execute', 'cancel', 'close',
+    'hello',
+    'connect',
+    'listDatabases',
+    'schema',
+    'grants',
+    'execute',
+    'cancel',
+    'close',
   };
 
   static String _requestId() =>

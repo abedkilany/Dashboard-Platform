@@ -147,9 +147,7 @@ void main() {
     });
 
     test('rejects decimal inputs beyond the presentation bound', () {
-      final configuration = FormatConfiguration.fromSpec(
-        spec(kind: 'number'),
-      );
+      final configuration = FormatConfiguration.fromSpec(spec(kind: 'number'));
 
       expect(
         () => formatter.format(

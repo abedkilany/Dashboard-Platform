@@ -26,13 +26,19 @@ final class PermissionPolicyRepository {
           'permission.project_schema_unknown',
         );
       }
-      final matches = _readPolicyItems(document.data).where((item) =>
-          item['profileId'] == profileId &&
-          item['resourceKind'] == resource.kind &&
-          item['resourceId'] == resource.id).toList();
+      final matches = _readPolicyItems(document.data)
+          .where(
+            (item) =>
+                item['profileId'] == profileId &&
+                item['resourceKind'] == resource.kind &&
+                item['resourceId'] == resource.id,
+          )
+          .toList();
       if (matches.isEmpty) return null;
       if (matches.length != 1) {
-        throw const PermissionPolicyStorageException('permission.policy_ambiguous');
+        throw const PermissionPolicyStorageException(
+          'permission.policy_ambiguous',
+        );
       }
       final policy = _decodePolicy(matches.single, projectId);
       if (policy.profileId != profileId ||
@@ -45,13 +51,17 @@ final class PermissionPolicyRepository {
     } on PermissionPolicyStorageException {
       rethrow;
     } on StorageException catch (error) {
-      throw PermissionPolicyStorageException('permission.storage_${error.code.name}');
+      throw PermissionPolicyStorageException(
+        'permission.storage_${error.code.name}',
+      );
     } on OperationCancelled {
       rethrow;
     } on OperationDeadlineExceeded {
       rethrow;
     } catch (_) {
-      throw const PermissionPolicyStorageException('permission.storage_unavailable');
+      throw const PermissionPolicyStorageException(
+        'permission.storage_unavailable',
+      );
     }
   }
 
@@ -71,7 +81,9 @@ final class PermissionPolicyRepository {
       final document = await _storage.readProject(projectId, context);
       context.checkActive();
       if (document == null) {
-        throw const PermissionPolicyStorageException('permission.project_missing');
+        throw const PermissionPolicyStorageException(
+          'permission.project_missing',
+        );
       }
       if (document.schemaVersion != 1) {
         throw const PermissionPolicyStorageException(
@@ -91,7 +103,9 @@ final class PermissionPolicyRepository {
         }
       }
       if (matches.length > 1) {
-        throw const PermissionPolicyStorageException('permission.policy_ambiguous');
+        throw const PermissionPolicyStorageException(
+          'permission.policy_ambiguous',
+        );
       }
       final currentRevision = matches.isEmpty
           ? null
@@ -155,7 +169,9 @@ final class PermissionPolicyRepository {
     } on OperationDeadlineExceeded {
       rethrow;
     } catch (_) {
-      throw const PermissionPolicyStorageException('permission.storage_unavailable');
+      throw const PermissionPolicyStorageException(
+        'permission.storage_unavailable',
+      );
     }
   }
 

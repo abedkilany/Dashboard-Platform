@@ -5,6 +5,8 @@ import 'package:dashboard_transformation_engine/src/pipeline/error_aware_transfo
 import 'package:dashboard_transformation_engine/src/pipeline/structured_transformation_engine.dart';
 import 'package:test/test.dart';
 
+import 'pipeline_plan_test_support.dart';
+
 void main() {
   group('StructuredTransformationEngine guardrails', () {
     test('error-aware adapter preserves masked issues', () async {
@@ -26,13 +28,9 @@ void main() {
       );
       final adapter = ErrorAwareTransformationAdapter(engine: engine);
 
-      final results = await adapter
-          .evaluateErrorAware(
-            _singleSelectPlan(),
-            {'Source': input},
-            _context(),
-          )
-          .toList();
+      final results = await adapter.evaluateErrorAware(singleSelectPlan(), {
+        'Source': input,
+      }, _context()).toList();
 
       final result = results.single as EngineSuccess<ErrorAwareResultPage>;
       expect(result.value.hasErrors, isTrue);
@@ -43,44 +41,46 @@ void main() {
       );
     });
 
-    test('rejects peak input plus output memory over the operation budget', () async {
-      final engine = _identityEngine();
-      final results = await engine
-          .evaluateStructuredWithErrors(
-            _singleSelectPlan(),
-            {
-              'Source': TransformErrorPage(
-                batch: _textBatch('x' * 300),
-                issues: const [],
-              ),
-            },
-            _context(maxBytes: 512),
-          )
-          .toList();
+    test(
+      'rejects peak input plus output memory over the operation budget',
+      () async {
+        final engine = _identityEngine();
+        final results = await engine.evaluateStructuredWithErrors(
+          singleSelectPlan(),
+          {
+            'Source': TransformErrorPage(
+              batch: _textBatch('x' * 300),
+              issues: const [],
+            ),
+          },
+          _context(maxBytes: 512),
+        ).toList();
 
-      expect(results.single, isA<EngineFailed<TransformErrorPage>>());
-      expect(
-        (results.single as EngineFailed<TransformErrorPage>).failure.code,
-        'transform.retainedBudgetExceeded',
-      );
-    });
+        expect(results.single, isA<EngineFailed<TransformErrorPage>>());
+        expect(
+          (results.single as EngineFailed<TransformErrorPage>).failure.code,
+          'transform.retainedBudgetExceeded',
+        );
+      },
+    );
 
-    test('releases dead intermediate pages while retaining the final page', () async {
-      final results = await _identityEngine()
-          .evaluateStructuredWithErrors(
-            _pipelineWithThreeSequentialSteps(),
-            {
-              'Source': TransformErrorPage(
-                batch: _textBatch('x' * 180),
-                issues: const [],
-              ),
-            },
-            _context(maxBytes: 500),
-          )
-          .toList();
+    test(
+      'releases dead intermediate pages while retaining the final page',
+      () async {
+        final results = await _identityEngine().evaluateStructuredWithErrors(
+          _pipelineWithThreeSequentialSteps(),
+          {
+            'Source': TransformErrorPage(
+              batch: _textBatch('x' * 180),
+              issues: const [],
+            ),
+          },
+          _context(maxBytes: 500),
+        ).toList();
 
-      expect(results.single, isA<EngineSuccess<TransformErrorPage>>());
-    });
+        expect(results.single, isA<EngineSuccess<TransformErrorPage>>());
+      },
+    );
 
     test('codec rejects references to undeclared source inputs', () {
       expect(
@@ -92,7 +92,7 @@ void main() {
             {
               'id': 'first',
               'operator': 'selectColumns',
-              'structuredArgs': {},
+              'structuredArgs': <String, Object?>{},
               'inputRefs': [
                 {'kind': 'source', 'id': 'Missing'},
               ],
@@ -103,98 +103,107 @@ void main() {
       );
     });
 
-    test('persisted evaluation rejects a stale revision before execution', () async {
-      final repository = _FixedPipelineRepository(
-        StoredTransformPipeline(
-          projectId: 'project',
-          pipelineId: 'pipeline',
-          plan: _singleSelectPlan(),
-          projectRevision: 4,
-        ),
-      );
-      final results = await _identityEngine()
-          .evaluatePersistedWithErrors(
-            repository: repository,
+    test(
+      'persisted evaluation rejects a stale revision before execution',
+      () async {
+        final repository = _FixedPipelineRepository(
+          StoredTransformPipeline(
+            projectId: 'project',
             pipelineId: 'pipeline',
-            expectedRevision: 1,
-            declaredInputs: {
-              'Source': TransformErrorPage(
-                batch: _textBatch('safe'),
-                issues: const [],
-              ),
-            },
-            context: _context(projectId: 'project'),
-          )
-          .toList();
+            plan: singleSelectPlan(),
+            projectRevision: 4,
+          ),
+        );
+        final results = await _identityEngine()
+            .evaluatePersistedWithErrors(
+              repository: repository,
+              pipelineId: 'pipeline',
+              expectedRevision: 1,
+              declaredInputs: {
+                'Source': TransformErrorPage(
+                  batch: _textBatch('safe'),
+                  issues: const [],
+                ),
+              },
+              context: _context(projectId: 'project'),
+            )
+            .toList();
 
-      expect(results.single, isA<EngineFailed<TransformErrorPage>>());
-      expect(
-        (results.single as EngineFailed<TransformErrorPage>).failure.code,
-        'transform.pipelineStale',
-      );
-      expect(repository.loadCount, 1);
-    });
+        expect(results.single, isA<EngineFailed<TransformErrorPage>>());
+        expect(
+          (results.single as EngineFailed<TransformErrorPage>).failure.code,
+          'transform.pipelineStale',
+        );
+        expect(repository.loadCount, 1);
+      },
+    );
 
-    test('persisted evaluation uses the repository plan and exact identity', () async {
-      final repository = _FixedPipelineRepository(
-        StoredTransformPipeline(
-          projectId: 'project',
-          pipelineId: 'pipeline',
-          plan: _singleSelectPlan(),
-          projectRevision: 4,
-        ),
-      );
-      final results = await _identityEngine()
-          .evaluatePersistedWithErrors(
-            repository: repository,
+    test(
+      'persisted evaluation uses the repository plan and exact identity',
+      () async {
+        final repository = _FixedPipelineRepository(
+          StoredTransformPipeline(
+            projectId: 'project',
             pipelineId: 'pipeline',
-            expectedRevision: 0,
-            declaredInputs: {
-              'Source': TransformErrorPage(
-                batch: _textBatch('safe'),
-                issues: const [],
-              ),
-            },
-            context: _context(projectId: 'project'),
-          )
-          .toList();
+            plan: singleSelectPlan(),
+            projectRevision: 4,
+          ),
+        );
+        final results = await _identityEngine()
+            .evaluatePersistedWithErrors(
+              repository: repository,
+              pipelineId: 'pipeline',
+              expectedRevision: 0,
+              declaredInputs: {
+                'Source': TransformErrorPage(
+                  batch: _textBatch('safe'),
+                  issues: const [],
+                ),
+              },
+              context: _context(projectId: 'project'),
+            )
+            .toList();
 
-      expect(results.single, isA<EngineSuccess<TransformErrorPage>>());
-      expect(repository.loadCount, 1);
-    });
+        expect(results.single, isA<EngineSuccess<TransformErrorPage>>());
+        expect(repository.loadCount, 1);
+      },
+    );
 
-    test('persisted evaluation rejects invalid identity before repository access', () async {
-      final repository = _FixedPipelineRepository(
-        StoredTransformPipeline(
-          projectId: 'project',
-          pipelineId: 'pipeline',
-          plan: _singleSelectPlan(),
-          projectRevision: 4,
-        ),
-      );
-      final results = await _identityEngine()
-          .evaluatePersistedWithErrors(
-            repository: repository,
-            pipelineId: '',
-            expectedRevision: 0,
-            declaredInputs: const {},
-            context: _context(projectId: 'project'),
-          )
-          .toList();
+    test(
+      'persisted evaluation rejects invalid identity before repository access',
+      () async {
+        final repository = _FixedPipelineRepository(
+          StoredTransformPipeline(
+            projectId: 'project',
+            pipelineId: 'pipeline',
+            plan: singleSelectPlan(),
+            projectRevision: 4,
+          ),
+        );
+        final results = await _identityEngine()
+            .evaluatePersistedWithErrors(
+              repository: repository,
+              pipelineId: '',
+              expectedRevision: 0,
+              declaredInputs: const {},
+              context: _context(projectId: 'project'),
+            )
+            .toList();
 
-      expect(
-        (results.single as EngineFailed<TransformErrorPage>).failure.code,
-        'transform.pipelineIdentityInvalid',
-      );
-      expect(repository.loadCount, 0);
-    });
+        expect(
+          (results.single as EngineFailed<TransformErrorPage>).failure.code,
+          'transform.pipelineIdentityInvalid',
+        );
+        expect(repository.loadCount, 0);
+      },
+    );
 
     test('persisted evaluation rejects a different project identity', () async {
       final repository = _FixedPipelineRepository(
         StoredTransformPipeline(
           projectId: 'other-project',
           pipelineId: 'pipeline',
-          plan: _singleSelectPlan(),
+          plan: singleSelectPlan(),
           projectRevision: 4,
         ),
       );
@@ -215,47 +224,50 @@ void main() {
       expect(repository.loadCount, 1);
     });
 
-    test('persisted evaluation reports cancellation and deadline distinctly', () async {
-      final repository = _FixedPipelineRepository(
-        StoredTransformPipeline(
-          projectId: 'project',
-          pipelineId: 'pipeline',
-          plan: _singleSelectPlan(),
-          projectRevision: 4,
-        ),
-      );
-      final engine = _identityEngine();
-      final cancelled = await engine
-          .evaluatePersistedWithErrors(
-            repository: repository,
+    test(
+      'persisted evaluation reports cancellation and deadline distinctly',
+      () async {
+        final repository = _FixedPipelineRepository(
+          StoredTransformPipeline(
+            projectId: 'project',
             pipelineId: 'pipeline',
-            expectedRevision: 0,
-            declaredInputs: const {},
-            context: _context(
-              projectId: 'project',
-              cancellation: CancellationToken()..cancel(),
-            ),
-          )
-          .toList();
-      final expired = await engine
-          .evaluatePersistedWithErrors(
-            repository: repository,
-            pipelineId: 'pipeline',
-            expectedRevision: 0,
-            declaredInputs: const {},
-            context: _context(projectId: 'project', expired: true),
-          )
-          .toList();
+            plan: singleSelectPlan(),
+            projectRevision: 4,
+          ),
+        );
+        final engine = _identityEngine();
+        final cancelled = await engine
+            .evaluatePersistedWithErrors(
+              repository: repository,
+              pipelineId: 'pipeline',
+              expectedRevision: 0,
+              declaredInputs: const {},
+              context: _context(
+                projectId: 'project',
+                cancellation: CancellationToken()..cancel(),
+              ),
+            )
+            .toList();
+        final expired = await engine
+            .evaluatePersistedWithErrors(
+              repository: repository,
+              pipelineId: 'pipeline',
+              expectedRevision: 0,
+              declaredInputs: const {},
+              context: _context(projectId: 'project', expired: true),
+            )
+            .toList();
 
-      expect(
-        (cancelled.single as EngineFailed<TransformErrorPage>).failure.code,
-        'transform.cancelled',
-      );
-      expect(
-        (expired.single as EngineFailed<TransformErrorPage>).failure.code,
-        'transform.deadlineExceeded',
-      );
-    });
+        expect(
+          (cancelled.single as EngineFailed<TransformErrorPage>).failure.code,
+          'transform.cancelled',
+        );
+        expect(
+          (expired.single as EngineFailed<TransformErrorPage>).failure.code,
+          'transform.deadlineExceeded',
+        );
+      },
+    );
   });
 }
 
@@ -266,26 +278,6 @@ StructuredTransformationEngine _identityEngine() =>
             EngineResult<TransformErrorPageRecord>.success(inputs.single),
       },
     );
-
-TransformPlan _singleSelectPlan() => TransformPlan(
-  schemaVersion: 2,
-  revision: 0,
-  declaredInputs: const ['Source'],
-  steps: [
-    TransformStep.structured(
-      id: 'selected',
-      operator: 'selectColumns',
-      structuredArgs: {
-        'columnIds': ListTransformArgument([
-          const ScalarTransformArgument(TextValue('amount')),
-        ]),
-      },
-      inputRefs: const [
-        TransformInputRef(kind: TransformInputKind.source, id: 'Source'),
-      ],
-    ),
-  ],
-);
 
 TransformPlan _pipelineWithThreeSequentialSteps() {
   TransformInputRef input(String id) => TransformInputRef(
@@ -306,15 +298,12 @@ TransformPlan _pipelineWithThreeSequentialSteps() {
     schemaVersion: 2,
     revision: 0,
     declaredInputs: const ['Source'],
-    steps: [
-      step('one', 'Source'),
-      step('two', 'one'),
-      step('three', 'two'),
-    ],
+    steps: [step('one', 'Source'), step('two', 'one'), step('three', 'two')],
   );
 }
 
 QueryBatch _textBatch(String value) => QueryBatch(
+  partial: false,
   columns: const [
     QueryColumn(
       id: 'amount',
@@ -329,6 +318,7 @@ QueryBatch _textBatch(String value) => QueryBatch(
 );
 
 QueryBatch _maskedTextBatch() => QueryBatch(
+  partial: false,
   columns: const [
     QueryColumn(
       id: 'amount',
@@ -361,7 +351,8 @@ OperationContext _context({
   ),
 );
 
-final class _FixedPipelineRepository implements TransformPipelineRepositoryPort {
+final class _FixedPipelineRepository
+    implements TransformPipelineRepositoryPort {
   _FixedPipelineRepository(this.pipeline);
 
   final StoredTransformPipeline pipeline;

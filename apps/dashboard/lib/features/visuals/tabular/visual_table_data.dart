@@ -90,9 +90,11 @@ final class TableViewData {
             'columnId',
             'code',
           }).isNotEmpty ||
-          !const <String>{'rowIndex', 'columnId', 'code'}.every(
-            rawIssue.containsKey,
-          )) {
+          !const <String>{
+            'rowIndex',
+            'columnId',
+            'code',
+          }.every(rawIssue.containsKey)) {
         throw const FormatException('Table cell issue shape is invalid.');
       }
       final rowIndex = rawIssue['rowIndex'];

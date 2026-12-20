@@ -247,63 +247,66 @@ void main() {
       expect(output.partial, isTrue);
     });
 
-    test('join uses canonical numeric keys and keeps null matching explicit', () {
-      final left = _batch(
-        <QueryColumn>[
-          _column('key', 'Key', 'integer'),
-          _column('left-value', 'Left value', 'text'),
-        ],
-        <List<TypedValue>>[
-          <TypedValue>[const IntegerValue(1), const TextValue('one')],
-          <TypedValue>[const IntegerValue(2), const TextValue('two')],
-          <TypedValue>[const NullValue(), const TextValue('unknown')],
-        ],
-      );
-      final right = _batch(
-        <QueryColumn>[
-          _column('right-key', 'Key', 'decimal'),
-          _column('right-value', 'Value', 'text'),
-        ],
-        <List<TypedValue>>[
-          <TypedValue>[const DecimalValue('1'), const TextValue('matched')],
-          <TypedValue>[const NullValue(), const TextValue('null-key')],
-        ],
-      );
+    test(
+      'join uses canonical numeric keys and keeps null matching explicit',
+      () {
+        final left = _batch(
+          <QueryColumn>[
+            _column('key', 'Key', 'integer'),
+            _column('left-value', 'Left value', 'text'),
+          ],
+          <List<TypedValue>>[
+            <TypedValue>[const IntegerValue(1), const TextValue('one')],
+            <TypedValue>[const IntegerValue(2), const TextValue('two')],
+            <TypedValue>[const NullValue(), const TextValue('unknown')],
+          ],
+        );
+        final right = _batch(
+          <QueryColumn>[
+            _column('right-key', 'Key', 'decimal'),
+            _column('right-value', 'Value', 'text'),
+          ],
+          <List<TypedValue>>[
+            <TypedValue>[const DecimalValue('1'), const TextValue('matched')],
+            <TypedValue>[const NullValue(), const TextValue('null-key')],
+          ],
+        );
 
-      final unmatchedNull = _value(
-        NestedJoinAdvancedOperator.nestedJoin(
-          left,
-          right,
-          const NestedJoinSpec(
-            leftKeyIds: <String>['key'],
-            rightKeyIds: <String>['right-key'],
-            kind: JoinKind.left,
-            maxOutputRows: 10,
+        final unmatchedNull = _value(
+          NestedJoinAdvancedOperator.nestedJoin(
+            left,
+            right,
+            const NestedJoinSpec(
+              leftKeyIds: <String>['key'],
+              rightKeyIds: <String>['right-key'],
+              kind: JoinKind.left,
+              maxOutputRows: 10,
+            ),
+            _context(),
           ),
-          _context(),
-        ),
-      );
-      expect(unmatchedNull.rows.length, 3);
-      expect(unmatchedNull.rows[0].last, const TextValue('matched'));
-      expect(unmatchedNull.rows[2].last, isA<NullValue>());
-      expect(unmatchedNull.columns.last.nullable, isTrue);
+        );
+        expect(unmatchedNull.rows.length, 3);
+        expect(unmatchedNull.rows[0].last, const TextValue('matched'));
+        expect(unmatchedNull.rows[2].last, isA<NullValue>());
+        expect(unmatchedNull.columns.last.nullable, isTrue);
 
-      final matchedNull = _value(
-        NestedJoinAdvancedOperator.nestedJoin(
-          left,
-          right,
-          const NestedJoinSpec(
-            leftKeyIds: <String>['key'],
-            rightKeyIds: <String>['right-key'],
-            kind: JoinKind.left,
-            maxOutputRows: 10,
-            nullsEqual: true,
+        final matchedNull = _value(
+          NestedJoinAdvancedOperator.nestedJoin(
+            left,
+            right,
+            const NestedJoinSpec(
+              leftKeyIds: <String>['key'],
+              rightKeyIds: <String>['right-key'],
+              kind: JoinKind.left,
+              maxOutputRows: 10,
+              nullsEqual: true,
+            ),
+            _context(),
           ),
-          _context(),
-        ),
-      );
-      expect(matchedNull.rows[2].last, const TextValue('null-key'));
-    });
+        );
+        expect(matchedNull.rows[2].last, const TextValue('null-key'));
+      },
+    );
 
     test('join rejects incompatible key types and bounded output overflow', () {
       final integerKey = _batch(
@@ -354,76 +357,79 @@ void main() {
       );
     });
 
-    test('group creates an empty global aggregate and rejects invalid sums', () {
-      final empty = _batch(
-        <QueryColumn>[_column('amount', 'Amount', 'integer')],
-        <List<TypedValue>>[],
-      );
-      final global = _value(
-        GroupJoinAdvancedOperators.group(
-          empty,
-          const GroupSpec(
-            keyColumnIds: <String>[],
-            aggregates: <GroupAggregateSpec>[
-              GroupAggregateSpec(
-                output: OutputColumnSpec(
-                  id: 'rows',
-                  name: 'Rows',
-                  logicalType: 'integer',
-                ),
-                operation: 'countRows',
-              ),
-              GroupAggregateSpec(
-                output: OutputColumnSpec(
-                  id: 'total',
-                  name: 'Total',
-                  logicalType: 'integer',
-                ),
-                operation: 'sum',
-                sourceColumnId: 'amount',
-              ),
-            ],
-          ),
-          _context(),
-        ),
-      );
-      expect(global.rows, <List<TypedValue>>[
-        <TypedValue>[const IntegerValue(0), const NullValue()],
-      ]);
-
-      final text = _batch(
-        <QueryColumn>[_column('value', 'Value', 'text')],
-        <List<TypedValue>>[
-          <TypedValue>[const TextValue('not numeric')],
-        ],
-      );
-      expect(
-        _failureCode(
+    test(
+      'group creates an empty global aggregate and rejects invalid sums',
+      () {
+        final empty = _batch(<QueryColumn>[
+          _column('amount', 'Amount', 'integer'),
+        ], <List<TypedValue>>[]);
+        final global = _value(
           GroupJoinAdvancedOperators.group(
-            text,
+            empty,
             const GroupSpec(
               keyColumnIds: <String>[],
               aggregates: <GroupAggregateSpec>[
                 GroupAggregateSpec(
                   output: OutputColumnSpec(
+                    id: 'rows',
+                    name: 'Rows',
+                    logicalType: 'integer',
+                  ),
+                  operation: 'countRows',
+                ),
+                GroupAggregateSpec(
+                  output: OutputColumnSpec(
                     id: 'total',
                     name: 'Total',
-                    logicalType: 'text',
+                    logicalType: 'integer',
                   ),
                   operation: 'sum',
-                  sourceColumnId: 'value',
+                  sourceColumnId: 'amount',
                 ),
               ],
             ),
             _context(),
           ),
-        ),
-        'D04_TYPE_MISMATCH',
-      );
-    });
+        );
+        expect(global.rows, <List<TypedValue>>[
+          <TypedValue>[const IntegerValue(0), const NullValue()],
+        ]);
+
+        final text = _batch(
+          <QueryColumn>[_column('value', 'Value', 'text')],
+          <List<TypedValue>>[
+            <TypedValue>[const TextValue('not numeric')],
+          ],
+        );
+        expect(
+          _failureCode(
+            GroupJoinAdvancedOperators.group(
+              text,
+              const GroupSpec(
+                keyColumnIds: <String>[],
+                aggregates: <GroupAggregateSpec>[
+                  GroupAggregateSpec(
+                    output: OutputColumnSpec(
+                      id: 'total',
+                      name: 'Total',
+                      logicalType: 'text',
+                    ),
+                    operation: 'sum',
+                    sourceColumnId: 'value',
+                  ),
+                ],
+              ),
+              _context(),
+            ),
+          ),
+          'D04_TYPE_MISMATCH',
+        );
+      },
+    );
 
     test('append preserves source order, warnings, and partial state', () {
       final first = QueryBatch(
+        partial: false,
         columns: <QueryColumn>[_column('id', 'ID', 'integer')],
         rows: <List<TypedValue>>[
           <TypedValue>[const IntegerValue(2)],

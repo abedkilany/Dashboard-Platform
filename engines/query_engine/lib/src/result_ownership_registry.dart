@@ -21,9 +21,13 @@ final class ResultOwnershipRegistry {
     OperationContext context,
     String Function() newKey,
   ) {
-    _values.removeWhere((_, value) => !value.expiresAt.isAfter(DateTime.now().toUtc()));
-    if (_values.length >= 4096 || context.projectId == null ||
-        context.principalId == null || context.modelRevision == null) {
+    _values.removeWhere(
+      (_, value) => !value.expiresAt.isAfter(DateTime.now().toUtc()),
+    );
+    if (_values.length >= 4096 ||
+        context.projectId == null ||
+        context.principalId == null ||
+        context.modelRevision == null) {
       return _denied('result.ownership_capacity_exceeded');
     }
     final key = newKey();
@@ -61,7 +65,10 @@ final class ResultOwnershipRegistry {
       _values.removeWhere((_, ownership) => ownership.resultRef == ref);
 
   EngineResult<T> _denied<T>(String code) => EngineResult.failure(
-    EngineFailure(code: code, message: 'Current query result ownership is unavailable.'),
+    EngineFailure(
+      code: code,
+      message: 'Current query result ownership is unavailable.',
+    ),
   );
 }
 
@@ -80,7 +87,9 @@ mixin ResultOwnershipOperations implements ErrorAwareQueryResultsPort {
       );
     }
     return ownershipRegistry.retain(
-      resolved.value, context, ownershipRegistry.newKey,
+      resolved.value,
+      context,
+      ownershipRegistry.newKey,
     );
   }
 
@@ -91,8 +100,12 @@ mixin ResultOwnershipOperations implements ErrorAwareQueryResultsPort {
   ) async => ownershipRegistry.release(
     ownership,
     context,
-    (left, right) => left.length == right.length &&
-        List<bool>.generate(left.length, (i) => left[i] == right[i]).every((same) => same),
+    (left, right) =>
+        left.length == right.length &&
+        List<bool>.generate(
+          left.length,
+          (i) => left[i] == right[i],
+        ).every((same) => same),
   );
 }
 

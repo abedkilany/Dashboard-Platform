@@ -115,12 +115,15 @@ mixin _MParserValidation on _MParserStateBase {
   };
 
   bool _isSupportedAggregate(MExpression expression) => switch (expression) {
-    MFunctionCall(:final function, :final args) =>
-      switch ((function, args)) {
-        ('List.Sum' || 'List.Min' || 'List.Max' || 'List.Count', [MFieldReference()]) => true,
-        ('Table.RowCount', [MIdentifier(name: '_')]) => true,
-        _ => false,
-      },
+    MFunctionCall(:final function, :final args) => switch ((function, args)) {
+      (
+        'List.Sum' || 'List.Min' || 'List.Max' || 'List.Count',
+        [MFieldReference()],
+      ) =>
+        true,
+      ('Table.RowCount', [MIdentifier(name: '_')]) => true,
+      _ => false,
+    },
     _ => false,
   };
 
@@ -184,13 +187,18 @@ mixin _MParserValidation on _MParserStateBase {
         _validateExpressionShape(operand);
         break;
       case MFunctionCall(:final function, :final args, :final span):
-        final helper = (function == 'Splitter.SplitTextByDelimiter' && allowSplitter) ||
+        final helper =
+            (function == 'Splitter.SplitTextByDelimiter' && allowSplitter) ||
             (function == 'Combiner.CombineTextByDelimiter' && allowCombiner);
         if (helper) {
-          final expected = args.length == 1 ||
-              (args.length == 2 && args[1] is MIdentifier &&
+          final expected =
+              args.length == 1 ||
+              (args.length == 2 &&
+                  args[1] is MIdentifier &&
                   (args[1] as MIdentifier).name == 'QuoteStyle.None');
-          if (!expected || args.isEmpty || args[0] is! MLiteral ||
+          if (!expected ||
+              args.isEmpty ||
+              args[0] is! MLiteral ||
               (args[0] as MLiteral).kind != MLiteralKind.text) {
             _failAt(
               'operator.helperArgumentsUnsupported',

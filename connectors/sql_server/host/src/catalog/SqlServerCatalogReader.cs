@@ -128,7 +128,6 @@ internal static class SqlServerCatalogReader
         "bit" => "boolean",
         "tinyint" or "smallint" or "int" or "bigint" => "integer",
         "decimal" or "numeric" or "money" or "smallmoney" => "decimal",
-        "real" or "float" => "number",
         "char" or "nchar" or "varchar" or "nvarchar" or "text" or "ntext"
             or "uniqueidentifier" or "xml" => "text",
         "date" => "date",

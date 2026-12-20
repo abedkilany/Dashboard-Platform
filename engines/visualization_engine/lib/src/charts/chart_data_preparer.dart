@@ -65,7 +65,7 @@ final class ChartDataPreparer {
 
       if (_shouldSortDates(batch, spec, categoryIndex, points)) {
         final dateOnly =
-            batch.columns[categoryIndex].logicalType.toLowerCase() == 'date';
+            batch.columns[categoryIndex!].logicalType.toLowerCase() == 'date';
         if (points.any(
           (point) => dateOnly
               ? point.categoryValue is! DateOnlyValue

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'chart_geometry.dart';
 import 'chart_visual_model.dart';
@@ -195,18 +195,10 @@ void _drawLine(
 
 double _x(double value, ({double minimum, double maximum}) range, Rect plot) =>
     plot.left +
-    chartUnitFraction(
-          value,
-          minimum: range.minimum,
-          maximum: range.maximum,
-        ) *
+    chartUnitFraction(value, minimum: range.minimum, maximum: range.maximum) *
         plot.width;
 
 double _y(double value, ({double minimum, double maximum}) range, Rect plot) =>
     plot.bottom -
-    chartUnitFraction(
-          value,
-          minimum: range.minimum,
-          maximum: range.maximum,
-        ) *
+    chartUnitFraction(value, minimum: range.minimum, maximum: range.maximum) *
         plot.height;

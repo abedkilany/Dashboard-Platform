@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Paints the bounded built-in declarative mark profile. No code is evaluated.
 abstract final class DeclarativeVisualPainter {

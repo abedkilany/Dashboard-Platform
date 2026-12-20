@@ -21,9 +21,7 @@ final class AdvancedVisualPresentationState {
         rawWarnings.length > 32 ||
         rawWarnings.any(
           (warning) =>
-              warning is! String ||
-              warning.isEmpty ||
-              warning.length > 256,
+              warning is! String || warning.isEmpty || warning.length > 256,
         )) {
       throw const FormatException('Invalid advanced visual warnings.');
     }

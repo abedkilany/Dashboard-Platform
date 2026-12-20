@@ -92,8 +92,9 @@ abstract final class PivotAdvancedOperators {
           );
         }
         final valueBytes = AdvancedBudgetSupport.estimateValueBytes(value);
-        final maxWorkingBytes =
-            AdvancedBudgetSupport.effectiveMaxBytes(context);
+        final maxWorkingBytes = AdvancedBudgetSupport.effectiveMaxBytes(
+          context,
+        );
         if (workingBytes > maxWorkingBytes - valueBytes * 2) {
           AdvancedOperatorSupport.fail(
             'D04_BUDGET_EXCEEDED',

@@ -1,12 +1,15 @@
-import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/transformation_engine.dart';
 
-MQueryEvaluator profileEvaluator({MTableOperatorResolver? resolver}) => MQueryEvaluator(
-  validateInput: (input, context) => EngineResult<QueryBatch>.success(input),
-  resolveTableCall: resolver ?? (call, context) {
-    throw StateError('Unexpected M table resolver call.');
-  },
-);
+MQueryEvaluator profileEvaluator({MTableOperatorResolver? resolver}) =>
+    MQueryEvaluator(
+      validateInput: (input, context) =>
+          EngineResult<QueryBatch>.success(input),
+      resolveTableCall:
+          resolver ??
+          (call, context) {
+            throw StateError('Unexpected M table resolver call.');
+          },
+    );
 
 ErrorAwareResultPage profileErrorPage() => ErrorAwareResultPage(
   maskedBatch: QueryBatch(
@@ -60,17 +63,18 @@ QualityReportResult profileQualityResult() => QualityReportResult(
   issuesTruncated: false,
 );
 
-OperationContext profileContext({CancellationToken? cancellation}) => OperationContext(
-  correlationId: 'm-profile-test',
-  cancellation: cancellation ?? CancellationToken(),
-  deadline: DateTime.utc(2030),
-  budget: const ExecutionBudget(
-    maxRows: 100,
-    maxBytes: 4096,
-    timeout: Duration(seconds: 10),
-    maxConcurrency: 1,
-  ),
-);
+OperationContext profileContext({CancellationToken? cancellation}) =>
+    OperationContext(
+      correlationId: 'm-profile-test',
+      cancellation: cancellation ?? CancellationToken(),
+      deadline: DateTime.utc(2030),
+      budget: const ExecutionBudget(
+        maxRows: 100,
+        maxBytes: 4096,
+        timeout: Duration(seconds: 10),
+        maxConcurrency: 1,
+      ),
+    );
 
 final class RecordingQualityPort implements QualityReportTransformationPort {
   RecordingQualityPort(this.value)

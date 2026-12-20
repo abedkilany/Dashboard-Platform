@@ -374,7 +374,8 @@ final class DateTimeValue extends TypedValue {
 
 /// Calendar date without a time or timezone. The ISO value is validated at
 /// construction and retained byte-for-byte as its canonical representation.
-final class DateOnlyValue extends TypedValue implements Comparable<DateOnlyValue> {
+final class DateOnlyValue extends TypedValue
+    implements Comparable<DateOnlyValue> {
   DateOnlyValue(this.value) {
     final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(value);
     if (match == null) throw ArgumentError.value(value, 'value');
@@ -393,7 +394,8 @@ final class DateOnlyValue extends TypedValue implements Comparable<DateOnlyValue
   int compareTo(DateOnlyValue other) => value.compareTo(other.value);
 
   @override
-  bool operator ==(Object other) => other is DateOnlyValue && value == other.value;
+  bool operator ==(Object other) =>
+      other is DateOnlyValue && value == other.value;
 
   @override
   int get hashCode => value.hashCode;
@@ -401,11 +403,11 @@ final class DateOnlyValue extends TypedValue implements Comparable<DateOnlyValue
 
 /// Time of day without a date or timezone. Fractional seconds retain up to
 /// nine digits so storage and transport do not truncate source precision.
-final class TimeOnlyValue extends TypedValue implements Comparable<TimeOnlyValue> {
+final class TimeOnlyValue extends TypedValue
+    implements Comparable<TimeOnlyValue> {
   TimeOnlyValue(this.value) {
-    final match = RegExp(
-      r'^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?$',
-    ).firstMatch(value);
+    final match = RegExp(r'^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?$')
+        .firstMatch(value);
     if (match == null ||
         int.parse(match.group(1)!) > 23 ||
         int.parse(match.group(2)!) > 59 ||

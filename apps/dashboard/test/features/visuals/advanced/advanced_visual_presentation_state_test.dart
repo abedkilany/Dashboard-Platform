@@ -3,24 +3,27 @@ import 'package:test/test.dart';
 
 void main() {
   group('advanced visual presentation state', () {
-    test('partial empty results stay incomplete and retain visible warnings', () {
-      final state = AdvancedVisualPresentationState.decode(
-        rawState: 'partial',
-        rawWarnings: const <Object?>[
-          'More pages may be available.',
-          'Null coordinates were omitted.',
-        ],
-        pointCount: 0,
-      );
+    test(
+      'partial empty results stay incomplete and retain visible warnings',
+      () {
+        final state = AdvancedVisualPresentationState.decode(
+          rawState: 'partial',
+          rawWarnings: const <Object?>[
+            'More pages may be available.',
+            'Null coordinates were omitted.',
+          ],
+          pointCount: 0,
+        );
 
-      expect(state.isPartial, isTrue);
-      expect(state.emptyMessage, contains('Partial result'));
-      expect(state.emptyMessage, contains('No complete visual points'));
-      expect(
-        state.warningSummary,
-        'More pages may be available. Null coordinates were omitted.',
-      );
-    });
+        expect(state.isPartial, isTrue);
+        expect(state.emptyMessage, contains('Partial result'));
+        expect(state.emptyMessage, contains('No complete visual points'));
+        expect(
+          state.warningSummary,
+          'More pages may be available. Null coordinates were omitted.',
+        );
+      },
+    );
 
     test('complete zero-point results receive an explicit empty message', () {
       final state = AdvancedVisualPresentationState.decode(

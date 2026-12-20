@@ -13,9 +13,12 @@ const _generation = SourceGenerationStamp(
   profileRevision: 2,
   sourceId: 'source-1',
 );
-const _credential = CredentialReference(id: 'credential-ref-1', providerId: 'web_api');
-const _base = Uri(scheme: 'https', host: 'api.example.test', path: '/v1');
-const _aliases = <String, Uri>{'sales': _base};
+const _credential = CredentialReference(
+  id: 'credential-ref-1',
+  providerId: 'web_api',
+);
+final _base = Uri(scheme: 'https', host: 'api.example.test', path: '/v1');
+final _aliases = <String, Uri>{'sales': _base};
 const _routes = <String, Map<String, String>>{
   'sales': <String, String>{'orders': 'orders/list'},
 };
@@ -29,7 +32,7 @@ OperationContext _context() => OperationContext(
   sourceScope: const <String>['source-1'],
 );
 
-ApiExecutionAuthority _lease() => const ApiExecutionAuthority(
+ApiExecutionAuthority _lease() => ApiExecutionAuthority(
   profileId: 'profile-1',
   providerId: 'web_api',
   generation: _generation,
@@ -39,45 +42,50 @@ ApiExecutionAuthority _lease() => const ApiExecutionAuthority(
 );
 
 void main() {
-  test('re-authorizes each same-origin redirect and returns bounded bytes', () async {
-    final transport = _FakeTransport(<ApiTransportResponse>[
-      ApiTransportResponse(
-        statusCode: 302,
-        body: const Stream<List<int>>.empty(),
-        redirectLocation: Uri.parse('https://api.example.test/v1/orders/list?cursor=opaque'),
-      ),
-      ApiTransportResponse(
-        statusCode: 200,
-        body: Stream<List<int>>.value(<int>[1, 2, 3]),
-        declaredBytes: 3,
-      ),
-    ]);
-    final authority = _FakeAuthority();
-    final executor = AuthenticatedApiExecutor(
-      authority: authority,
-      transport: transport,
-    );
+  test(
+    're-authorizes each same-origin redirect and returns bounded bytes',
+    () async {
+      final transport = _FakeTransport(<ApiTransportResponse>[
+        ApiTransportResponse(
+          statusCode: 302,
+          body: const Stream<List<int>>.empty(),
+          redirectLocation: Uri.parse(
+            'https://api.example.test/v1/orders/list?cursor=opaque',
+          ),
+        ),
+        ApiTransportResponse(
+          statusCode: 200,
+          body: Stream<List<int>>.value(<int>[1, 2, 3]),
+          declaredBytes: 3,
+        ),
+      ]);
+      final authority = _FakeAuthority();
+      final executor = AuthenticatedApiExecutor(
+        authority: authority,
+        transport: transport,
+      );
 
-    final response = await executor.get(
-      profileId: 'profile-1',
-      request: const ApiRouteRequest(alias: 'sales', routeId: 'orders'),
-      aliases: _aliases,
-      routePaths: _routes,
-      context: _context(),
-      maxResponseBytes: 3,
-    );
+      final response = await executor.get(
+        profileId: 'profile-1',
+        request: const ApiRouteRequest(alias: 'sales', routeId: 'orders'),
+        aliases: _aliases,
+        routePaths: _routes,
+        context: _context(),
+        maxResponseBytes: 3,
+      );
 
-    expect(response.statusCode, 200);
-    expect(response.bytes, <int>[1, 2, 3]);
-    expect(transport.uris, <Uri>[
-      Uri.parse('https://api.example.test/v1/orders/list?limit=1000'),
-      Uri.parse('https://api.example.test/v1/orders/list?cursor=opaque'),
-    ]);
-    // Initial authorization plus a pre-send and post-read check per response.
-    expect(authority.validations, 5);
-    expect(transport.credentials, everyElement(_credential));
-    expect(transport.generations, everyElement(_generation));
-  });
+      expect(response.statusCode, 200);
+      expect(response.bytes, <int>[1, 2, 3]);
+      expect(transport.uris, <Uri>[
+        Uri.parse('https://api.example.test/v1/orders/list?limit=1000'),
+        Uri.parse('https://api.example.test/v1/orders/list?cursor=opaque'),
+      ]);
+      // Initial authorization plus a pre-send and post-read check per response.
+      expect(authority.validations, 5);
+      expect(transport.credentials, everyElement(_credential));
+      expect(transport.generations, everyElement(_generation));
+    },
+  );
 
   test('rejects cross-origin redirect before sending it', () async {
     final transport = _FakeTransport(<ApiTransportResponse>[

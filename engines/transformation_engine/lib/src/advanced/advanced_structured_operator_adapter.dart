@@ -7,7 +7,6 @@ import 'advanced_error_page_support.dart';
 import 'advanced_group_join_operators.dart';
 import 'advanced_nested_join_operator.dart';
 import 'advanced_operator_specs.dart';
-import 'advanced_operator_support.dart';
 import 'advanced_pivot_operators.dart';
 import 'advanced_split_operator.dart';
 import 'advanced_unpivot_operator.dart';
@@ -230,15 +229,14 @@ abstract final class AdvancedStructuredOperatorAdapter {
     final leftKeys = args.textList('leftKeyIds');
     final rightKeys = args.textList('rightKeyIds');
     final kindName = args.text('kind');
-    if (kindName == 'full') {
-      return AdvancedErrorPageSupport.failure('transform.operator_unsupported');
-    }
     final kind = _enumValue(kindName, const <String, JoinKind>{
       'inner': JoinKind.inner,
       'left': JoinKind.left,
+      'right': JoinKind.right,
+      'full': JoinKind.full,
     });
-    final keyIds = <String>{...leftKeys, ...rightKeys};
-    if (_hasIssue(inputs[0], keyIds) || _hasIssue(inputs[1], keyIds)) {
+    if (_hasIssue(inputs[0], leftKeys.toSet()) ||
+        _hasIssue(inputs[1], rightKeys.toSet())) {
       return AdvancedErrorPageSupport.failure(
         'transform.error_side_channel_required',
       );
@@ -265,24 +263,30 @@ abstract final class AdvancedStructuredOperatorAdapter {
       nullsEqual: args.boolean('nullsEqual'),
       rightNamePrefix: args.text('rightNamePrefix'),
     );
+    final hasIssues = inputs.any((page) => page.issues.isNotEmpty);
+    final maxPairs = AdvancedBudgetSupport.effectiveMaxBytes(context) ~/ 40;
+    final rowPairs = <(int?, int?)>[];
     final result = NestedJoinAdvancedOperator.nestedJoin(
       left,
       right,
       spec,
       context,
+      onOutputRow: hasIssues
+          ? (left, right) {
+              if (rowPairs.length < maxPairs) rowPairs.add((left, right));
+            }
+          : null,
     );
     if (result case EngineFailed<QueryBatch>()) {
       return AdvancedErrorPageSupport.fromResult(result);
     }
     final output = (result as EngineSuccess<QueryBatch>).value;
-    if (inputs[0].issues.isEmpty && inputs[1].issues.isEmpty) {
+    if (!hasIssues) {
       return _checkedOutput(output, const <AdvancedCellIssue>[], context);
     }
-    if (output.rows.length >
-        AdvancedBudgetSupport.effectiveMaxBytes(context) ~/ 40) {
+    if (output.rows.length > maxPairs) {
       return AdvancedErrorPageSupport.failure('transform.error_page_budget');
     }
-    final rowPairs = _joinRowPairs(left, right, spec);
     if (rowPairs.length != output.rows.length) {
       return AdvancedErrorPageSupport.failure('transform.error_issue_mapping');
     }
@@ -551,47 +555,6 @@ abstract final class AdvancedStructuredOperatorAdapter {
       }
     }
     return true;
-  }
-
-  static List<(int, int?)> _joinRowPairs(
-    QueryBatch left,
-    QueryBatch right,
-    NestedJoinSpec spec,
-  ) {
-    final leftIndexes = spec.leftKeyIds
-        .map((id) => left.columns.indexWhere((column) => column.id == id))
-        .toList();
-    final rightIndexes = spec.rightKeyIds
-        .map((id) => right.columns.indexWhere((column) => column.id == id))
-        .toList();
-    final rightIndex = <String, List<int>>{};
-    for (var index = 0; index < right.rows.length; index++) {
-      final key = AdvancedOperatorSupport.joinKey(
-        right.rows[index],
-        rightIndexes,
-        spec.nullsEqual,
-      );
-      if (key != null) rightIndex.putIfAbsent(key, () => <int>[]).add(index);
-    }
-    final pairs = <(int, int?)>[];
-    for (var leftIndex = 0; leftIndex < left.rows.length; leftIndex++) {
-      final key = AdvancedOperatorSupport.joinKey(
-        left.rows[leftIndex],
-        leftIndexes,
-        spec.nullsEqual,
-      );
-      final matches = key == null
-          ? const <int>[]
-          : (rightIndex[key] ?? const <int>[]);
-      if (matches.isEmpty) {
-        if (spec.kind == JoinKind.left) pairs.add((leftIndex, null));
-      } else {
-        for (final rightIndexValue in matches) {
-          pairs.add((leftIndex, rightIndexValue));
-        }
-      }
-    }
-    return pairs;
   }
 
   static T _enumValue<T>(String value, Map<String, T> allowed) {

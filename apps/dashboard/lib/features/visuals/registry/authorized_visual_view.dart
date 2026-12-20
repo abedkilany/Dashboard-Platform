@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Revalidates every D03 result reference before rendering and while visible.
 /// This gate accepts only a current AuthorizedVisualData envelope; VisualData
@@ -65,17 +65,15 @@ final class _AuthorizedVisualViewState extends State<AuthorizedVisualView> {
   void _watchRevocations() {
     _revocations?.cancel();
     try {
-      _revocations = widget.resultsPort
-          .watchRevocations(widget.context)
-          .listen(
-            (event) {
-              final refs = widget.data?.results ?? const <QueryResultRef>[];
-              if (refs.any((ref) => ref.value == event.ref.value)) {
-                _hideCurrentVisual();
-              }
-            },
-            onError: (_) => _hideCurrentVisual(),
-          );
+      _revocations = widget.resultsPort.watchRevocations(widget.context).listen(
+        (event) {
+          final refs = widget.data?.results ?? const <QueryResultRef>[];
+          if (refs.any((ref) => ref.value == event.ref.value)) {
+            _hideCurrentVisual();
+          }
+        },
+        onError: (_) => _hideCurrentVisual(),
+      );
     } catch (_) {
       _hideCurrentVisual();
     }

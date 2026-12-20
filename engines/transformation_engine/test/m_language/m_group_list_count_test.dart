@@ -2,7 +2,6 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_parser.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_transform_plan_compiler.dart';
 import 'package:dashboard_transformation_engine/src/pipeline/structured_transformation_engine.dart';
-import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -16,8 +15,12 @@ void main() {
       ).compile(parsed.query!, revision: 1);
 
       expect(compiled.isSuccess, isTrue);
-      final aggregate = (compiled.plan!.steps.single.structuredArgs['aggregates']!
-          as ListTransformArgument).values.single as RecordTransformArgument;
+      final aggregate =
+          (compiled.plan!.steps.single.structuredArgs['aggregates']!
+                      as ListTransformArgument)
+                  .values
+                  .single
+              as RecordTransformArgument;
       expect(
         (aggregate.fields['operation'] as ScalarTransformArgument).value,
         const TextValue('countListItems'),
@@ -28,6 +31,7 @@ void main() {
       );
 
       final input = QueryBatch(
+        partial: false,
         columns: const [
           QueryColumn(
             id: 'team-id',
@@ -69,7 +73,5 @@ void main() {
       final output = (results.single as EngineSuccess<QueryBatch>).value;
       expect(output.rows.single.last, const IntegerValue(2));
     });
-
-
   });
 }

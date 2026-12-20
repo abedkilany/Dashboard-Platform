@@ -34,5 +34,6 @@ final class SqliteReadOnlyPolicy {
 final class InvalidSqlitePath implements Exception {
   const InvalidSqlitePath();
   @override
-  String toString() => 'SQLite database path must be a plain path without URI options';
+  String toString() =>
+      'SQLite database path must be a plain path without URI options';
 }

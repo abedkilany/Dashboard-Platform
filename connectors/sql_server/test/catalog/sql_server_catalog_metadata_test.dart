@@ -52,6 +52,11 @@ void main() {
       final unknown = SqlServerTypeMapper.map(providerType: 'hierarchyid');
       expect(unknown.supported, isFalse);
       expect(unknown.logicalType, 'unsupported:hierarchyid');
+      for (final providerType in ['float', 'real']) {
+        final unsupported = SqlServerTypeMapper.map(providerType: providerType);
+        expect(unsupported.supported, isFalse);
+        expect(unsupported.logicalType, 'unsupported:$providerType');
+      }
     });
 
     test('rejects invalid precision metadata and excessive pages', () {

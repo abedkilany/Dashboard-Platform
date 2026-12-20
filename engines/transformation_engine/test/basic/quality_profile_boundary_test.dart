@@ -140,7 +140,10 @@ void main() {
     );
     expect(report.columns.single.minimum, const IntegerValue(1));
     expect(report.columns.single.maximum, const IntegerValue(2));
-    expect(report.columns.single.average, const DecimalValue('1.666666666666666667'));
+    expect(
+      report.columns.single.average,
+      const DecimalValue('1.666666666666666667'),
+    );
 
     final halfEven = BasicDistinctQuality.analyzeQuality(
       input: batch(
@@ -192,7 +195,9 @@ void main() {
   test('F033 does not count masked error nulls as valid or null values', () {
     final input = batch(
       columns: integerColumn,
-      rows: const <List<TypedValue>>[<TypedValue>[NullValue()]],
+      rows: const <List<TypedValue>>[
+        <TypedValue>[NullValue()],
+      ],
     );
     final report = BasicDistinctQuality.analyzeQuality(
       input: input,

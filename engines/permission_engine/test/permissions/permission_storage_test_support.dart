@@ -64,8 +64,10 @@ final class PermissionTestProfiles implements ConnectionProfilePort {
   ) async => throw UnimplementedError();
 
   @override
-  Future<List<ConnectionProfile>> list(OperationContext context) async =>
-      items.values.where((profile) => profile.projectId == context.projectId).toList();
+  Future<List<ConnectionProfile>> list(OperationContext context) async => items
+      .values
+      .where((profile) => profile.projectId == context.projectId)
+      .toList();
 
   @override
   Future<void> delete(

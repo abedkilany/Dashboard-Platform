@@ -1,7 +1,8 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../registry/authorized_visual_view.dart';
+import '../registry/registered_authorized_visual_view.dart';
 import 'visual_matrix_data.dart';
 import 'visual_state_panel.dart';
 
@@ -39,10 +40,73 @@ final class VisualMatrixTable extends StatelessWidget {
     data: data,
     resultsPort: resultsPort,
     context: this.context,
-    builder: (context, visualData) => _buildAuthorizedMatrix(visualData),
+    builder: (_, visualData) => _MatrixPayload(
+      data: visualData,
+      rowFormat: rowFormat,
+      columnFormat: columnFormat,
+      valueFormat: valueFormat,
+      locale: locale,
+      formatValue: formatValue,
+    ),
   );
+}
 
-  Widget _buildAuthorizedMatrix(VisualData visualData) {
+final class RegisteredVisualMatrix extends StatelessWidget {
+  const RegisteredVisualMatrix({
+    required this.results,
+    required this.visuals,
+    required this.operation,
+    required this.reference,
+    required this.valueFormat,
+    required this.locale,
+    required this.formatValue,
+    super.key,
+  });
+
+  final ErrorAwareQueryResultsPort results;
+  final RegisteredVisualizationPort visuals;
+  final OperationContext operation;
+  final RegisteredVisualRef reference;
+  final FormatSpec valueFormat;
+  final LocaleTag locale;
+  final MatrixCellFormatter formatValue;
+
+  @override
+  Widget build(BuildContext context) => RegisteredAuthorizedVisualView(
+    resultsPort: results,
+    visualPort: visuals,
+    context: operation,
+    visual: reference,
+    builder: (_, lease, _) => _MatrixPayload(
+      data: lease.data,
+      rowFormat: FormatSpec(schemaVersion: 1, fields: const {}),
+      columnFormat: FormatSpec(schemaVersion: 1, fields: const {}),
+      valueFormat: valueFormat,
+      locale: locale,
+      formatValue: formatValue,
+    ),
+  );
+}
+
+final class _MatrixPayload extends StatelessWidget {
+  const _MatrixPayload({
+    required this.data,
+    required this.rowFormat,
+    required this.columnFormat,
+    required this.valueFormat,
+    required this.locale,
+    required this.formatValue,
+  });
+  final VisualData data;
+  final FormatSpec rowFormat;
+  final FormatSpec columnFormat;
+  final FormatSpec valueFormat;
+  final LocaleTag locale;
+  final MatrixCellFormatter formatValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final visualData = data;
     if (visualData.fields['state'] == 'partial' ||
         visualData.fields['complete'] == false) {
       final rawIssues = visualData.fields['issues'];

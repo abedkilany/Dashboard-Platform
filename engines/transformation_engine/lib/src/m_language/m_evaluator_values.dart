@@ -123,6 +123,8 @@ final class MExecutionResult {
   QueryBatch? get batch => page?.batch;
   List<TransformCellIssue> get issues => page?.issues ?? const [];
   final List<MParseDiagnostic> diagnostics;
+  MParseDiagnostic? get diagnostic =>
+      diagnostics.isEmpty ? null : diagnostics.first;
   bool get isSuccess =>
       diagnostics.isEmpty && (batch != null || qualityReport != null);
 }

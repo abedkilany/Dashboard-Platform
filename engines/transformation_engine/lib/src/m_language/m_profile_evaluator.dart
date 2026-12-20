@@ -38,7 +38,7 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntime {
     final additionalAggregates = call.args.length > 1 ? call.args[1] : null;
     if (additionalAggregates != null &&
         !(additionalAggregates is MLiteral &&
-                additionalAggregates.kind == MLiteralKind.nullValue) &&
+            additionalAggregates.kind == MLiteralKind.nullValue) &&
         !(additionalAggregates is MList &&
             additionalAggregates.values.isEmpty)) {
       return _profileFailure(
@@ -60,8 +60,7 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntime {
       }
       selectedNames = <String>[];
       for (final expression in explicitColumns.values) {
-        if (expression is! MLiteral ||
-            expression.kind != MLiteralKind.text) {
+        if (expression is! MLiteral || expression.kind != MLiteralKind.text) {
           return _profileFailure(
             'runtime.profileColumnNameRequired',
             expression.span,
@@ -151,7 +150,9 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntime {
       columnIds.addAll(columns.map((column) => column.id));
     } else {
       for (final name in selectedNames) {
-        final matching = columns.where((column) => column.name == name).toList();
+        final matching = columns
+            .where((column) => column.name == name)
+            .toList();
         if (matching.length != 1) {
           return _profileFailure('runtime.profileColumnUnknown', call.span);
         }
@@ -179,8 +180,10 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntime {
       return switch (result) {
         EngineSuccess<QualityReportResult>(:final value) =>
           MExecutionResult.qualityReportSuccess(value),
-        EngineFailed<QualityReportResult>(:final failure) =>
-          _profileFailure(failure.code, call.span),
+        EngineFailed<QualityReportResult>(:final failure) => _profileFailure(
+          failure.code,
+          call.span,
+        ),
       };
     } on OperationCancelled {
       return _profileFailure('runtime.cancelled', call.span);
@@ -199,8 +202,10 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntime {
         matches.single != query.bindings.last ||
         query.result is! MIdentifier ||
         (query.result as MIdentifier).name != matches.single.name) {
-      return _profileFailure('runtime.profileMustBeTerminal', profile.span)
-          .diagnostic!;
+      return _profileFailure(
+        'runtime.profileMustBeTerminal',
+        profile.span,
+      ).diagnostic!;
     }
     final known = <String>{'Source'};
     var calls = 0;
@@ -208,7 +213,10 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntime {
       if (identical(binding, matches.single)) {
         calls++;
         if (calls > 256) {
-          return _profileFailure('runtime.operatorLimit', binding.span).diagnostic!;
+          return _profileFailure(
+            'runtime.operatorLimit',
+            binding.span,
+          ).diagnostic!;
         }
         final source = profile.args.first as MIdentifier;
         if (!known.contains(source.name)) {
@@ -250,10 +258,7 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntime {
               }
             },
           );
-          final references = _validateProfileReferences(
-            binding.value,
-            known,
-          );
+          final references = _validateProfileReferences(binding.value, known);
           if (references != null) return references;
           known.add(binding.name);
           break;
@@ -275,7 +280,8 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntime {
         _profileFailure('runtime.identifierUnknown', span).diagnostic;
     switch (expression) {
       case MIdentifier(:final name, :final span):
-        if (!known.contains(name) && !_isBuiltInIdentifier(name)) return fail(span);
+        if (!known.contains(name) && !_isBuiltInIdentifier(name))
+          return fail(span);
         break;
       case MTableCall(:final args):
         for (final argument in args) {
@@ -332,14 +338,12 @@ base mixin _MEvaluatorProfile on _MEvaluatorRuntime {
     return profileBindings.single.value as MTableCall;
   }
 
-  MExecutionResult _profileFailure(
-    String code,
-    MSourceSpan span,
-  ) => MExecutionResult.failure(
-    MParseDiagnostic(
-      code: code,
-      message: 'M quality profiling could not be completed safely.',
-      span: span,
-    ),
-  );
+  MExecutionResult _profileFailure(String code, MSourceSpan span) =>
+      MExecutionResult.failure(
+        MParseDiagnostic(
+          code: code,
+          message: 'M quality profiling could not be completed safely.',
+          span: span,
+        ),
+      );
 }

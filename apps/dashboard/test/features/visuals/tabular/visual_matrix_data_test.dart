@@ -27,9 +27,13 @@ VisualData _matrixData({
             <TypedValue>[DecimalValue('12.5')],
           ],
     if (includeTotals)
-      'rowTotals': empty ? const <TypedValue>[] : const <TypedValue>[DecimalValue('12.5')],
+      'rowTotals': empty
+          ? const <TypedValue>[]
+          : const <TypedValue>[DecimalValue('12.5')],
     if (includeTotals)
-      'columnTotals': empty ? const <TypedValue>[] : const <TypedValue>[DecimalValue('12.5')],
+      'columnTotals': empty
+          ? const <TypedValue>[]
+          : const <TypedValue>[DecimalValue('12.5')],
     if (includeTotals)
       'grandTotal': empty ? const NullValue() : const DecimalValue('12.5'),
     'aggregation': 'sum',
@@ -49,17 +53,20 @@ void main() {
       expect(result.grandTotal, const DecimalValue('12.5'));
     });
 
-    test('accepts an explicit empty matrix without totals for absent groups', () {
-      final result = MatrixViewData.fromVisualData(
-        _matrixData(state: 'empty', empty: true),
-      );
+    test(
+      'accepts an explicit empty matrix without totals for absent groups',
+      () {
+        final result = MatrixViewData.fromVisualData(
+          _matrixData(state: 'empty', empty: true),
+        );
 
-      expect(result.complete, isTrue);
-      expect(result.rowHeaders, isEmpty);
-      expect(result.columnHeaders, isEmpty);
-      expect(result.rowTotals, isEmpty);
-      expect(result.grandTotal, const NullValue());
-    });
+        expect(result.complete, isTrue);
+        expect(result.rowHeaders, isEmpty);
+        expect(result.columnHeaders, isEmpty);
+        expect(result.rowTotals, isEmpty);
+        expect(result.grandTotal, const NullValue());
+      },
+    );
 
     test('rejects partial data that could expose misleading totals', () {
       expect(

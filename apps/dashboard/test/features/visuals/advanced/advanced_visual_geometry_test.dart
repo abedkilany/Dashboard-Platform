@@ -9,19 +9,11 @@ void main() {
         0.5,
       );
       expect(
-        advancedVisualUnitFraction(
-          1e308,
-          minimum: -1e308,
-          maximum: 1e308,
-        ),
+        advancedVisualUnitFraction(1e308, minimum: -1e308, maximum: 1e308),
         1,
       );
       expect(
-        advancedVisualUnitFraction(
-          -1e308,
-          minimum: -1e308,
-          maximum: 1e308,
-        ),
+        advancedVisualUnitFraction(-1e308, minimum: -1e308, maximum: 1e308),
         0,
       );
     });

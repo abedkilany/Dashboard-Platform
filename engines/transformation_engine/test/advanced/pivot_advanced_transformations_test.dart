@@ -161,53 +161,50 @@ void main() {
       );
     });
 
-    test(
-      'pivot sorts typed values and preserves missing cells as null',
-      () {
-        final input = _batch(
-          <QueryColumn>[
-            _column('region', 'Region', 'text'),
-            _column('period', 'Period', 'integer'),
-            _column('amount', 'Amount', 'integer'),
+    test('pivot sorts typed values and preserves missing cells as null', () {
+      final input = _batch(
+        <QueryColumn>[
+          _column('region', 'Region', 'text'),
+          _column('period', 'Period', 'integer'),
+          _column('amount', 'Amount', 'integer'),
+        ],
+        <List<TypedValue>>[
+          <TypedValue>[
+            const TextValue('South'),
+            const IntegerValue(2),
+            const IntegerValue(20),
           ],
-          <List<TypedValue>>[
-            <TypedValue>[
-              const TextValue('South'),
-              const IntegerValue(2),
-              const IntegerValue(20),
-            ],
-            <TypedValue>[
-              const TextValue('North'),
-              const IntegerValue(1),
-              const IntegerValue(10),
-            ],
+          <TypedValue>[
+            const TextValue('North'),
+            const IntegerValue(1),
+            const IntegerValue(10),
           ],
-        );
-        final output = _value(
-          PivotAdvancedOperators.pivot(
-            input,
-            const PivotSpec(
-              keyColumnIds: <String>['region'],
-              pivotColumnId: 'period',
-              valueColumnId: 'amount',
-              maxPivotColumns: 2,
-            ),
-            _context(),
+        ],
+      );
+      final output = _value(
+        PivotAdvancedOperators.pivot(
+          input,
+          const PivotSpec(
+            keyColumnIds: <String>['region'],
+            pivotColumnId: 'period',
+            valueColumnId: 'amount',
+            maxPivotColumns: 2,
           ),
-        );
+          _context(),
+        ),
+      );
 
-        expect(
-          output.rows.map((row) => row.map(_describe).toList()).toList(),
-          <List<String>>[
-            <String>['text:North', 'int:10', 'null'],
-            <String>['text:South', 'null', 'int:20'],
-          ],
-        );
-        expect(output.columns[1].name, 'Period=1');
-        expect(output.columns[2].name, 'Period=2');
-        expect(output.columns[1].id, isNot(output.columns[2].id));
-      },
-    );
+      expect(
+        output.rows.map((row) => row.map(_describe).toList()).toList(),
+        <List<String>>[
+          <String>['text:North', 'int:10', 'null'],
+          <String>['text:South', 'null', 'int:20'],
+        ],
+      );
+      expect(output.columns[1].name, 'Period=1');
+      expect(output.columns[2].name, 'Period=2');
+      expect(output.columns[1].id, isNot(output.columns[2].id));
+    });
 
     test('pivot rejects untyped aggregates and enforces output column cap', () {
       final input = _batch(

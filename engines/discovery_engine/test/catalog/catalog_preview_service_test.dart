@@ -30,57 +30,61 @@ void main() {
       );
     });
 
-    test('fails closed when the D03 authorize function is not injected',
-        () async {
-      final results = await _service()
-          .previewAuthorized(
-            profileId: 'profile-1',
-            generation: testGeneration,
-            session: const SessionRef('session-1'),
-            databaseId: 'database-1',
-            tableId: 'table-1',
-            projection: _projection,
-            page: const PageRequest(limit: 10),
-            context: testContext(),
-          )
-          .toList();
+    test(
+      'fails closed when the D03 authorize function is not injected',
+      () async {
+        final results = await _service()
+            .previewAuthorized(
+              profileId: 'profile-1',
+              generation: testGeneration,
+              session: const SessionRef('session-1'),
+              databaseId: 'database-1',
+              tableId: 'table-1',
+              projection: _projection,
+              page: const PageRequest(limit: 10),
+              context: testContext(),
+            )
+            .toList();
 
-      expect(results.single, isA<EngineFailed<QueryResultRef>>());
-      expect(
-        (results.single as EngineFailed<QueryResultRef>).failure.code,
-        'preview.authority.unavailable',
-      );
-    });
+        expect(results.single, isA<EngineFailed<QueryResultRef>>());
+        expect(
+          (results.single as EngineFailed<QueryResultRef>).failure.code,
+          'preview.authority.unavailable',
+        );
+      },
+    );
 
-    test('uses the injected registered plan and returns its validated ref',
-        () async {
-      final resultsPort = TestAuthorizedQueryResults(_lease());
-      PageRequest? authorizedPage;
-      Projection? authorizedProjection;
-      final authorize = _authorize((page, projection) {
-        authorizedPage = page;
-        authorizedProjection = projection;
-      });
-      final service = _authorizedService(resultsPort, authorize);
+    test(
+      'uses the injected registered plan and returns its validated ref',
+      () async {
+        final resultsPort = TestAuthorizedQueryResults(_lease());
+        PageRequest? authorizedPage;
+        Projection? authorizedProjection;
+        final authorize = _authorize((page, projection) {
+          authorizedPage = page;
+          authorizedProjection = projection;
+        });
+        final service = _authorizedService(resultsPort, authorize);
 
-      final refs = await service
-          .previewAuthorized(
-            profileId: 'profile-1',
-            generation: testGeneration,
-            session: const SessionRef('session-1'),
-            databaseId: 'database-1',
-            tableId: 'table-1',
-            projection: _projection,
-            page: const PageRequest(limit: 10),
-            context: testContext(),
-          )
-          .toList();
+        final refs = await service
+            .previewAuthorized(
+              profileId: 'profile-1',
+              generation: testGeneration,
+              session: const SessionRef('session-1'),
+              databaseId: 'database-1',
+              tableId: 'table-1',
+              projection: _projection,
+              page: const PageRequest(limit: 10),
+              context: testContext(),
+            )
+            .toList();
 
-      expect(refs, hasLength(1));
-      expect(refs.single, isA<EngineSuccess<QueryResultRef>>());
-      expect(authorizedPage?.limit, 10);
-      expect(authorizedProjection?.columns, <ColumnId>['column-1']);
-    });
+        expect(refs, hasLength(1));
+        expect(refs.single, isA<EngineSuccess<QueryResultRef>>());
+        expect(authorizedPage?.limit, 10);
+        expect(authorizedProjection?.columns, <ColumnId>['column-1']);
+      },
+    );
 
     test('rechecks catalog grants before authorizing a preview plan', () async {
       final resultsPort = TestAuthorizedQueryResults(_lease());
@@ -88,76 +92,30 @@ void main() {
       final service = buildPreviewService(
         permissions: TestPermissions(granted: true, changingRevision: true),
         connector: TestConnector(),
-        authorizeCatalogPreview: ({
-          required session,
-          required generation,
-          required databaseId,
-          required tableId,
-          required projection,
-          required page,
-          required context,
-        }) async {
-          planCalls++;
-          return EngineResult<AuthorizedPlan>.success(
-            AuthorizedPlan(
-              schemaVersion: 2,
-              fields: const <String, Object?>{'authorizationRef': 'plan-ref'},
-            ),
-          );
-        },
+        authorizeCatalogPreview:
+            ({
+              required session,
+              required generation,
+              required databaseId,
+              required tableId,
+              required projection,
+              required page,
+              required context,
+            }) async {
+              planCalls++;
+              return EngineResult<AuthorizedPlan>.success(
+                AuthorizedPlan(
+                  schemaVersion: 2,
+                  fields: const <String, Object?>{
+                    'authorizationRef': 'plan-ref',
+                  },
+                ),
+              );
+            },
         queryResults: resultsPort,
       );
 
-      final results = await service.previewAuthorized(
-        profileId: 'profile-1',
-        generation: testGeneration,
-        session: const SessionRef('session-1'),
-        databaseId: 'database-1',
-        tableId: 'table-1',
-        projection: _projection,
-        page: const PageRequest(limit: 10),
-        context: testContext(),
-      ).toList();
-
-      expect(results.single, isA<EngineFailed<QueryResultRef>>());
-      expect(planCalls, 0);
-      expect(resultsPort.releases, 0);
-    });
-
-    test('resolves and releases a registered preview at the render boundary',
-        () async {
-      final resultsPort = TestAuthorizedQueryResults(_lease());
-      final service = _authorizedService(resultsPort, _authorize());
-      final context = testContext();
-
-      final resolved = await service.resolvePreviewResult(
-        ref: resultsPort.lease.ref,
-        profileId: 'profile-1',
-        generation: testGeneration,
-        session: const SessionRef('session-1'),
-        databaseId: 'database-1',
-        tableId: 'table-1',
-        projection: _projection,
-        page: const PageRequest(limit: 10),
-        context: context,
-      );
-
-      expect(resolved, isA<EngineSuccess<ResultPageLease>>());
-      expect(
-        (resolved as EngineSuccess<ResultPageLease>)
-            .value.page.maskedBatchForErrorAwareProcessing.rows,
-        hasLength(1),
-      );
-      await service.releasePreviewResult(resultsPort.lease.ref, context);
-      expect(resultsPort.releases, 1);
-    });
-
-    test('rejects a result whose columns differ from the selected projection',
-        () async {
-      final resultsPort = TestAuthorizedQueryResults(_lease(columnId: 'other'));
-      final service = _authorizedService(resultsPort, _authorize());
-
-      final refs = await service
+      final results = await service
           .previewAuthorized(
             profileId: 'profile-1',
             generation: testGeneration,
@@ -170,9 +128,69 @@ void main() {
           )
           .toList();
 
-      expect(refs.single, isA<EngineFailed<QueryResultRef>>());
-      expect(resultsPort.releases, 1);
+      expect(results.single, isA<EngineFailed<QueryResultRef>>());
+      expect(planCalls, 0);
+      expect(resultsPort.releases, 0);
     });
+
+    test(
+      'resolves and releases a registered preview at the render boundary',
+      () async {
+        final resultsPort = TestAuthorizedQueryResults(_lease());
+        final service = _authorizedService(resultsPort, _authorize());
+        final context = testContext();
+
+        final resolved = await service.resolvePreviewResult(
+          ref: resultsPort.lease.ref,
+          profileId: 'profile-1',
+          generation: testGeneration,
+          session: const SessionRef('session-1'),
+          databaseId: 'database-1',
+          tableId: 'table-1',
+          projection: _projection,
+          page: const PageRequest(limit: 10),
+          context: context,
+        );
+
+        expect(resolved, isA<EngineSuccess<ResultPageLease>>());
+        expect(
+          (resolved as EngineSuccess<ResultPageLease>)
+              .value
+              .page
+              .maskedBatchForErrorAwareProcessing
+              .rows,
+          hasLength(1),
+        );
+        await service.releasePreviewResult(resultsPort.lease.ref, context);
+        expect(resultsPort.releases, 1);
+      },
+    );
+
+    test(
+      'rejects a result whose columns differ from the selected projection',
+      () async {
+        final resultsPort = TestAuthorizedQueryResults(
+          _lease(columnId: 'other'),
+        );
+        final service = _authorizedService(resultsPort, _authorize());
+
+        final refs = await service
+            .previewAuthorized(
+              profileId: 'profile-1',
+              generation: testGeneration,
+              session: const SessionRef('session-1'),
+              databaseId: 'database-1',
+              tableId: 'table-1',
+              projection: _projection,
+              page: const PageRequest(limit: 10),
+              context: testContext(),
+            )
+            .toList();
+
+        expect(refs.single, isA<EngineFailed<QueryResultRef>>());
+        expect(resultsPort.releases, 1);
+      },
+    );
 
     test('keeps raw preview fixture API fail-closed in production', () async {
       final results = await _service()
@@ -197,21 +215,22 @@ void main() {
 
     test('does not produce a ref after caller cancellation', () async {
       final token = CancellationToken()..cancel();
-      final results = await _authorizedService(
-        TestAuthorizedQueryResults(_lease()),
-        _authorize(),
-      )
-          .previewAuthorized(
-            profileId: 'profile-1',
-            generation: testGeneration,
-            session: const SessionRef('session-1'),
-            databaseId: 'database-1',
-            tableId: 'table-1',
-            projection: _projection,
-            page: const PageRequest(limit: 10),
-            context: testContext(cancellation: token),
-          )
-          .toList();
+      final results =
+          await _authorizedService(
+                TestAuthorizedQueryResults(_lease()),
+                _authorize(),
+              )
+              .previewAuthorized(
+                profileId: 'profile-1',
+                generation: testGeneration,
+                session: const SessionRef('session-1'),
+                databaseId: 'database-1',
+                tableId: 'table-1',
+                projection: _projection,
+                page: const PageRequest(limit: 10),
+                context: testContext(cancellation: token),
+              )
+              .toList();
 
       expect(results.single, isA<EngineFailed<QueryResultRef>>());
       expect(
@@ -222,20 +241,18 @@ void main() {
   });
 }
 
-CatalogPreviewService _service() => buildPreviewService(
-  permissions: TestPermissions(granted: true),
-);
+CatalogPreviewService _service() =>
+    buildPreviewService(permissions: TestPermissions(granted: true));
 
 CatalogPreviewService _authorizedService(
   TestAuthorizedQueryResults results,
   AuthorizeCatalogPreview authorize,
-) =>
-    buildPreviewService(
-      permissions: TestPermissions(granted: true),
-      connector: TestConnector(),
-      queryResults: results,
-      authorizeCatalogPreview: authorize,
-    );
+) => buildPreviewService(
+  permissions: TestPermissions(granted: true),
+  connector: TestConnector(),
+  queryResults: results,
+  authorizeCatalogPreview: authorize,
+);
 
 AuthorizeCatalogPreview _authorize([
   void Function(PageRequest page, Projection projection)? onAuthorize,
@@ -310,7 +327,9 @@ ResultPageLease _lease({String columnId = 'column-1'}) {
             nullable: false,
           ),
         ],
-        rows: const <List<TypedValue>>[<TypedValue>[IntegerValue(42)]],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[IntegerValue(42)],
+        ],
         partial: false,
       ),
       issues: const <ResultCellIssue>[],

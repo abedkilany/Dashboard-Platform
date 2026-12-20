@@ -39,9 +39,7 @@ abstract final class ErrorAwareTabularProjectors {
     if (result is! EngineSuccess<VisualData>) return result;
 
     final complete =
-        allPagesResolved &&
-        pageSet.completePageChain &&
-        !pageSet.wasCapped;
+        allPagesResolved && pageSet.completePageChain && !pageSet.wasCapped;
     final fields = Map<String, Object?>.of(result.value.fields)
       ..['state'] = complete
           ? (pageSet.batch.rows.isEmpty ? 'empty' : 'ready')
@@ -140,10 +138,11 @@ abstract final class ErrorAwareTabularProjectors {
           lease.principalId != first.principalId ||
           lease.roleId != first.roleId ||
           lease.modelRevision != first.modelRevision ||
-        lease.intent != ResultReadIntent.query ||
+          lease.intent != ResultReadIntent.query ||
           lease.intent != first.intent ||
           lease.queryPlanIdentity?.planId != first.queryPlanIdentity?.planId ||
-          lease.queryPlanIdentity?.revision != first.queryPlanIdentity?.revision ||
+          lease.queryPlanIdentity?.revision !=
+              first.queryPlanIdentity?.revision ||
           lease.queryPlanIdentity?.schemaFingerprint !=
               first.queryPlanIdentity?.schemaFingerprint ||
           lease.transformPlanIdentity?.pipelineId !=
@@ -171,7 +170,8 @@ abstract final class ErrorAwareTabularProjectors {
           )) {
         return EngineFailure(
           code: 'incompatible_page_lease',
-          message: 'Pages must be unique, scoped and bound to authorized columns.',
+          message:
+              'Pages must be unique, scoped and bound to authorized columns.',
         );
       }
     }
@@ -201,7 +201,10 @@ abstract final class ErrorAwareTabularProjectors {
               !pages.first.authorizedColumnIds.contains(id) ||
               !firstBatch.columns.any((column) => column.id == id),
         )) {
-      return _failure('invalid_page_columns', 'Page columns exceed table scope.');
+      return _failure(
+        'invalid_page_columns',
+        'Page columns exceed table scope.',
+      );
     }
     final expectedSchema = firstBatch.columns
         .map((column) => (column.id, column.name, column.logicalType))
@@ -228,7 +231,10 @@ abstract final class ErrorAwareTabularProjectors {
       }
       totalBytes += page.measuredBytes;
       if (totalBytes > maximumBytes) {
-        return _failure('page_set_too_large', 'Combined page byte budget exceeded.');
+        return _failure(
+          'page_set_too_large',
+          'Combined page byte budget exceeded.',
+        );
       }
       totalRows += batch.rows.length;
       if (totalRows > maximumRows) capped = true;
@@ -238,14 +244,19 @@ abstract final class ErrorAwareTabularProjectors {
       rows.addAll(batch.rows.take(keep));
       for (final issue in page.issues) {
         if (issues.length == maximumIssues) {
-          return _failure('too_many_cell_issues', 'Combined issue limit exceeded.');
+          return _failure(
+            'too_many_cell_issues',
+            'Combined issue limit exceeded.',
+          );
         }
         if (issue.rowIndex < keep && bindingIds.contains(issue.columnId)) {
-          issues.add(Map<String, Object?>.unmodifiable(<String, Object?>{
-            'rowIndex': rows.length - keep + issue.rowIndex,
-            'columnId': issue.columnId,
-            'code': issue.code,
-          }));
+          issues.add(
+            Map<String, Object?>.unmodifiable(<String, Object?>{
+              'rowIndex': rows.length - keep + issue.rowIndex,
+              'columnId': issue.columnId,
+              'code': issue.code,
+            }),
+          );
         }
       }
       for (final warning in batch.warnings) {
@@ -278,10 +289,7 @@ abstract final class ErrorAwareTabularProjectors {
         EngineFailure(code: code, message: message),
       );
 
-  static EngineResult<VisualData> _visualFailure(
-    String code,
-    String message,
-  ) =>
+  static EngineResult<VisualData> _visualFailure(String code, String message) =>
       EngineResult<VisualData>.failure(
         EngineFailure(code: code, message: message),
       );

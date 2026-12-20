@@ -10,9 +10,11 @@ import 'trusted_query_plan_registry.dart';
 /// Immutable query binding recovered from the trusted plan registry. The
 /// adapter must never construct this from untrusted UI plan fields.
 typedef RegisteredQueryExecutionBinding = RegisteredQueryPlanBinding;
-typedef ResolveRegisteredExecutionBinding = Future<
-  EngineResult<RegisteredQueryExecutionBinding>
-> Function(AuthorizedPlan plan, OperationContext context);
+typedef ResolveRegisteredExecutionBinding =
+    Future<EngineResult<RegisteredQueryExecutionBinding>> Function(
+      AuthorizedPlan plan,
+      OperationContext context,
+    );
 
 /// Injected D02 adapter. It must resolve the B01 frame and execute exactly
 /// one requested page using this child context and PageRequest.
@@ -23,9 +25,11 @@ typedef ExecuteProviderPage = Stream<EngineResult<QueryBatch>> Function(
   OperationContext context,
 );
 
-typedef RegisterCurrentQueryPage = Future<
-  EngineResult<QueryResultRef>
-> Function(ResultPageLease page, OperationContext context);
+typedef RegisterCurrentQueryPage =
+    Future<EngineResult<QueryResultRef>> Function(
+      ResultPageLease page,
+      OperationContext context,
+    );
 
 typedef RevokeCurrentQueryPage = Future<void> Function(
   QueryResultRef ref,
@@ -61,7 +65,8 @@ final class RegisteredQueryExecution {
   final RecordQueryExecutionDiagnostic? recordDiagnostic;
   final int maxPageBytes;
   final Random _random = Random.secure();
-  final RegisteredQueryExecutionChecks _checks = const RegisteredQueryExecutionChecks();
+  final RegisteredQueryExecutionChecks _checks =
+      const RegisteredQueryExecutionChecks();
 
   Stream<EngineResult<QueryResultRef>> execute(
     AuthorizedPlan plan,
@@ -74,7 +79,8 @@ final class RegisteredQueryExecution {
     final registeredRefs = <QueryResultRef>[];
     try {
       parentContext.checkActive();
-      if (parentContext.projectId == null || parentContext.principalId == null ||
+      if (parentContext.projectId == null ||
+          parentContext.principalId == null ||
           parentContext.modelRevision == null) {
         yield _denied('query.execution_context_invalid');
         return;
@@ -86,8 +92,10 @@ final class RegisteredQueryExecution {
       }
       final binding = resolved.value;
       if (!_checks.validBinding(binding, parentContext) ||
-          binding.page.cursor != null || binding.page.limit < 1 ||
-          binding.page.limit > 1000 || binding.plan.limit < binding.page.limit ||
+          binding.page.cursor != null ||
+          binding.page.limit < 1 ||
+          binding.page.limit > 1000 ||
+          binding.plan.limit < binding.page.limit ||
           binding.plan.limit > 1000) {
         yield _denied('query.execution_binding_denied');
         return;
@@ -113,7 +121,10 @@ final class RegisteredQueryExecution {
       List<QueryColumn>? firstColumns;
       stopwatch.start();
       for (var ordinal = 0; ordinal < 256; ordinal++) {
-        final pageRequest = PageRequest(limit: binding.page.limit, cursor: cursor);
+        final pageRequest = PageRequest(
+          limit: binding.page.limit,
+          cursor: cursor,
+        );
         final context = _childContext(
           parentContext,
           _newRequestId(),
@@ -127,11 +138,18 @@ final class RegisteredQueryExecution {
           return;
         }
         final frame = await resolveFrame(
-          binding.session, plan, pageRequest, context,
+          binding.session,
+          plan,
+          pageRequest,
+          context,
         );
         if (frame is! EngineSuccess<ContractPayload> ||
             !_checks.validFrame(
-              frame.value, context, binding, plan, maxPageBytes,
+              frame.value,
+              context,
+              binding,
+              plan,
+              maxPageBytes,
               pageRequest: pageRequest,
             )) {
           yield _denied('query.execute_frame_denied');
@@ -140,7 +158,10 @@ final class RegisteredQueryExecution {
         context.checkActive();
         QueryBatch? batch;
         await for (final result in executeProviderPage(
-          binding.session, plan, pageRequest, context,
+          binding.session,
+          plan,
+          pageRequest,
+          context,
         )) {
           context.checkActive();
           if (result is! EngineSuccess<QueryBatch> || batch != null) {
@@ -152,7 +173,8 @@ final class RegisteredQueryExecution {
         if (batch == null ||
             (batch.continuation != null &&
                 (!batch.partial || batch.rows.length != pageRequest.limit)) ||
-            (batch.partial && batch.continuation == null &&
+            (batch.partial &&
+                batch.continuation == null &&
                 !batch.warnings.contains('query_limit_reached')) ||
             (batch.partial && batch.rows.isEmpty) ||
             !_checks.matchesProjection(batch, binding.plan.projection)) {
@@ -166,7 +188,8 @@ final class RegisteredQueryExecution {
         if (measuredPage.measuredBytes > byteBudget ||
             totalRows > rowBudget - batch.rows.length ||
             totalBytes > byteBudget - measuredPage.measuredBytes ||
-            (firstColumns != null && !_sameColumns(firstColumns!, batch.columns))) {
+            (firstColumns != null &&
+                !_sameColumns(firstColumns, batch.columns))) {
           yield _denied('query.provider_page_bounds');
           return;
         }
@@ -182,40 +205,51 @@ final class RegisteredQueryExecution {
         }
         context.checkActive();
         final schema = binding.authority.schema;
-        final leaseExpiry = _leaseExpiry(parentContext, binding.authority.grants);
-        pages.add(ResultPageLease(
-          ref: QueryResultRef(_newReference()),
-          requestId: parentContext.requestId,
-          projectId: parentContext.projectId!,
-          principalId: parentContext.principalId!,
-          roleId: parentContext.roleId,
-          modelRevision: parentContext.modelRevision!,
-          intent: ResultReadIntent.query,
-          schemas: <ResultSchemaProvenance>[ResultSchemaProvenance(
-            session: binding.session,
-            generation: binding.generation,
-            databaseId: binding.databaseId,
-            schemaRevision: schema.revision,
-            schemaFingerprint: schema.fingerprint,
-            privacy: binding.authority.privacy,
-            grants: binding.authority.grants.map((grant) => grant.ref).toList(),
-          )],
-          authorizedColumnIds: binding.plan.projection.toSet(),
-          parentResults: const <QueryResultRef>[],
-          page: measuredPage,
-          expiresAt: leaseExpiry,
-          executionId: executionId,
-          pageOrdinal: ordinal,
-          requestedCursor: cursor,
-          queryPlanIdentity: QueryPlanIdentity(
-            planId: binding.planIdentity,
-            revision: binding.plan.revision,
-            schemaFingerprint: schema.fingerprint,
+        final leaseExpiry = _leaseExpiry(
+          parentContext,
+          binding.authority.grants,
+        );
+        pages.add(
+          ResultPageLease(
+            ref: QueryResultRef(_newReference()),
+            requestId: parentContext.requestId,
+            projectId: parentContext.projectId!,
+            principalId: parentContext.principalId!,
+            roleId: parentContext.roleId,
+            modelRevision: parentContext.modelRevision!,
+            intent: ResultReadIntent.query,
+            schemas: <ResultSchemaProvenance>[
+              ResultSchemaProvenance(
+                session: binding.session,
+                generation: binding.generation,
+                databaseId: binding.databaseId,
+                schemaRevision: schema.revision,
+                schemaFingerprint: schema.fingerprint,
+                privacy: binding.authority.privacy,
+                grants: binding.authority.grants
+                    .map((grant) => grant.ref)
+                    .toList(),
+              ),
+            ],
+            authorizedColumnIds: binding.plan.projection.toSet(),
+            parentResults: const <QueryResultRef>[],
+            page: measuredPage,
+            expiresAt: leaseExpiry,
+            executionId: executionId,
+            pageOrdinal: ordinal,
+            requestedCursor: cursor,
+            queryPlanIdentity: QueryPlanIdentity(
+              planId: binding.planIdentity,
+              revision: binding.plan.revision,
+              schemaFingerprint: schema.fingerprint,
+            ),
           ),
-        ));
+        );
         final next = batch.continuation;
         if (next == null) break;
-        if (totalRows >= rowBudget || !seenCursors.add(next) || ordinal == 255) {
+        if (totalRows >= rowBudget ||
+            !seenCursors.add(next) ||
+            ordinal == 255) {
           yield _denied('query.provider_cursor_invalid');
           return;
         }
@@ -263,11 +297,13 @@ final class RegisteredQueryExecution {
 
   bool _sameColumns(List<QueryColumn> left, List<QueryColumn> right) =>
       left.length == right.length &&
-      List<bool>.generate(left.length, (index) =>
-        left[index].id == right[index].id &&
-        left[index].name == right[index].name &&
-        left[index].logicalType == right[index].logicalType &&
-        left[index].nullable == right[index].nullable,
+      List<bool>.generate(
+        left.length,
+        (index) =>
+            left[index].id == right[index].id &&
+            left[index].name == right[index].name &&
+            left[index].logicalType == right[index].logicalType &&
+            left[index].nullable == right[index].nullable,
       ).every((same) => same);
 
   Future<EngineResult<RegisteredQueryExecutionBinding>> resolveBinding(
@@ -307,19 +343,31 @@ final class RegisteredQueryExecution {
     databaseId: binding.databaseId,
     tableIds: binding.tableIds,
     scopes: [
-      RequiredScope(schemaVersion: 1,
-        resource: SecurityResource(kind: ReadPermissionOperations.sourceResource,
-            id: binding.generation.sourceId!),
-        operations: const [ReadPermissionOperations.catalogRead]),
-      RequiredScope(schemaVersion: 1,
-        resource: SecurityResource(kind: ReadPermissionOperations.databaseResource,
-            id: binding.databaseId),
-        operations: const [ReadPermissionOperations.catalogRead]),
+      RequiredScope(
+        schemaVersion: 1,
+        resource: SecurityResource(
+          kind: ReadPermissionOperations.sourceResource,
+          id: binding.generation.sourceId!,
+        ),
+        operations: const [ReadPermissionOperations.catalogRead],
+      ),
+      RequiredScope(
+        schemaVersion: 1,
+        resource: SecurityResource(
+          kind: ReadPermissionOperations.databaseResource,
+          id: binding.databaseId,
+        ),
+        operations: const [ReadPermissionOperations.catalogRead],
+      ),
       for (final table in binding.tableIds)
-        RequiredScope(schemaVersion: 1,
-          resource: SecurityResource(kind: ReadPermissionOperations.tableResource,
-              id: table),
-          operations: const [ReadPermissionOperations.queryRead]),
+        RequiredScope(
+          schemaVersion: 1,
+          resource: SecurityResource(
+            kind: ReadPermissionOperations.tableResource,
+            id: table,
+          ),
+          operations: const [ReadPermissionOperations.queryRead],
+        ),
     ],
     expectedGrants: binding.authority.grants,
     context: context,
@@ -346,7 +394,9 @@ final class RegisteredQueryExecution {
       maxRows: budget == null
           ? min(requestedRows, 1000)
           : min(min(budget.maxRows, 1000), requestedRows),
-      maxBytes: budget == null ? maxPageBytes : min(budget.maxBytes, maxPageBytes),
+      maxBytes: budget == null
+          ? maxPageBytes
+          : min(budget.maxBytes, maxPageBytes),
       // Keep this plan-bound budget stable across provider pages. The host
       // derives the per-request timeout from the absolute deadline; changing
       // timeoutMs between pages would change D02's immutable cursor binding.
@@ -354,21 +404,23 @@ final class RegisteredQueryExecution {
       maxConcurrency: budget?.maxConcurrency ?? 1,
     );
     return OperationContext(
-        correlationId: parent.correlationId,
-        requestId: requestId,
-        cancellation: parent.cancellation,
-        deadline: deadline,
-        projectId: parent.projectId,
-        principalId: parent.principalId,
-        roleId: parent.roleId,
-        sourceScope: List<String>.unmodifiable(parent.sourceScope),
-        budget: childBudget,
-        modelRevision: parent.modelRevision,
-      );
+      correlationId: parent.correlationId,
+      requestId: requestId,
+      cancellation: parent.cancellation,
+      deadline: deadline,
+      projectId: parent.projectId,
+      principalId: parent.principalId,
+      roleId: parent.roleId,
+      sourceScope: List<String>.unmodifiable(parent.sourceScope),
+      budget: childBudget,
+      modelRevision: parent.modelRevision,
+    );
   }
 
-  DateTime _leaseExpiry(OperationContext context,
-      List<PermissionGrantSnapshot> grants) {
+  DateTime _leaseExpiry(
+    OperationContext context,
+    List<PermissionGrantSnapshot> grants,
+  ) {
     var expiry = DateTime.now().toUtc().add(const Duration(seconds: 30));
     if (context.deadlineUtc.isBefore(expiry)) expiry = context.deadlineUtc;
     for (final grant in grants) {
@@ -379,11 +431,14 @@ final class RegisteredQueryExecution {
 
   String _newRequestId() => 'q-${_newReference()}';
 
-  String _newReference() => base64UrlEncode(
-    List<int>.generate(32, (_) => _random.nextInt(256)),
-  ).replaceAll('=', '');
+  String _newReference() =>
+      base64UrlEncode(List<int>.generate(32, (_) => _random.nextInt(256)))
+          .replaceAll('=', '');
 
   EngineResult<T> _denied<T>(String code) => EngineResult.failure(
-    EngineFailure(code: code, message: 'Current query execution authority is unavailable.'),
+    EngineFailure(
+      code: code,
+      message: 'Current query execution authority is unavailable.',
+    ),
   );
 }

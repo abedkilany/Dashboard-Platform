@@ -45,10 +45,7 @@ final class CatalogPreviewService {
 
   late final CatalogPreviewResultHandoff? _handoff = _queryResults == null
       ? null
-      : CatalogPreviewResultHandoff(
-          guard: _guard,
-          queryResults: _queryResults!,
-        );
+      : CatalogPreviewResultHandoff(guard: _guard, queryResults: _queryResults);
 
   /// Authorizes and executes at most one bounded preview page, yielding its
   /// registered opaque result reference. The consumer must resolve it again
@@ -64,7 +61,7 @@ final class CatalogPreviewService {
     required OperationContext context,
   }) async* {
     final guard = _guard;
-    final invalid = guard.validateRequest(
+    final invalid = guard.validateRequest<QueryResultRef>(
       profileId: profileId,
       generation: generation,
       databaseId: databaseId,
@@ -85,7 +82,10 @@ final class CatalogPreviewService {
       return;
     }
     if (!await _access.currentGenerationMatches(
-      profileId, generation, session, context,
+      profileId,
+      generation,
+      session,
+      context,
     )) {
       yield _access.rejected<QueryResultRef>('preview.source.stale');
       return;
@@ -140,9 +140,9 @@ final class CatalogPreviewService {
     );
     if (authorized is! EngineSuccess<AuthorizedPlan> ||
         authorized.value.schemaVersion != 2 ||
-        authorized.value.fields.keys.toSet().difference(
-              const <String>{'authorizationRef'},
-            ).isNotEmpty ||
+        authorized.value.fields.keys.toSet().difference(const <String>{
+          'authorizationRef',
+        }).isNotEmpty ||
         authorized.value.fields['authorizationRef'] is! String ||
         (authorized.value.fields['authorizationRef'] as String).isEmpty) {
       yield _access.rejected<QueryResultRef>('preview.authorization.unknown');
@@ -203,7 +203,7 @@ final class CatalogPreviewService {
       context.cancellation.removeListener(cancel);
       await iterator.cancel();
       if (produced != null) {
-        await results.releaseResult(produced!, context);
+        await results.releaseResult(produced, context);
       }
     }
   }
@@ -220,7 +220,7 @@ final class CatalogPreviewService {
     required PageRequest page,
     required OperationContext context,
   }) async {
-    final invalid = _guard.validateRequest(
+    final invalid = _guard.validateRequest<ResultPageLease>(
       profileId: profileId,
       generation: generation,
       databaseId: databaseId,
@@ -292,7 +292,8 @@ final class CatalogPreviewService {
   Future<EngineResult<void>> releasePreviewResult(
     QueryResultRef ref,
     OperationContext context,
-  ) async => _handoff?.release(ref, context) ??
+  ) async =>
+      _handoff?.release(ref, context) ??
       _access.rejected<void>('preview.authority.unavailable');
 
   /// Legacy raw batches are fixture-only and fail closed in production.
@@ -306,7 +307,7 @@ final class CatalogPreviewService {
     required PageRequest page,
     required OperationContext context,
   }) async* {
-    final invalid = _guard.validateRequest(
+    final invalid = _guard.validateRequest<QueryBatch>(
       profileId: profileId,
       generation: generation,
       databaseId: databaseId,

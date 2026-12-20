@@ -1,5 +1,5 @@
-import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_app/features/visuals/interaction/decomposition_tree_intent.dart';
+import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -44,55 +44,56 @@ void main() {
     expect(filters.single['value'], const TextValue('West'));
   });
 
-  test('selection intent rejects forged roles, columns, duplicates and binary', () {
-    Map<String, Object?> node(List<Map<String, Object?>> filters) =>
-        <String, Object?>{'nodeKey': 'node-1', 'filters': filters};
-    Map<String, Object?> filter({
-      String role = 'dimension_1',
-      String columnId = 'region',
-      TypedValue value = const TextValue('West'),
-    }) => <String, Object?>{
-      'role': role,
-      'columnId': columnId,
-      'value': value,
-    };
+  test(
+    'selection intent rejects forged roles, columns, duplicates and binary',
+    () {
+      Map<String, Object?> node(List<Map<String, Object?>> filters) =>
+          <String, Object?>{'nodeKey': 'node-1', 'filters': filters};
+      Map<String, Object?> filter({
+        String role = 'dimension_1',
+        String columnId = 'region',
+        TypedValue value = const TextValue('West'),
+      }) => <String, Object?>{
+        'role': role,
+        'columnId': columnId,
+        'value': value,
+      };
 
-    expect(
-      DecompositionTreeIntent.fromNode(
-        spec: spec,
-        node: node(<Map<String, Object?>>[
-          filter(role: 'secret', columnId: 'private'),
-        ]),
-      ),
-      isNull,
-    );
-    expect(
-      DecompositionTreeIntent.fromNode(
-        spec: spec,
-        node: node(<Map<String, Object?>>[
-          filter(columnId: 'amount'),
-        ]),
-      ),
-      isNull,
-    );
-    expect(
-      DecompositionTreeIntent.fromNode(
-        spec: spec,
-        node: node(<Map<String, Object?>>[
-          filter(),
-          filter(role: 'dimension_1', columnId: 'region'),
-        ]),
-      ),
-      isNull,
-    );
-    expect(
-      DecompositionTreeIntent.fromNode(
-        spec: spec,
-        node: node(<Map<String, Object?>>[
-          filter(value: BinaryValue(<int>[1, 2, 3])),
-        ]),
-      ),
-      isNull,
-    );
-  });
+      expect(
+        DecompositionTreeIntent.fromNode(
+          spec: spec,
+          node: node(<Map<String, Object?>>[
+            filter(role: 'secret', columnId: 'private'),
+          ]),
+        ),
+        isNull,
+      );
+      expect(
+        DecompositionTreeIntent.fromNode(
+          spec: spec,
+          node: node(<Map<String, Object?>>[filter(columnId: 'amount')]),
+        ),
+        isNull,
+      );
+      expect(
+        DecompositionTreeIntent.fromNode(
+          spec: spec,
+          node: node(<Map<String, Object?>>[
+            filter(),
+            filter(role: 'dimension_1', columnId: 'region'),
+          ]),
+        ),
+        isNull,
+      );
+      expect(
+        DecompositionTreeIntent.fromNode(
+          spec: spec,
+          node: node(<Map<String, Object?>>[
+            filter(value: BinaryValue(<int>[1, 2, 3])),
+          ]),
+        ),
+        isNull,
+      );
+    },
+  );
 }

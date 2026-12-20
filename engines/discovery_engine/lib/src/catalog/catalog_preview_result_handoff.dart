@@ -35,7 +35,10 @@ final class CatalogPreviewResultHandoff {
       context.checkActive();
       final validation = await _queryResults.revalidateResult(ref, context);
       if (validation is! EngineSuccess<void>) return null;
-      final resolution = await _queryResults.resolveCurrentResultPage(ref, context);
+      final resolution = await _queryResults.resolveCurrentResultPage(
+        ref,
+        context,
+      );
       if (resolution is! EngineSuccess<ResultPageLease>) return null;
       final lease = resolution.value;
       final batch = lease.page.maskedBatchForErrorAwareProcessing;
@@ -43,7 +46,8 @@ final class CatalogPreviewResultHandoff {
           .map((column) => column.id)
           .toList(growable: false);
       final source = lease.schemas.length == 1 ? lease.schemas.single : null;
-      final sameSource = source != null &&
+      final sameSource =
+          source != null &&
           source.session.value == session.value &&
           source.databaseId == databaseId &&
           _guard.sameGeneration(source.generation, generation) &&
@@ -61,7 +65,8 @@ final class CatalogPreviewResultHandoff {
           : (context.budget!.maxBytes < 2 * 1024 * 1024
                 ? context.budget!.maxBytes
                 : 2 * 1024 * 1024);
-      final valid = lease.ref.value == ref.value &&
+      final valid =
+          lease.ref.value == ref.value &&
           lease.intent == ResultReadIntent.preview &&
           lease.queryPlanIdentity != null &&
           lease.queryPlanIdentity!.schemaFingerprint ==
@@ -111,10 +116,16 @@ final class CatalogPreviewResultHandoff {
           )) {
         return null;
       }
-      final finalValidation = await _queryResults.revalidateResult(ref, context);
+      final finalValidation = await _queryResults.revalidateResult(
+        ref,
+        context,
+      );
       if (finalValidation is! EngineSuccess<void>) return null;
       if (!_ownerships.containsKey(ref.value)) {
-        final retained = await _queryResults.retainResultOwnership(ref, context);
+        final retained = await _queryResults.retainResultOwnership(
+          ref,
+          context,
+        );
         if (retained is! EngineSuccess<QueryResultOwnershipRef>) return null;
         _ownerships[ref.value] = <QueryResultOwnershipRef>[retained.value];
       }

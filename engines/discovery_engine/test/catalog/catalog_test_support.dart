@@ -17,27 +17,25 @@ OperationContext testContext({
   String? principalId = 'principal-1',
   String? roleId,
   int? modelRevision = 1,
-}) =>
-    OperationContext(
-      correlationId: 'request-1',
-      projectId: 'project-1',
-      principalId: principalId,
-      roleId: roleId,
-      modelRevision: modelRevision,
-      sourceScope: const <String>['source-1'],
-      cancellation: cancellation ?? CancellationToken(),
-      deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-    );
+}) => OperationContext(
+  correlationId: 'request-1',
+  projectId: 'project-1',
+  principalId: principalId,
+  roleId: roleId,
+  modelRevision: modelRevision,
+  sourceScope: const <String>['source-1'],
+  cancellation: cancellation ?? CancellationToken(),
+  deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+);
 
 CatalogDiscoveryService buildDiscoveryService({
   required TestConnector connector,
   required TestPermissions permissions,
   TestProfiles profiles = const TestProfiles(),
-}) =>
-    CatalogDiscoveryService(
-      connector: connector,
-      access: _access(profiles, permissions),
-    );
+}) => CatalogDiscoveryService(
+  connector: connector,
+  access: _access(profiles, permissions),
+);
 
 CatalogPreviewService buildPreviewService({
   required TestPermissions permissions,
@@ -45,13 +43,12 @@ CatalogPreviewService buildPreviewService({
   AuthorizeCatalogPreview? authorizeCatalogPreview,
   ErrorAwareQueryResultsPort? queryResults,
   TestProfiles profiles = const TestProfiles(),
-}) =>
-    _buildPreviewService(
-      connector: connector,
-      access: _access(profiles, permissions),
-      authorizeCatalogPreview: authorizeCatalogPreview,
-      queryResults: queryResults,
-    );
+}) => _buildPreviewService(
+  connector: connector,
+  access: _access(profiles, permissions),
+  authorizeCatalogPreview: authorizeCatalogPreview,
+  queryResults: queryResults,
+);
 
 CatalogPreviewService _buildPreviewService({
   required TestConnector? connector,
@@ -70,12 +67,14 @@ CatalogPreviewService _buildPreviewService({
   );
 }
 
-CatalogAccessGuard _access(TestProfiles profiles, TestPermissions permissions) =>
-    CatalogAccessGuard(
-      profiles: profiles,
-      authorization: permissions,
-      readSessionGeneration: (session, context) async => testGeneration,
-    );
+CatalogAccessGuard _access(
+  TestProfiles profiles,
+  TestPermissions permissions,
+) => CatalogAccessGuard(
+  profiles: profiles,
+  authorization: permissions,
+  readSessionGeneration: (session, context) async => testGeneration,
+);
 
 class TestConnector implements ConnectorPort {
   TestConnector({
@@ -186,7 +185,10 @@ class TestProfiles implements ConnectionProfilePort {
   final bool current;
 
   @override
-  Future<ConnectionProfile?> getById(String id, OperationContext context) async {
+  Future<ConnectionProfile?> getById(
+    String id,
+    OperationContext context,
+  ) async {
     if (!current) return null;
     return ConnectionProfile(
       id: 'profile-1',
@@ -319,22 +321,20 @@ class TestAuthorizedQueryResults implements ErrorAwareQueryResultsPort {
   Stream<EngineResult<QueryResultRef>> executeWithProvenance(
     AuthorizedPlan plan,
     OperationContext context,
-  ) =>
-      Stream<EngineResult<QueryResultRef>>.value(
-        EngineResult<QueryResultRef>.success(lease.ref),
-      );
+  ) => Stream<EngineResult<QueryResultRef>>.value(
+    EngineResult<QueryResultRef>.success(lease.ref),
+  );
 
   @override
   Future<EngineResult<QueryResultLease>> resolveCurrentResult(
     QueryResultRef ref,
     OperationContext context,
-  ) async =>
-      const EngineResult<QueryResultLease>.failure(
-        EngineFailure(
-          code: 'result.r1_lineage_unrepresentable',
-          message: 'R2 page provenance cannot be represented by R1.',
-        ),
-      );
+  ) async => const EngineResult<QueryResultLease>.failure(
+    EngineFailure(
+      code: 'result.r1_lineage_unrepresentable',
+      message: 'R2 page provenance cannot be represented by R1.',
+    ),
+  );
 
   @override
   Future<EngineResult<ResultPageLease>> resolveCurrentResultPage(
@@ -385,8 +385,7 @@ class TestAuthorizedQueryResults implements ErrorAwareQueryResultsPort {
   Future<EngineResult<void>> revalidateResult(
     QueryResultRef ref,
     OperationContext context,
-  ) async =>
-      ref.value == lease.ref.value
+  ) async => ref.value == lease.ref.value
       ? const EngineSuccess<void>(null)
       : const EngineFailed<void>(
           EngineFailure(

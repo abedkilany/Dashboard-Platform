@@ -25,15 +25,27 @@ final class OneAttemptSqlServerTlsConsentSource
     SqlServerTlsExceptionConsent approval,
     OperationContext context,
   ) {
-    try { context.checkActive(); } on Object { return false; }
+    try {
+      context.checkActive();
+    } on Object {
+      return false;
+    }
     final key = _scope(profile);
     final principal = context.principalId;
     final now = DateTime.now().toUtc();
-    _approvals.removeWhere((_, pending) => !pending.consent.pin.expiresAt.toUtc().isAfter(now));
-    if (maximumPending <= 0 || key == null || context.projectId != profile.projectId ||
-        principal == null || principal.trim().isEmpty || principal.length > 256 ||
-        !_validPin(profile, approval.pin, now)) return false;
-    if (_approvals.length >= maximumPending || _approvals.containsKey(key)) return false;
+    _approvals.removeWhere(
+      (_, pending) => !pending.consent.pin.expiresAt.toUtc().isAfter(now),
+    );
+    if (maximumPending <= 0 ||
+        key == null ||
+        context.projectId != profile.projectId ||
+        principal == null ||
+        principal.trim().isEmpty ||
+        principal.length > 256 ||
+        !_validPin(profile, approval.pin, now))
+      return false;
+    if (_approvals.length >= maximumPending || _approvals.containsKey(key))
+      return false;
     _approvals[key] = _PendingApproval(approval, principal, context.roleId);
     return true;
   }
@@ -48,9 +60,12 @@ final class OneAttemptSqlServerTlsConsentSource
     if (key == null) return null;
     final pending = _approvals[key];
     final principal = context.principalId;
-    if (pending == null || context.projectId != profile.projectId ||
-        principal == null || principal != pending.authorizingPrincipal ||
-        context.roleId != pending.authorizingRole) return null;
+    if (pending == null ||
+        context.projectId != profile.projectId ||
+        principal == null ||
+        principal != pending.authorizingPrincipal ||
+        context.roleId != pending.authorizingRole)
+      return null;
     final now = DateTime.now().toUtc();
     if (!_validPin(profile, pending.consent.pin, now)) {
       _approvals.remove(key);
@@ -61,34 +76,56 @@ final class OneAttemptSqlServerTlsConsentSource
   }
 
   (String, String, String, int)? _scope(ConnectionProfile profile) {
-    if (profile.providerId != 'sql_server' || profile.projectId.isEmpty ||
-        profile.id.isEmpty || !isValidProfileIncarnationId(profile.incarnationId) ||
-        profile.revision <= 0) return null;
-    return (profile.projectId, profile.id, profile.incarnationId, profile.revision);
+    if (profile.providerId != 'sql_server' ||
+        profile.projectId.isEmpty ||
+        profile.id.isEmpty ||
+        !isValidProfileIncarnationId(profile.incarnationId) ||
+        profile.revision <= 0)
+      return null;
+    return (
+      profile.projectId,
+      profile.id,
+      profile.incarnationId,
+      profile.revision,
+    );
   }
 
-  bool _validPin(ConnectionProfile profile, TlsCertificatePin pin, DateTime now) {
+  bool _validPin(
+    ConnectionProfile profile,
+    TlsCertificatePin pin,
+    DateTime now,
+  ) {
     final username = profile.parameters['username'];
     final expected = SourceGenerationStamp(
-      projectId: profile.projectId, profileId: profile.id,
-      incarnationId: profile.incarnationId, profileRevision: profile.revision,
-      sourceId: 'sql_server:${profile.projectId}:${profile.id}:${profile.incarnationId}',
+      projectId: profile.projectId,
+      profileId: profile.id,
+      incarnationId: profile.incarnationId,
+      profileRevision: profile.revision,
+      sourceId:
+          'sql_server:${profile.projectId}:${profile.id}:${profile.incarnationId}',
     );
     final approved = pin.approvedAt.toUtc();
     final expires = pin.expiresAt.toUtc();
-    return username is TextParameterValue && pin.generation == expected &&
+    return username is TextParameterValue &&
+        pin.generation == expected &&
         pin.host.toLowerCase() == profile.endpoint.host.toLowerCase() &&
-        pin.port == profile.endpoint.port && pin.principalId == username.value.trim() &&
+        pin.port == profile.endpoint.port &&
+        pin.principalId == username.value.trim() &&
         RegExp(r'^[0-9a-f]{64}$').hasMatch(pin.sha256) &&
-        pin.certificateDer.isNotEmpty && pin.certificateDer.length <= 16 * 1024 &&
-        !approved.isAfter(now) && expires.isAfter(now) &&
+        pin.certificateDer.isNotEmpty &&
+        pin.certificateDer.length <= 16 * 1024 &&
+        !approved.isAfter(now) &&
+        expires.isAfter(now) &&
         expires.difference(approved) <= const Duration(minutes: 5);
   }
-
 }
 
 final class _PendingApproval {
-  const _PendingApproval(this.consent, this.authorizingPrincipal, this.authorizingRole);
+  const _PendingApproval(
+    this.consent,
+    this.authorizingPrincipal,
+    this.authorizingRole,
+  );
   final SqlServerTlsExceptionConsent consent;
   final String authorizingPrincipal;
   final String? authorizingRole;
@@ -116,12 +153,14 @@ final class FileSqlServerTlsConsentAuditSink
     final previous = _isolateWriteTails[key] ?? Future<void>.value();
     final done = Completer<void>();
     _isolateWriteTails[key] = done.future;
-    return previous.then((_) => _recordUseLocked(event, context)).whenComplete(() {
-      done.complete();
-      if (identical(_isolateWriteTails[key], done.future)) {
-        _isolateWriteTails.remove(key);
-      }
-    });
+    return previous.then((_) => _recordUseLocked(event, context)).whenComplete(
+      () {
+        done.complete();
+        if (identical(_isolateWriteTails[key], done.future)) {
+          _isolateWriteTails.remove(key);
+        }
+      },
+    );
   }
 
   Future<bool> _recordUseLocked(
@@ -132,11 +171,15 @@ final class FileSqlServerTlsConsentAuditSink
     try {
       context.checkActive();
       await privateDirectory.create(recursive: true);
-      final lockFile = File('${privateDirectory.path}${Platform.pathSeparator}tls-consent.lock');
+      final lockFile = File(
+        '${privateDirectory.path}${Platform.pathSeparator}tls-consent.lock',
+      );
       lock = await lockFile.open(mode: FileMode.append);
       await lock.lock(FileLock.exclusive);
       context.checkActive();
-      final file = File('${privateDirectory.path}${Platform.pathSeparator}tls-consent-audit.jsonl');
+      final file = File(
+        '${privateDirectory.path}${Platform.pathSeparator}tls-consent-audit.jsonl',
+      );
       final auditFile = await file.open(mode: FileMode.append);
       try {
         await auditFile.writeString('${jsonEncode(_record(event, context))}\n');
@@ -155,17 +198,25 @@ final class FileSqlServerTlsConsentAuditSink
         } on Object {
           // Always close the descriptor even if unlock reports an error.
         } finally {
-          try { await lock.close(); } on Object { /* fail closed */ }
+          try {
+            await lock.close();
+          } on Object {
+            /* fail closed */
+          }
         }
       }
     }
   }
 
-  Map<String, Object> _record(SqlServerTlsConsentAuditEvent event, OperationContext context) => {
+  Map<String, Object> _record(
+    SqlServerTlsConsentAuditEvent event,
+    OperationContext context,
+  ) => {
     'schema': 1,
     'consentId': event.consentId,
     // Authentication supplies an opaque stable subject ID, never a display name.
-    if (context.principalId != null) 'consumingSubject': context.principalId,
+    if (context.principalId case final principal?)
+      'consumingSubject': principal,
     'reasonCode': event.reasonCode,
     'projectId': event.projectId,
     'profileId': event.profileId,

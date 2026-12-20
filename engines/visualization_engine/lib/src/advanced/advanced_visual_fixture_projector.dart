@@ -114,9 +114,8 @@ abstract final class AdvancedVisualFixtureProjector {
       return _error(projected.code, projected.message);
     }
     final projectedPoints = (projected as AdvancedProjectionSuccess).points;
-    final outputState = state == 'ready' &&
-            projectedPoints.isEmpty &&
-            customVisual == null
+    final outputState =
+        state == 'ready' && projectedPoints.isEmpty && customVisual == null
         ? 'empty'
         : state;
     final points = projectedPoints
@@ -203,10 +202,6 @@ abstract final class AdvancedVisualProjector {
     final state = incomplete
         ? 'partial'
         : (batch.rows.isEmpty ? 'empty' : 'ready');
-    return AdvancedVisualFixtureProjector._project(
-      spec,
-      batch,
-      state: state,
-    );
+    return AdvancedVisualFixtureProjector._project(spec, batch, state: state);
   }
 }

@@ -1,28 +1,41 @@
 import 'dart:async';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart' hide Page;
 
 import '../features/catalog/catalog_selection_panel.dart';
+import '../features/permissions/current_permission_dialog.dart';
+import 'dashboard_visual_page.dart';
 import 'sql_server_w02_composition.dart';
 
 /// Authenticated session owners supply fresh contexts and retain session
 /// ownership. The catalog route owns its preview lease.
 final class DashboardW02App extends StatelessWidget {
   const DashboardW02App({
-    super.key, required this.runtime, required this.profileId,
-    required this.generation, required this.session, required this.newContext,
+    super.key,
+    required this.runtime,
+    required this.profileId,
+    required this.generation,
+    required this.session,
+    required this.newContext,
+    this.localImport,
+    this.loadVisual,
   });
   final SqlServerW02Runtime runtime;
   final String profileId;
   final SourceGenerationStamp generation;
   final SessionRef session;
   final OperationContext Function() newContext;
+  final Widget? localImport;
+  final LoadDashboardVisual? loadVisual;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Dashboard',
-    home: _CatalogWorkspace(key: ValueKey(generation.projectId + ':' + session.value), app: this),
+    home: _CatalogWorkspace(
+      key: ValueKey(generation.projectId + ':' + session.value),
+      app: this,
+    ),
   );
 }
 
@@ -35,6 +48,8 @@ final class _CatalogWorkspace extends StatefulWidget {
 
 final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
   List<CatalogDatabase> databases = const [];
+  String? databaseCursor;
+  bool onLaterObjectPage = false;
   String? database, table, error;
   SchemaSnapshot? schema;
   final columns = <ColumnId>{};
@@ -56,57 +71,82 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
   void releasePreview() {
     final old = ref;
     final context = previewContext;
-    final subscription = revocations;
     ref = null;
     previewContext = null;
+    unawaited(revocations?.cancel());
     revocations = null;
     preview = null;
-    if (subscription != null) unawaited(subscription.cancel());
     if (old != null && context != null) {
-      unawaited(widget.app.runtime.catalogPreview.releasePreviewResult(old, context));
+      unawaited(
+        widget.app.runtime.catalogPreview.releasePreviewResult(old, context),
+      );
     }
   }
 
-  Future<void> loadDatabases() async {
+  Future<void> loadDatabases({String? cursor}) async {
     final version = ++epoch;
     releasePreview();
     setState(() {
-      busy = true; error = null; database = null; table = null;
-      schema = null; columns.clear(); databases = const [];
+      busy = true;
+      error = null;
+      database = null;
+      table = null;
+      schema = null;
+      onLaterObjectPage = false;
+      columns.clear();
+      databases = const [];
+      databaseCursor = null;
     });
     try {
       final app = widget.app;
       final result = await app.runtime.catalogDiscovery.listDatabases(
-        profileId: app.profileId, generation: app.generation, session: app.session,
-        page: const PageRequest(limit: 100), context: app.newContext(),
+        profileId: app.profileId,
+        generation: app.generation,
+        session: app.session,
+        page: PageRequest(limit: 100, cursor: cursor),
+        context: app.newContext(),
       );
       if (!current(version)) return;
       setState(() {
         busy = false;
         if (result is EngineSuccess<Page<CatalogDatabase>>) {
           databases = result.value.items;
+          databaseCursor = result.value.nextCursor;
         } else {
           error = 'Database access is unavailable.';
         }
       });
     } on Object {
-      if (current(version)) setState(() { busy = false; error = 'Database access is unavailable.'; });
+      if (current(version))
+        setState(() {
+          busy = false;
+          error = 'Database access is unavailable.';
+        });
     }
   }
 
-  Future<void> selectDatabase(String? id) async {
+  Future<void> selectDatabase(String? id, {String? cursor}) async {
     final version = ++epoch;
     releasePreview();
     setState(() {
-      database = id; table = null; schema = null; columns.clear();
-      error = null; busy = id != null;
+      database = id;
+      table = null;
+      schema = null;
+      onLaterObjectPage = cursor != null;
+      columns.clear();
+      error = null;
+      busy = id != null;
     });
     if (id == null) return;
     try {
       final app = widget.app;
       final result = await app.runtime.catalogDiscovery.schema(
-        profileId: app.profileId, generation: app.generation, session: app.session,
-        databaseId: id, page: const PageRequest(limit: 100), context: app.newContext(),
+        profileId: app.profileId,
+        generation: app.generation,
+        session: app.session,
+        databaseId: id,
+        page: PageRequest(limit: 100, cursor: cursor),
+        context: app.newContext(),
       );
       if (!current(version)) return;
       setState(() {
@@ -118,68 +158,115 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
         }
       });
     } on Object {
-      if (current(version)) setState(() { busy = false; error = 'Schema access is unavailable.'; });
+      if (current(version))
+        setState(() {
+          busy = false;
+          error = 'Schema access is unavailable.';
+        });
     }
   }
 
   void selectTable(String? id) {
     ++epoch;
     releasePreview();
-    setState(() { table = id; columns.clear(); error = null; busy = false; });
+    setState(() {
+      table = id;
+      columns.clear();
+      error = null;
+      busy = false;
+    });
   }
 
   void selectColumn(ColumnId id, bool selected) {
     ++epoch;
     releasePreview();
     setState(() {
-      if (selected) { columns.add(id); } else { columns.remove(id); }
-      error = null; busy = false;
+      if (selected) {
+        columns.add(id);
+      } else {
+        columns.remove(id);
+      }
+      error = null;
+      busy = false;
     });
   }
 
   Future<void> loadPreview() async {
     final db = database, object = table, snapshot = schema;
-    if (db == null || object == null || snapshot == null || columns.isEmpty) return;
+    if (db == null || object == null || snapshot == null || columns.isEmpty)
+      return;
     final version = ++epoch;
     releasePreview();
     final app = widget.app;
     final context = app.newContext();
-    final projection = Projection(schemaVersion: 2,
-      columns: columns.toList(growable: false), schemaFingerprint: snapshot.fingerprint);
+    final projection = Projection(
+      schemaVersion: 2,
+      columns: columns.toList(growable: false),
+      schemaFingerprint: snapshot.fingerprint,
+    );
     const page = PageRequest(limit: 100);
     QueryResultRef? produced;
-    setState(() { busy = true; error = null; });
+    setState(() {
+      busy = true;
+      error = null;
+    });
     try {
       await for (final result in app.runtime.catalogPreview.previewAuthorized(
-        profileId: app.profileId, generation: app.generation, session: app.session,
-        databaseId: db, tableId: object, projection: projection, page: page, context: context,
+        profileId: app.profileId,
+        generation: app.generation,
+        session: app.session,
+        databaseId: db,
+        tableId: object,
+        projection: projection,
+        page: page,
+        context: context,
       )) {
         if (result is! EngineSuccess<QueryResultRef>) break;
         produced = result.value;
         if (!current(version)) break;
         final resolved = await app.runtime.catalogPreview.resolvePreviewResult(
-          ref: produced, profileId: app.profileId, generation: app.generation,
-          session: app.session, databaseId: db, tableId: object,
-          projection: projection, page: page, context: context,
+          ref: produced,
+          profileId: app.profileId,
+          generation: app.generation,
+          session: app.session,
+          databaseId: db,
+          tableId: object,
+          projection: projection,
+          page: page,
+          context: context,
         );
-        if (!current(version) || resolved is! EngineSuccess<ResultPageLease>) break;
+        if (!current(version) || resolved is! EngineSuccess<ResultPageLease>)
+          break;
         ref = produced;
         previewContext = context;
         produced = null;
         final owned = ref!;
-        revocations = app.runtime.catalogPreview.watchPreviewRevocations(owned, context).listen((_) {
-          if (mounted && identical(ref, owned)) {
-            releasePreview();
-            setState(() { error = 'Preview access was revoked.'; });
-          }
+        revocations = app.runtime.catalogPreview
+            .watchPreviewRevocations(owned, context)
+            .listen((_) {
+              if (mounted && identical(ref, owned)) {
+                releasePreview();
+                setState(() {
+                  error = 'Preview access was revoked.';
+                });
+              }
+            });
+        setState(() {
+          preview = resolved.value.page.maskedBatchForErrorAwareProcessing;
         });
-        setState(() { preview = resolved.value.page.maskedBatchForErrorAwareProcessing; });
         break;
       }
     } on Object {
-      if (current(version)) setState(() { error = 'Preview is unavailable.'; });
+      if (current(version))
+        setState(() {
+          error = 'Preview is unavailable.';
+        });
     } finally {
-      if (produced != null) await app.runtime.catalogPreview.releasePreviewResult(produced, context);
+      if (produced != null)
+        await app.runtime.catalogPreview.releasePreviewResult(
+          produced,
+          context,
+        );
       if (current(version)) {
         setState(() {
           busy = false;
@@ -196,18 +283,117 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
     super.dispose();
   }
 
+  Future<void> _showPermissions() async {
+    final selected = switch ((database, table)) {
+      (_, final tableId?) => SecurityResource(kind: 'table', id: tableId),
+      (final databaseId?, null) => SecurityResource(
+        kind: 'database',
+        id: databaseId,
+      ),
+      _ => SecurityResource(
+        kind: 'source',
+        id: widget.app.generation.sourceId!,
+      ),
+    };
+    setState(releasePreview);
+    final app = widget.app;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => CurrentPermissionDialog(
+        resourceKind: selected.kind,
+        newContext: app.newContext,
+        readReport: (operation) =>
+            app.runtime.readPermissionReport(app.session, selected, operation),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Data catalog'), actions: [
-      IconButton(onPressed: busy ? null : loadDatabases,
-        tooltip: 'Refresh databases', icon: const Icon(Icons.refresh)),
-    ]),
-    body: SingleChildScrollView(child: CatalogSelectionPanel(
-      databases: databases, selectedDatabaseId: database, schema: schema,
-      selectedObjectId: table, selectedColumns: columns, preview: preview,
-      previewAllowed: table != null && columns.isNotEmpty, busy: busy,
-      errorMessage: error, onDatabaseChanged: selectDatabase,
-      onObjectChanged: selectTable, onColumnChanged: selectColumn, onPreview: loadPreview,
-    )),
+    appBar: AppBar(
+      title: const Text('Data catalog'),
+      actions: [
+        if (widget.app.loadVisual case final loadVisual?)
+          IconButton(
+            onPressed: busy
+                ? null
+                : () {
+                    final app = widget.app;
+                    final operation = app.newContext();
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => DashboardVisualPage(
+                          runtime: app.runtime,
+                          operation: operation,
+                          load: () => loadVisual(
+                            app.runtime,
+                            app.session,
+                            app.generation,
+                            operation,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+            tooltip: 'Open visual',
+            icon: const Icon(Icons.insert_chart_outlined),
+          ),
+        IconButton(
+          onPressed: busy ? null : _showPermissions,
+          tooltip: 'Inspect current permissions',
+          icon: const Icon(Icons.verified_user_outlined),
+        ),
+        if (widget.app.localImport case final workspace?)
+          IconButton(
+            tooltip: 'Import local data',
+            icon: const Icon(Icons.file_open),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (context) => Scaffold(
+                  appBar: AppBar(title: const Text('Import local data')),
+                  body: workspace,
+                ),
+              ),
+            ),
+          ),
+        IconButton(
+          onPressed: busy ? null : loadDatabases,
+          tooltip: 'Refresh databases',
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: SingleChildScrollView(
+      child: CatalogSelectionPanel(
+        databases: databases,
+        selectedDatabaseId: database,
+        schema: schema,
+        selectedObjectId: table,
+        selectedColumns: columns,
+        preview: preview,
+        previewAllowed: table != null && columns.isNotEmpty,
+        busy: busy,
+        errorMessage: error,
+        onDatabaseChanged: selectDatabase,
+        onObjectChanged: selectTable,
+        onColumnChanged: selectColumn,
+        onPreview: loadPreview,
+        onNextDatabases: switch (databaseCursor) {
+          final cursor? => () => loadDatabases(cursor: cursor),
+          null => null,
+        },
+        onNextObjects: switch ((database, schema?.nextCursor)) {
+          (final id?, final cursor?) => () => selectDatabase(
+            id,
+            cursor: cursor,
+          ),
+          _ => null,
+        },
+        onFirstObjects: switch ((database, onLaterObjectPage)) {
+          (final id?, true) => () => selectDatabase(id),
+          _ => null,
+        },
+      ),
+    ),
   );
 }

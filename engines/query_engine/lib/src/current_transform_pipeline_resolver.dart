@@ -15,9 +15,12 @@ final class RepositoryCurrentTransformPipelineResolver {
   }) async {
     try {
       context.checkActive();
-      if (pipelineId.isEmpty || pipelineId.length > 256 ||
-          pipelineId.contains('\u0000') || expectedRevision < 0 ||
-          context.projectId == null || context.projectId!.isEmpty) {
+      if (pipelineId.isEmpty ||
+          pipelineId.length > 256 ||
+          pipelineId.contains('\u0000') ||
+          expectedRevision < 0 ||
+          context.projectId == null ||
+          context.projectId!.isEmpty) {
         return _denied('query.transform_identity_invalid');
       }
       final loaded = await repository.loadPipeline(pipelineId, context);
@@ -47,8 +50,10 @@ final class RepositoryCurrentTransformPipelineResolver {
   }
 
   static EngineFailed<StoredTransformPipeline> _denied(String code) =>
-      EngineFailed<StoredTransformPipeline>(EngineFailure(
-        code: code,
-        message: 'Current transformation pipeline is unavailable.',
-      ));
+      EngineFailed<StoredTransformPipeline>(
+        EngineFailure(
+          code: code,
+          message: 'Current transformation pipeline is unavailable.',
+        ),
+      );
 }

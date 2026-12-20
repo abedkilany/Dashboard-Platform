@@ -223,8 +223,9 @@ final class MatrixProjection {
         (index) => this.columnTotals[index]!,
       ),
     );
-    final state =
-        rowHeaders.isEmpty || columnHeaders.isEmpty ? 'empty' : 'ready';
+    final state = rowHeaders.isEmpty || columnHeaders.isEmpty
+        ? 'empty'
+        : 'ready';
     return VisualData(
       schemaVersion: 1,
       fields: Map<String, Object?>.unmodifiable(<String, Object?>{

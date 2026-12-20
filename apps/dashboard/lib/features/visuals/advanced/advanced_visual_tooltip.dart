@@ -1,5 +1,5 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'advanced_visual_tooltip_text.dart';
 
@@ -17,9 +17,7 @@ final class AdvancedVisualTooltip extends StatelessWidget {
     final boundValues = point['boundValues'];
     if (boundValues is Map) {
       final entries = boundValues.entries
-          .where(
-            (entry) => entry.key is String && entry.value is TypedValue,
-          )
+          .where((entry) => entry.key is String && entry.value is TypedValue)
           .toList(growable: false);
       for (final entry in entries.take(16)) {
         if (entry.key is String && entry.value is TypedValue) {
@@ -63,5 +61,4 @@ final class AdvancedVisualTooltip extends StatelessWidget {
       ),
     );
   }
-
 }

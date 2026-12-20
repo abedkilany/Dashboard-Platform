@@ -1,15 +1,20 @@
+import 'dart:convert';
+
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+import '../advanced/advanced_value_semantics.dart';
 import '../operator_protocol.dart';
 import 'm_syntax.dart';
 
 part 'm_transform_plan_compiler_lowering.dart';
 part 'm_transform_plan_compiler_join.dart';
 part 'm_transform_plan_compiler_values.dart';
+part 'm_transform_plan_compiler_columns.dart';
 
 /// Compiles the fully reviewed M subset to persisted TransformPlan V2. Column
 /// names must resolve to stable IDs from the current validated schema.
-final class MTransformPlanCompiler with _MTransformPlanValues, _MTransformPlanJoinLowering, _MTransformPlanLowering {
+final class MTransformPlanCompiler
+    with _MTransformPlanValues, _MTransformPlanJoinLowering {
   MTransformPlanCompiler({
     required Map<String, ColumnId> columnIdsByName,
     Map<String, String> logicalTypesByName = const {},
@@ -36,13 +41,15 @@ final class MTransformPlanCompiler with _MTransformPlanValues, _MTransformPlanJo
   static Map<String, Map<String, ColumnId>> _freezeColumnSchemas(
     Map<String, Map<String, ColumnId>> values,
   ) => Map.unmodifiable({
-    for (final entry in values.entries) entry.key: Map<String, ColumnId>.unmodifiable(entry.value),
+    for (final entry in values.entries)
+      entry.key: Map<String, ColumnId>.unmodifiable(entry.value),
   });
 
   static Map<String, Map<String, String>> _freezeTypeSchemas(
     Map<String, Map<String, String>> values,
   ) => Map.unmodifiable({
-    for (final entry in values.entries) entry.key: Map<String, String>.unmodifiable(entry.value),
+    for (final entry in values.entries)
+      entry.key: Map<String, String>.unmodifiable(entry.value),
   });
 
   MPlanCompilationResult compile(MQuery query, {required int revision}) {
@@ -56,11 +63,21 @@ final class MTransformPlanCompiler with _MTransformPlanValues, _MTransformPlanJo
           name: TransformInputRef(kind: TransformInputKind.source, id: name),
       };
       final steps = <TransformStep>[];
+      final schemas = <String, _MCompileColumns>{
+        for (final entry in sourceColumnIdsByName.entries)
+          entry.key: _MCompileColumns([
+            for (final column in entry.value.entries)
+              (
+                id: column.value,
+                name: column.key,
+                type: sourceLogicalTypesByName[entry.key]?[column.key],
+              ),
+          ]),
+      };
       final reservedBindingNames = query.bindings
           .map((binding) => binding.name)
           .toSet();
       MLetBinding? pendingJoin;
-      var expandedJoinResultName = '';
       for (final binding in query.bindings) {
         try {
           if (pendingJoin != null) {
@@ -78,20 +95,22 @@ final class MTransformPlanCompiler with _MTransformPlanValues, _MTransformPlanJo
               reservedBindingNames,
             );
             if (expansion is MPlanCompilationResult) return expansion;
-            final expansionSteps = expansion as List<TransformStep>;
+            final (expansionSteps, columns) =
+                expansion as (List<TransformStep>, _MCompileColumns);
             for (final step in expansionSteps) {
               final descriptor = TransformOperatorCatalog.forId(step.operator);
               if (descriptor == null || descriptor.validate(step) != null) {
                 return _failure('m.compileOperatorArguments', binding.span);
               }
               steps.add(step);
+              reservedBindingNames.add(step.id);
             }
             refs[binding.name] = TransformInputRef(
               kind: TransformInputKind.step,
               id: expansionSteps.last.id,
             );
+            schemas[binding.name] = columns;
             pendingJoin = null;
-            expandedJoinResultName = binding.name;
             continue;
           }
           switch (binding.value) {
@@ -101,36 +120,56 @@ final class MTransformPlanCompiler with _MTransformPlanValues, _MTransformPlanJo
                 return _failure('m.compileUnknownInput', binding.span);
               }
               refs[binding.name] = reference;
+              final columns = schemas[name];
+              if (columns != null) schemas[binding.name] = columns;
             case MTableCall(function: 'NestedJoin'):
               pendingJoin = binding;
               continue;
             case MTableCall(function: 'ExpandTableColumn'):
-              return _failure(
-                'm.compileExpandWithoutNestedJoin',
-                binding.span,
-              );
+              return _failure('m.compileExpandWithoutNestedJoin', binding.span);
             case MTableCall():
-              if (expandedJoinResultName.isNotEmpty) {
-                return _failure(
-                  'm.compileJoinExpansionMustBeFinal',
-                  binding.span,
-                );
+              final call = binding.value as MTableCall;
+              if (call.function == 'Profile' &&
+                  (binding.name != query.bindings.last.name ||
+                      query.result is! MIdentifier ||
+                      (query.result as MIdentifier).name != binding.name)) {
+                return _failure('m.compileProfileMustBeFinal', call.span);
               }
-              final compiled = _compileCall(
-                binding.name,
-                binding.value as MTableCall,
-                refs,
-              );
+              final sourceExpression = call.args.firstOrNull;
+              final sourceName = switch (sourceExpression) {
+                MIdentifier(:final name) => name,
+                MList(values: [MIdentifier(:final name), ...])
+                    when call.function == 'Combine' =>
+                  name,
+                _ => null,
+              };
+              final current = schemas[sourceName];
+              final compiled = _MCompileCall(current)
+                  ._compileCall(binding.name, call, refs, reservedBindingNames);
               if (compiled is MPlanCompilationResult) return compiled;
-              final step = compiled as TransformStep;
-              final descriptor = TransformOperatorCatalog.forId(step.operator);
-              if (descriptor == null || descriptor.validate(step) != null) {
-                return _failure(
-                  'm.compileOperatorArguments',
-                  _bindingErrorSpan(binding),
+              final resolvedSteps = compiled is TransformStep
+                  ? [compiled]
+                  : compiled as List<TransformStep>;
+              for (final step in resolvedSteps) {
+                final descriptor = TransformOperatorCatalog.forId(
+                  step.operator,
                 );
+                if (descriptor == null || descriptor.validate(step) != null) {
+                  return _failure(
+                    'm.compileOperatorArguments',
+                    _bindingErrorSpan(binding),
+                  );
+                }
+                steps.add(step);
+                reservedBindingNames.add(step.id);
               }
-              steps.add(step);
+              if (current == null) {
+                return _failure('m.compileBindingSchemaUnknown', call.span);
+              }
+              schemas[binding.name] = resolvedSteps.fold(
+                current,
+                (columns, step) => columns.after(step),
+              );
               refs[binding.name] = TransformInputRef(
                 kind: TransformInputKind.step,
                 id: binding.name,
@@ -140,8 +179,13 @@ final class MTransformPlanCompiler with _MTransformPlanValues, _MTransformPlanJo
           }
         } on TransformProtocolException catch (error) {
           return _failure(error.code, _bindingErrorSpan(binding));
+        } on AdvancedValueProblem catch (error) {
+          return _failure(error.code, _bindingErrorSpan(binding));
         } on ArgumentError {
-          return _failure('m.compileInvalidArguments', _bindingErrorSpan(binding));
+          return _failure(
+            'm.compileInvalidArguments',
+            _bindingErrorSpan(binding),
+          );
         }
       }
       if (pendingJoin != null) {
@@ -151,20 +195,21 @@ final class MTransformPlanCompiler with _MTransformPlanValues, _MTransformPlanJo
         );
       }
       final result = query.result;
-      if (expandedJoinResultName.isNotEmpty &&
-          (result is! MIdentifier || result.name != expandedJoinResultName)) {
-        return _failure('m.compileJoinExpansionMustBeFinal', result.span);
-      }
       if (result is! MIdentifier || !refs.containsKey(result.name)) {
         return _failure('m.compileResultMustBeTable', result.span);
       }
-      final usedInputs = <String>{
-        for (final step in steps)
-          for (final reference in step.inputRefs)
-            if (reference.kind == TransformInputKind.source) reference.id,
-        if (refs[result.name]!.kind == TransformInputKind.source)
-          refs[result.name]!.id,
-      };
+      final neededSteps = <String>{};
+      final usedInputs = <String>{};
+      final pending = <TransformInputRef>[refs[result.name]!];
+      final stepsById = {for (final step in steps) step.id: step};
+      while (pending.isNotEmpty) {
+        final reference = pending.removeLast();
+        if (reference.kind == TransformInputKind.source) {
+          usedInputs.add(reference.id);
+        } else if (neededSteps.add(reference.id)) {
+          pending.addAll(stepsById[reference.id]!.inputRefs);
+        }
+      }
       return MPlanCompilationResult.success(
         TransformPlan(
           schemaVersion: 2,
@@ -172,7 +217,7 @@ final class MTransformPlanCompiler with _MTransformPlanValues, _MTransformPlanJo
           declaredInputs: sourceColumnIdsByName.keys
               .where(usedInputs.contains)
               .toList(),
-          steps: steps,
+          steps: steps.where((step) => neededSteps.contains(step.id)).toList(),
         ),
       );
     } on TransformProtocolException catch (error) {

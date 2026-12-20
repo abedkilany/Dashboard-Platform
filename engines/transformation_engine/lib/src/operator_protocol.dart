@@ -576,7 +576,7 @@ final class TransformOperatorDescriptor {
     }
     if (id == 'nestedJoin') {
       final kind = _text(args['kind']);
-      if (kind != 'inner' && kind != 'left') {
+      if (!const {'inner', 'left', 'right', 'full'}.contains(kind)) {
         return 'plan.unsupportedJoinKind';
       }
     }
@@ -609,8 +609,7 @@ final class TransformOperatorDescriptor {
         return value is ListTransformArgument &&
             value.values.every(
               (item) =>
-                  item is ScalarTransformArgument &&
-                  item.value is! BinaryValue,
+                  item is ScalarTransformArgument && item.value is! BinaryValue,
             );
       case TransformArgumentShape.textRecord:
         return value is RecordTransformArgument &&
@@ -821,8 +820,9 @@ abstract final class TransformOperatorCatalog {
     ),
     TransformOperatorDescriptor(
       id: 'profile',
-      requiredFields: {'columnIds': TransformArgumentShape.textList},
+      requiredFields: const {},
       optionalFields: {
+        'columnIds': TransformArgumentShape.textList,
         'maxDistinctValues': TransformArgumentShape.integer,
         'maxIssueRecords': TransformArgumentShape.integer,
       },

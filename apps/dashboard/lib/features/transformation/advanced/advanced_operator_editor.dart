@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'local_advanced_operator_draft.dart';
 
@@ -61,7 +61,12 @@ final class _AdvancedOperatorEditorState extends State<AdvancedOperatorEditor> {
       'min',
       'max',
     ],
-    AdvancedOperatorKind.nestedJoin => <String>['inner', 'left', 'full'],
+    AdvancedOperatorKind.nestedJoin => <String>[
+      'inner',
+      'left',
+      'right',
+      'full',
+    ],
     AdvancedOperatorKind.append => <String>['strictSchema'],
     AdvancedOperatorKind.pivot => <String>[
       'none',

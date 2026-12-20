@@ -1,5 +1,5 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../interaction/decomposition_tree_intent.dart';
 import 'advanced_visual_presentation_state.dart';
@@ -12,11 +12,13 @@ final class AdvancedDecompositionTree extends StatefulWidget {
     required this.data,
     required this.spec,
     this.onFilterIntent,
+    this.onNodeSelected,
   });
 
   final VisualData data;
   final VisualSpec spec;
   final ValueChanged<FilterIntent>? onFilterIntent;
+  final ValueChanged<String>? onNodeSelected;
 
   @override
   State<AdvancedDecompositionTree> createState() =>
@@ -79,10 +81,10 @@ final class _AdvancedDecompositionTreeState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (presentation.isPartial)
-          const Semantics(
+          Semantics(
             liveRegion: true,
             label: 'Partial result. Some decomposition data is unavailable.',
-            child: ListTile(
+            child: const ListTile(
               leading: Icon(Icons.warning_amber_outlined),
               title: Text('Partial result'),
               dense: true,
@@ -106,9 +108,9 @@ final class _AdvancedDecompositionTreeState
   Widget _nodeTile(
     BuildContext context,
     Map<String, Object?> point,
-    List<Map<String, Object?>> all,
-    {required bool isPartial},
-  ) {
+    List<Map<String, Object?>> all, {
+    required bool isPartial,
+  }) {
     final key = point['nodeKey'];
     final label = point['category'] is String
         ? point['category'] as String
@@ -152,8 +154,13 @@ final class _AdvancedDecompositionTreeState
                 }
               });
             }
-            final intent = _filterIntent(point);
-            if (intent != null) widget.onFilterIntent?.call(intent);
+            final registered = widget.onNodeSelected;
+            if (registered != null && key is String) {
+              registered(key);
+            } else {
+              final intent = _filterIntent(point);
+              if (intent != null) widget.onFilterIntent?.call(intent);
+            }
           },
         ),
       ),

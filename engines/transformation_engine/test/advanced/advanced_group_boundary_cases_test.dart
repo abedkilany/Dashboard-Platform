@@ -2,13 +2,12 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/advanced/advanced_transformations.dart';
 import 'package:test/test.dart';
 
-QueryColumn _column(String id, String name, String type, {bool nullable = false}) =>
-    QueryColumn(
-      id: id,
-      name: name,
-      logicalType: type,
-      nullable: nullable,
-    );
+QueryColumn _column(
+  String id,
+  String name,
+  String type, {
+  bool nullable = false,
+}) => QueryColumn(id: id, name: name, logicalType: type, nullable: nullable);
 
 QueryBatch _batch(List<QueryColumn> columns, List<List<TypedValue>> rows) =>
     QueryBatch(columns: columns, rows: rows, partial: false);
@@ -38,7 +37,10 @@ String _failureCode(EngineResult<QueryBatch> result) {
 void main() {
   test('group enforces its configured group count bound', () {
     final input = _batch(
-      <QueryColumn>[_column('key', 'Key', 'text'), _column('value', 'Value', 'integer')],
+      <QueryColumn>[
+        _column('key', 'Key', 'text'),
+        _column('value', 'Value', 'integer'),
+      ],
       <List<TypedValue>>[
         <TypedValue>[const TextValue('A'), const IntegerValue(1)],
         <TypedValue>[const TextValue('B'), const IntegerValue(2)],
@@ -69,69 +71,69 @@ void main() {
     );
   });
 
-  test('countListItems includes null entries and distinguishes countValues', () {
-    final input = _batch(
-      <QueryColumn>[
-        _column('group', 'Group', 'text'),
-        _column('items', 'Items', 'integer', nullable: true),
-      ],
-      <List<TypedValue>>[
-        <TypedValue>[const TextValue('A'), const IntegerValue(1)],
-        <TypedValue>[const TextValue('A'), const NullValue()],
-        <TypedValue>[const TextValue('B'), const NullValue()],
-      ],
-    );
-    final grouped = _value(
-      GroupJoinAdvancedOperators.group(
-        input,
-        const GroupSpec(
-          keyColumnIds: <String>['group'],
-          aggregates: <GroupAggregateSpec>[
-            GroupAggregateSpec(
-              output: OutputColumnSpec(
-                id: 'items-count',
-                name: 'Items count',
-                logicalType: 'integer',
+  test(
+    'countListItems includes null entries and distinguishes countValues',
+    () {
+      final input = _batch(
+        <QueryColumn>[
+          _column('group', 'Group', 'text'),
+          _column('items', 'Items', 'integer', nullable: true),
+        ],
+        <List<TypedValue>>[
+          <TypedValue>[const TextValue('A'), const IntegerValue(1)],
+          <TypedValue>[const TextValue('A'), const NullValue()],
+          <TypedValue>[const TextValue('B'), const NullValue()],
+        ],
+      );
+      final grouped = _value(
+        GroupJoinAdvancedOperators.group(
+          input,
+          const GroupSpec(
+            keyColumnIds: <String>['group'],
+            aggregates: <GroupAggregateSpec>[
+              GroupAggregateSpec(
+                output: OutputColumnSpec(
+                  id: 'items-count',
+                  name: 'Items count',
+                  logicalType: 'integer',
+                ),
+                operation: 'countListItems',
+                sourceColumnId: 'items',
               ),
-              operation: 'countListItems',
-              sourceColumnId: 'items',
-            ),
-            GroupAggregateSpec(
-              output: OutputColumnSpec(
-                id: 'values-count',
-                name: 'Values count',
-                logicalType: 'integer',
+              GroupAggregateSpec(
+                output: OutputColumnSpec(
+                  id: 'values-count',
+                  name: 'Values count',
+                  logicalType: 'integer',
+                ),
+                operation: 'countValues',
+                sourceColumnId: 'items',
               ),
-              operation: 'countValues',
-              sourceColumnId: 'items',
-            ),
-          ],
+            ],
+          ),
+          _context(),
         ),
-        _context(),
-      ),
-    );
-    expect(grouped.rows, <List<TypedValue>>[
-      <TypedValue>[
-        const TextValue('A'),
-        const IntegerValue(2),
-        const IntegerValue(1),
-      ],
-      <TypedValue>[
-        const TextValue('B'),
-        const IntegerValue(1),
-        const IntegerValue(0),
-      ],
-    ]);
-  });
+      );
+      expect(grouped.rows, <List<TypedValue>>[
+        <TypedValue>[
+          const TextValue('A'),
+          const IntegerValue(2),
+          const IntegerValue(1),
+        ],
+        <TypedValue>[
+          const TextValue('B'),
+          const IntegerValue(1),
+          const IntegerValue(0),
+        ],
+      ]);
+    },
+  );
 
   test('countListItems returns zero for an empty global group', () {
-    final input = _batch(
-      <QueryColumn>[
-        _column('group', 'Group', 'text'),
-        _column('items', 'Items', 'integer', nullable: true),
-      ],
-      <List<TypedValue>>[],
-    );
+    final input = _batch(<QueryColumn>[
+      _column('group', 'Group', 'text'),
+      _column('items', 'Items', 'integer', nullable: true),
+    ], <List<TypedValue>>[]);
     final output = _value(
       GroupJoinAdvancedOperators.group(
         input,

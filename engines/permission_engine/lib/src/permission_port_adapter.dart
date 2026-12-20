@@ -61,8 +61,10 @@ final class PermissionPortAdapter implements PermissionPort {
     SessionRef session,
     RequiredScope required,
     OperationContext context,
-  ) => _serialized(_evaluationKey(session, required, context),
-      () => _evaluate(session, required, context));
+  ) => _serialized(
+    _evaluationKey(session, required, context),
+    () => _evaluate(session, required, context),
+  );
 
   Future<EngineResult<PermissionReport>> _evaluate(
     SessionRef session,
@@ -110,12 +112,18 @@ final class PermissionPortAdapter implements PermissionPort {
         resource: required.resource,
         context: context,
       );
-      if (latestPolicy == null || latestPolicy.generation != generation ||
+      if (latestPolicy == null ||
+          latestPolicy.generation != generation ||
           latestPolicy.revision != policy.revision ||
           !_sameRequiredScope(latestPolicy.scope, required)) {
         return _failure('permission.policy_changed_during_check');
       }
-      final reportKey = permissionReportIdFor(session, required, context, generation);
+      final reportKey = permissionReportIdFor(
+        session,
+        required,
+        context,
+        generation,
+      );
       final tracked = _scopes[reportKey];
       final previous = tracked?.report;
       final candidate = comparePermissionScope(
@@ -124,13 +132,14 @@ final class PermissionPortAdapter implements PermissionPort {
         checkedAt: _clock().toUtc(),
         revision: tracked?.revision ?? 1,
       );
-      final changed = previous != null &&
+      final changed =
+          previous != null &&
           (tracked!.generation != generation ||
               !_sameAuthorizationEvidence(previous, candidate));
       final revision = previous == null
           ? 1
           : changed
-          ? tracked!.revision + 1
+          ? tracked.revision + 1
           : tracked!.revision;
       final report = comparePermissionScope(
         required: required,
@@ -150,8 +159,7 @@ final class PermissionPortAdapter implements PermissionPort {
       );
       _scopes[reportKey] = next;
 
-      if (previous != null &&
-          next.invalidatedRevision < next.revision) {
+      if (tracked != null && next.invalidatedRevision < next.revision) {
         await _invalidator.invalidate(
           session: session,
           resource: required.resource,
@@ -173,7 +181,8 @@ final class PermissionPortAdapter implements PermissionPort {
         resource: required.resource,
         context: context,
       );
-      if (handoffPolicy == null || handoffPolicy.generation != generation ||
+      if (handoffPolicy == null ||
+          handoffPolicy.generation != generation ||
           handoffPolicy.revision != policy.revision ||
           !_sameRequiredScope(handoffPolicy.scope, required)) {
         return _failure('permission.policy_changed_before_handoff');
@@ -241,10 +250,13 @@ final class PermissionPortAdapter implements PermissionPort {
   EngineResult<PermissionReport> _failure(
     String code, {
     bool retryable = false,
-  }) =>
-      EngineResult<PermissionReport>.failure(
-        EngineFailure(code: code, message: 'Permission check unavailable.', retryable: retryable),
-      );
+  }) => EngineResult<PermissionReport>.failure(
+    EngineFailure(
+      code: code,
+      message: 'Permission check unavailable.',
+      retryable: retryable,
+    ),
+  );
 
   String _evaluationKey(
     SessionRef session,

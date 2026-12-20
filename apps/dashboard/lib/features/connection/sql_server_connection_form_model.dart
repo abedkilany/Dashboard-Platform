@@ -41,11 +41,14 @@ final class SqlServerConnectionFormModel {
       errors.add('database_invalid');
     }
     if (authMode == _sqlPasswordAuthMode) {
-      if (username == null || username!.trim().isEmpty || username!.length > 256) {
+      if (username == null ||
+          username!.trim().isEmpty ||
+          username!.length > 256) {
         errors.add('username_required');
       }
     } else if (authMode == _windowsIntegratedAuthMode) {
-      if (!windowsIntegratedAvailable) errors.add('integrated_auth_unavailable');
+      if (!windowsIntegratedAvailable)
+        errors.add('integrated_auth_unavailable');
     } else {
       errors.add('auth_mode_unsupported');
     }

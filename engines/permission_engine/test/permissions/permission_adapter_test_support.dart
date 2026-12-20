@@ -146,7 +146,10 @@ final class PermissionTestInvalidator implements PermissionStateInvalidator {
     required int currentRevision,
     required OperationContext context,
   }) async {
-    calls.add((previousRevision: previousRevision, currentRevision: currentRevision));
+    calls.add((
+      previousRevision: previousRevision,
+      currentRevision: currentRevision,
+    ));
     if (failNext) {
       failNext = false;
       throw StateError('invalidation unavailable');

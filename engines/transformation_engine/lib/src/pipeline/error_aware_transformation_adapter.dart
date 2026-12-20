@@ -14,6 +14,41 @@ final class ErrorAwareTransformationAdapter
 
   final StructuredTransformationEngine engine;
 
+  /// Resolves output columns from validated input metadata and the stored plan.
+  /// Data-dependent output shapes cannot authorize extra columns through this
+  /// boundary because the schema pass receives no data rows or issue records.
+  Future<List<QueryColumn>?> resolveOutputColumns(
+    TransformPlan plan,
+    Map<String, List<QueryColumn>> inputColumns,
+    OperationContext context,
+  ) async {
+    final metadataOnly = <String, ErrorAwareResultPage>{
+      for (final entry in inputColumns.entries)
+        entry.key: ErrorAwareResultPage(
+          maskedBatch: QueryBatch(
+            columns: entry.value,
+            rows: const [],
+            partial: false,
+          ),
+          issues: const [],
+        ),
+    };
+    List<QueryColumn>? columns;
+    await for (final result in evaluateErrorAware(
+      plan,
+      metadataOnly,
+      context,
+    )) {
+      if (columns != null || result is! EngineSuccess<ErrorAwareResultPage>) {
+        return null;
+      }
+      final output = result.value.maskedBatchForErrorAwareProcessing;
+      if (!result.value.complete || output.rows.isNotEmpty) return null;
+      columns = output.columns;
+    }
+    return columns;
+  }
+
   @override
   Future<EngineResult<QualityReportResult>> profileErrorAware({
     required ErrorAwareResultPage input,
@@ -42,9 +77,7 @@ final class ErrorAwareTransformationAdapter
         maxIssueRecords: maxIssueRecords,
       );
       context.checkActive();
-      return EngineResult<QualityReportResult>.success(
-        _qualityResult(report),
-      );
+      return EngineResult<QualityReportResult>.success(_qualityResult(report));
     } on BasicOperatorFailure catch (failure) {
       return _qualityFailure('transform.${failure.code}');
     } on OperationCancelled {

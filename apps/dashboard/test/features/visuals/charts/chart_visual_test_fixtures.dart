@@ -45,30 +45,31 @@ VisualData chartVisualData({
   Map<String, Object?>? options,
   List<Object?> warnings = const <Object?>[],
   Map<String, Object?> extra = const <String, Object?>{},
-}) =>
-    VisualData(
-      schemaVersion: 1,
-      fields: <String, Object?>{
-        'chartSchema': 1,
-        'kind': kind,
-        'state': state,
-        'series': series ?? <Object?>[
+}) => VisualData(
+  schemaVersion: 1,
+  fields: <String, Object?>{
+    'chartSchema': 1,
+    'kind': kind,
+    'state': state,
+    'series':
+        series ??
+        <Object?>[
           chartVisualSeries(
             id: 'value',
             renderKind: kind,
-            points: <Object?>[
-              chartVisualPoint(category: 'A', sourceRow: 0),
-            ],
+            points: <Object?>[chartVisualPoint(category: 'A', sourceRow: 0)],
           ),
         ],
-        'options': options ?? <String, Object?>{
+    'options':
+        options ??
+        <String, Object?>{
           'primaryRange': null,
           'secondaryRange': null,
           'gaugeMinimum': null,
           'gaugeMaximum': null,
           'gaugeTarget': null,
         },
-        'warnings': warnings,
-        ...extra,
-      },
-    );
+    'warnings': warnings,
+    ...extra,
+  },
+);

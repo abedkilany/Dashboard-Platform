@@ -15,7 +15,7 @@ final class ProviderQueryDiagnostics {
   const ProviderQueryDiagnostics(this.recordSafeEvent);
 
   final Future<void> Function(SafeEvent event, OperationContext context)
-      recordSafeEvent;
+  recordSafeEvent;
 
   ObserveProviderQuery get observer => observe;
 
@@ -46,8 +46,9 @@ final class ProviderQueryDiagnostics {
   }
 
   static String _safeCorrelationId(String value) =>
-      RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$')
-          .hasMatch(value)
+      RegExp(
+        r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+      ).hasMatch(value)
       ? value.toLowerCase()
       : 'redacted';
 }

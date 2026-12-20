@@ -29,9 +29,7 @@ final class TransformPlanFoldingAdapter {
       case EngineSuccess<TransformValidation>():
         break;
     }
-    if (plan.steps.any(
-      (step) => !_foldableOperators.contains(step.operator),
-    )) {
+    if (plan.steps.any((step) => !_foldableOperators.contains(step.operator))) {
       return const EngineResult<QueryPlan>.failure(
         EngineFailure(
           code: 'transform.foldingUnsupported',

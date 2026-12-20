@@ -26,10 +26,7 @@ void main() {
         ]),
       );
       expect(handlers, isNot(contains('profile')));
-      expect(
-        () => handlers.clear(),
-        throwsUnsupportedError,
-      );
+      expect(() => handlers.clear(), throwsUnsupportedError);
     });
 
     test('executes validated projection through the error-aware contract', () {
@@ -60,11 +57,9 @@ void main() {
         issues: const <TransformCellIssueRecord>[],
       );
 
-      final result = handler(
-        step,
-        <TransformErrorPageRecord>[inputPage],
-        context(),
-      );
+      final result = handler(step, <TransformErrorPageRecord>[
+        inputPage,
+      ], context());
       expect(result, isA<EngineSuccess<TransformErrorPageRecord>>());
       final output = (result as EngineSuccess<TransformErrorPageRecord>).value;
       expect(output.batch.columns.map((column) => column.id), <String>['name']);
@@ -72,52 +67,52 @@ void main() {
       expect(output.issues, isEmpty);
     });
 
-    test('turns conversion failures into masked cells and safe issue codes', () {
-      final handlers = BasicOperatorHandlerFactory.create();
-      final handler = handlers['convertTypes']!;
-      final step = TransformStep.structured(
-        id: 'convert-count',
-        operator: 'convertTypes',
-        structuredArgs: <String, TransformArgument>{
-          'conversions': ListTransformArgument(<TransformArgument>[
-            RecordTransformArgument(<String, TransformArgument>{
-              'columnId': const ScalarTransformArgument(TextValue('count')),
-              'targetType': const ScalarTransformArgument(TextValue('integer')),
-            }),
-          ]),
-        },
-        inputRefs: const <TransformInputRef>[
-          TransformInputRef(kind: TransformInputKind.source, id: 'source'),
-        ],
-      );
-      final inputPage = (
-        batch: batch(
-          columns: const <QueryColumn>[
-            QueryColumn(id: 'count', name: 'Count', logicalType: 'text'),
+    test(
+      'turns conversion failures into masked cells and safe issue codes',
+      () {
+        final handlers = BasicOperatorHandlerFactory.create();
+        final handler = handlers['convertTypes']!;
+        final step = TransformStep.structured(
+          id: 'convert-count',
+          operator: 'convertTypes',
+          structuredArgs: <String, TransformArgument>{
+            'conversions': ListTransformArgument(<TransformArgument>[
+              RecordTransformArgument(<String, TransformArgument>{
+                'columnId': const ScalarTransformArgument(TextValue('count')),
+                'targetType': const ScalarTransformArgument(
+                  TextValue('integer'),
+                ),
+              }),
+            ]),
+          },
+          inputRefs: const <TransformInputRef>[
+            TransformInputRef(kind: TransformInputKind.source, id: 'source'),
           ],
-          rows: const <List<TypedValue>>[
-            <TypedValue>[TextValue('not-an-integer')],
-          ],
-        ),
-        issues: const <TransformCellIssueRecord>[],
-      );
+        );
+        final inputPage = (
+          batch: batch(
+            columns: const <QueryColumn>[
+              QueryColumn(id: 'count', name: 'Count', logicalType: 'text'),
+            ],
+            rows: const <List<TypedValue>>[
+              <TypedValue>[TextValue('not-an-integer')],
+            ],
+          ),
+          issues: const <TransformCellIssueRecord>[],
+        );
 
-      final result = handler(
-        step,
-        <TransformErrorPageRecord>[inputPage],
-        context(),
-      );
-      expect(result, isA<EngineSuccess<TransformErrorPageRecord>>());
-      final output = (result as EngineSuccess<TransformErrorPageRecord>).value;
-      expect(output.batch.rows.single, const <TypedValue>[NullValue()]);
-      expect(output.issues, const <TransformCellIssueRecord>[
-        (
-          rowIndex: 0,
-          columnId: 'count',
-          code: 'conversion.invalid',
-        ),
-      ]);
-    });
+        final result = handler(step, <TransformErrorPageRecord>[
+          inputPage,
+        ], context());
+        expect(result, isA<EngineSuccess<TransformErrorPageRecord>>());
+        final output =
+            (result as EngineSuccess<TransformErrorPageRecord>).value;
+        expect(output.batch.rows.single, const <TypedValue>[NullValue()]);
+        expect(output.issues, const <TransformCellIssueRecord>[
+          (rowIndex: 0, columnId: 'count', code: 'conversion.invalid'),
+        ]);
+      },
+    );
 
     test('rejects unknown structured fields without exposing raw details', () {
       final handler = BasicOperatorHandlerFactory.create()['selectColumns']!;
@@ -135,18 +130,15 @@ void main() {
         ],
       );
 
-      final result = handler(
-        step,
-        <TransformErrorPageRecord>[
-          (
-            batch: batch(columns: integerColumn, rows: integerRows),
-            issues: const <TransformCellIssueRecord>[],
-          ),
-        ],
-        context(),
-      );
+      final result = handler(step, <TransformErrorPageRecord>[
+        (
+          batch: batch(columns: integerColumn, rows: integerRows),
+          issues: const <TransformCellIssueRecord>[],
+        ),
+      ], context());
       expect(result, isA<EngineFailed<TransformErrorPageRecord>>());
-      final failure = (result as EngineFailed<TransformErrorPageRecord>).failure;
+      final failure =
+          (result as EngineFailed<TransformErrorPageRecord>).failure;
       expect(failure.code, 'transform.unknown_argument');
       expect(failure.message, 'Transformation operator failed.');
       expect(failure.message, isNot(contains('private')));

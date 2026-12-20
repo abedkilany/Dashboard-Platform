@@ -9,14 +9,18 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  file_picker: 13.6.3
+  material_ui: 1.14.0
   dashboard_contracts: {path: ../../core/contracts}
   dashboard_design_system: {path: ../../packages/design_system}
   dashboard_connector_csv: {path: ../../connectors/csv}
   dashboard_connector_excel: {path: ../../connectors/excel}
   dashboard_connector_json: {path: ../../connectors/json}
+  dashboard_connector_web_api: {path: ../../connectors/web_api}
   dashboard_storage_engine: {path: ../../engines/storage_engine}
   dashboard_cache_engine: {path: ../../engines/cache_engine}
   dashboard_connector_sql_server: {path: ../../connectors/sql_server}
+  dashboard_connector_sqlite: {path: ../../connectors/sqlite}
   dashboard_discovery_engine: {path: ../../engines/discovery_engine}
   dashboard_permission_engine: {path: ../../engines/permission_engine}
   dashboard_query_engine: {path: ../../engines/query_engine}
@@ -26,3 +30,7 @@ dependencies:
 
 dev_dependencies:
   test: 1.27.0
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlcipher

@@ -20,33 +20,45 @@ void main() {
     );
     store = ProjectVisualSpecStore(
       storage: storage,
-      authorize: ({required operation, required visualId, required context}) async =>
-          context.projectId == 'project-a' &&
-          context.principalId == 'user-a' &&
-          context.roleId == 'editor' &&
-          visualId == 'visual-a' &&
-          const <String>{'read', 'write', 'delete'}.contains(operation),
+      authorize:
+          ({required operation, required visualId, required context}) async =>
+              context.projectId == 'project-a' &&
+              context.principalId == 'user-a' &&
+              context.roleId == 'editor' &&
+              visualId == 'visual-a' &&
+              const <String>{'read', 'write', 'delete'}.contains(operation),
     );
   });
 
-  test('persists typed visual specs with per-visual revisions and CAS', () async {
-    await store.save(spec: _spec(1), expectedRevision: null, context: context);
-    final loaded = await store.resolve('visual-a', context);
-    expect(loaded?.revision, 1);
-    expect(loaded?.bindings.single.columnId, 'amount');
-    expect(loaded?.interaction.fields['selectionEnabled'], isTrue);
+  test(
+    'persists typed visual specs with per-visual revisions and CAS',
+    () async {
+      await store.save(
+        spec: _spec(1),
+        expectedRevision: null,
+        context: context,
+      );
+      final loaded = await store.resolve('visual-a', context);
+      expect(loaded?.revision, 1);
+      expect(loaded?.bindings.single.columnId, 'amount');
+      expect(loaded?.interaction.fields['selectionEnabled'], isTrue);
 
-    await store.save(spec: _spec(2), expectedRevision: 1, context: context);
-    expect((await store.resolve('visual-a', context))?.revision, 2);
-    await expectLater(
-      store.save(spec: _spec(3), expectedRevision: 1, context: context),
-      throwsA(isA<Exception>()),
-    );
-    await store.delete(visualId: 'visual-a', expectedRevision: 2, context: context);
-    expect(await store.resolve('visual-a', context), isNull);
-    await store.save(spec: _spec(4), expectedRevision: 3, context: context);
-    expect((await store.resolve('visual-a', context))?.revision, 4);
-  });
+      await store.save(spec: _spec(2), expectedRevision: 1, context: context);
+      expect((await store.resolve('visual-a', context))?.revision, 2);
+      await expectLater(
+        store.save(spec: _spec(3), expectedRevision: 1, context: context),
+        throwsA(isA<Exception>()),
+      );
+      await store.delete(
+        visualId: 'visual-a',
+        expectedRevision: 2,
+        context: context,
+      );
+      expect(await store.resolve('visual-a', context), isNull);
+      await store.save(spec: _spec(4), expectedRevision: 3, context: context);
+      expect((await store.resolve('visual-a', context))?.revision, 4);
+    },
+  );
 
   test('fails closed for other project, owner and role scopes', () async {
     await store.save(spec: _spec(1), expectedRevision: null, context: context);
@@ -56,7 +68,11 @@ void main() {
     expect(await store.resolve('visual-a', otherProject), isNull);
     expect(await store.resolve('visual-a', otherOwner), isNull);
     expect(await store.resolve('visual-a', otherRole), isNull);
-    await store.delete(visualId: 'visual-a', expectedRevision: 1, context: context);
+    await store.delete(
+      visualId: 'visual-a',
+      expectedRevision: 1,
+      context: context,
+    );
   });
 }
 
@@ -99,13 +115,21 @@ final class _Storage implements StoragePort {
   );
 
   @override
-  Future<ProjectDocument?> readProject(String id, OperationContext context) async =>
-      id == document?.id ? document : null;
+  Future<ProjectDocument?> readProject(
+    String id,
+    OperationContext context,
+  ) async => id == document?.id ? document : null;
 
   @override
-  Future<ProjectDocument> saveProject(ProjectWrite write, OperationContext context) async {
+  Future<ProjectDocument> saveProject(
+    ProjectWrite write,
+    OperationContext context,
+  ) async {
     if (write.expectedRevision != document?.revision) {
-      throw const StorageException(StorageErrorCode.revisionConflict, 'revision');
+      throw const StorageException(
+        StorageErrorCode.revisionConflict,
+        'revision',
+      );
     }
     return document = ProjectDocument(
       id: write.id,
@@ -124,9 +148,16 @@ final class _Storage implements StoragePort {
       document == null ? <ProjectDocument>[] : <ProjectDocument>[document!];
 
   @override
-  Future<void> deleteProject(String id, int expectedRevision, OperationContext context) async {
+  Future<void> deleteProject(
+    String id,
+    int expectedRevision,
+    OperationContext context,
+  ) async {
     if (document?.revision != expectedRevision) {
-      throw const StorageException(StorageErrorCode.revisionConflict, 'revision');
+      throw const StorageException(
+        StorageErrorCode.revisionConflict,
+        'revision',
+      );
     }
     document = null;
   }

@@ -171,7 +171,10 @@ final class AuthorizedVisualizationAdapter
     } on OperationCancelled {
       return _failure('cancelled', 'Visual preparation was cancelled.');
     } on OperationDeadlineExceeded {
-      return _failure('deadlineExceeded', 'Visual preparation exceeded its deadline.');
+      return _failure(
+        'deadlineExceeded',
+        'Visual preparation exceeded its deadline.',
+      );
     } catch (_) {
       return _failure(
         'authorizationUnavailable',
@@ -183,8 +186,7 @@ final class AuthorizedVisualizationAdapter
   static EngineResult<AuthorizedVisualData> _failure(
     String code,
     String message,
-  ) =>
-      EngineResult<AuthorizedVisualData>.failure(
-        EngineFailure(code: code, message: message),
-      );
+  ) => EngineResult<AuthorizedVisualData>.failure(
+    EngineFailure(code: code, message: message),
+  );
 }

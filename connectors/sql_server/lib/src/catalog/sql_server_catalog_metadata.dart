@@ -80,15 +80,25 @@ abstract final class SqlServerTypeMapper {
       'bit' => 'boolean',
       'tinyint' || 'smallint' || 'int' || 'bigint' => 'integer',
       'decimal' || 'numeric' || 'money' || 'smallmoney' => 'decimal',
-      'real' || 'float' => 'number',
-      'char' || 'nchar' || 'varchar' || 'nvarchar' || 'text' || 'ntext' ||
-      'uniqueidentifier' || 'xml' => 'text',
+      'char' ||
+      'nchar' ||
+      'varchar' ||
+      'nvarchar' ||
+      'text' ||
+      'ntext' ||
+      'uniqueidentifier' ||
+      'xml' => 'text',
       'date' => 'date',
       'time' => 'time',
-      'datetime' || 'datetime2' || 'smalldatetime' || 'datetimeoffset' =>
-        'datetime',
-      'binary' || 'varbinary' || 'image' || 'rowversion' || 'timestamp' =>
-        'binary',
+      'datetime' ||
+      'datetime2' ||
+      'smalldatetime' ||
+      'datetimeoffset' => 'datetime',
+      'binary' ||
+      'varbinary' ||
+      'image' ||
+      'rowversion' ||
+      'timestamp' => 'binary',
       _ => null,
     };
     if (logicalType == null) {
@@ -99,7 +109,7 @@ abstract final class SqlServerTypeMapper {
         scale: scale,
       );
     }
-    final numeric = logicalType == 'decimal' || logicalType == 'number';
+    final numeric = logicalType == 'decimal';
     return SqlServerColumnType(
       logicalType: logicalType,
       supported: true,

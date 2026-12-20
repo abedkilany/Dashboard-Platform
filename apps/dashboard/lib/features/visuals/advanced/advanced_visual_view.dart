@@ -1,11 +1,15 @@
-import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'dart:convert';
+
+import 'package:dashboard_visualization_engine/visualization_engine.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../registry/authorized_visual_view.dart';
+import '../registry/registered_authorized_visual_view.dart';
 import 'advanced_decomposition_tree.dart';
 import 'advanced_visual_painter.dart';
 import 'advanced_visual_presentation_state.dart';
 import 'advanced_visual_tooltip.dart';
+import 'offline_region_map_painter.dart';
 
 /// Advanced visual renderer. The shared view gate revalidates D03 references
 /// before paint and blanks the visual on revocation or expiry.
@@ -44,17 +48,68 @@ final class AdvancedVisualView extends StatelessWidget {
   );
 }
 
+/// R2 variant, with registered selection handles and current result leases.
+final class RegisteredAdvancedVisualView extends StatelessWidget {
+  const RegisteredAdvancedVisualView({
+    super.key,
+    required this.results,
+    required this.visuals,
+    required this.operationContext,
+    required this.reference,
+    required this.spec,
+    this.onFilterIntent,
+  });
+
+  final ErrorAwareQueryResultsPort results;
+  final RegisteredVisualizationPort visuals;
+  final OperationContext operationContext;
+  final RegisteredVisualRef reference;
+  final VisualSpec spec;
+  final ValueChanged<FilterIntent>? onFilterIntent;
+
+  @override
+  Widget build(BuildContext context) => RegisteredAuthorizedVisualView(
+    resultsPort: results,
+    visualPort: visuals,
+    context: operationContext,
+    visual: reference,
+    onFilterIntent: onFilterIntent,
+    builder: (context, lease, select) {
+      if (lease.visualId != spec.id || lease.visualRevision != spec.revision) {
+        return const _StatusState(
+          icon: Icons.lock_outline,
+          message: 'Authorized visual specification changed.',
+        );
+      }
+      final selections = {
+        for (final selection in lease.selections)
+          selection.elementKey: selection.ref,
+      };
+      return _AdvancedVisualContent(
+        data: lease.data,
+        spec: spec,
+        selectNode: (nodeKey) {
+          final selection = selections[jsonEncode(['node', nodeKey])];
+          if (selection != null) select(selection);
+        },
+      );
+    },
+  );
+}
+
 /// Stateless paint layer. It is private so callers cannot bypass the D03 gate.
 final class _AdvancedVisualContent extends StatelessWidget {
   const _AdvancedVisualContent({
     required this.data,
     required this.spec,
     this.onFilterIntent,
+    this.selectNode,
   });
 
   final VisualData data;
   final VisualSpec spec;
   final ValueChanged<FilterIntent>? onFilterIntent;
+  final ValueChanged<String>? selectNode;
 
   @override
   Widget build(BuildContext context) {
@@ -63,9 +118,7 @@ final class _AdvancedVisualContent extends StatelessWidget {
     final kind = fields['kind'];
     if (data.schemaVersion != 1 ||
         fields['chartSchema'] != 1 ||
-        (state != 'ready' &&
-            state != 'partial' &&
-            state != 'empty')) {
+        (state != 'ready' && state != 'partial' && state != 'empty')) {
       return const _StatusState(
         icon: Icons.lock_outline,
         message: 'Visual data is unverified or unsupported.',
@@ -106,6 +159,7 @@ final class _AdvancedVisualContent extends StatelessWidget {
         data: data,
         spec: spec,
         onFilterIntent: onFilterIntent,
+        onNodeSelected: selectNode,
       );
     }
     final rawPoints = series['points'];
@@ -169,6 +223,9 @@ final class _AdvancedVisualContent extends StatelessWidget {
         ? seriesLabel
         : '$seriesLabel, ${points.length} data points, ${presentation.state}.';
     final warning = presentation.warningSummary;
+    final regions = kind == 'map'
+        ? points.map((point) => point['region']).whereType<String>().toSet()
+        : const <String>{};
     return Semantics(
       container: true,
       label: accessibleLabel,
@@ -176,43 +233,53 @@ final class _AdvancedVisualContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           if (presentation.isPartial)
-            const Semantics(
+            Semantics(
               liveRegion: true,
               label: 'Partial result. Some visual data is unavailable.',
-              child: ListTile(
+              child: const ListTile(
                 leading: Icon(Icons.warning_amber_outlined),
                 title: Text('Partial result'),
                 dense: true,
               ),
             ),
           if (kind == 'map')
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 4),
-              child: Text('Coordinate grid; no region geometry or map tiles.'),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                regions.isEmpty
+                    ? 'Coordinate grid'
+                    : OfflineRegionGeometry.attribution,
+              ),
             ),
           SizedBox(
             height: 280,
             child: CustomPaint(
-              painter: AdvancedVisualPainter(
-                kind: kind,
-                points: points,
-                color: theme.colorScheme.primary,
-                gridColor: theme.colorScheme.outlineVariant,
-                customVisual: rawCustom is Map
-                    ? <String, Object?>{
-                        for (final entry in rawCustom.entries)
-                          if (entry.key is String)
-                            entry.key as String: entry.value,
-                      }
-                    : null,
-                customColors: <String, Color>{
-                  'theme:primary': theme.colorScheme.primary,
-                  'theme:secondary': theme.colorScheme.secondary,
-                  'theme:surface': theme.colorScheme.surface,
-                  'theme:error': theme.colorScheme.error,
-                  'theme:onSurface': theme.colorScheme.onSurface,
-                },
-              ),
+              painter: regions.isNotEmpty
+                  ? OfflineRegionMapPainter(
+                      regions: regions,
+                      fill: theme.colorScheme.primary,
+                      outline: theme.colorScheme.outline,
+                    )
+                  : AdvancedVisualPainter(
+                      kind: kind,
+                      points: points,
+                      color: theme.colorScheme.primary,
+                      gridColor: theme.colorScheme.outlineVariant,
+                      customVisual: rawCustom is Map
+                          ? <String, Object?>{
+                              for (final entry in rawCustom.entries)
+                                if (entry.key is String)
+                                  entry.key as String: entry.value,
+                            }
+                          : null,
+                      customColors: <String, Color>{
+                        'theme:primary': theme.colorScheme.primary,
+                        'theme:secondary': theme.colorScheme.secondary,
+                        'theme:surface': theme.colorScheme.surface,
+                        'theme:error': theme.colorScheme.error,
+                        'theme:onSurface': theme.colorScheme.onSurface,
+                      },
+                    ),
               child: const SizedBox.expand(),
             ),
           ),
@@ -222,9 +289,9 @@ final class _AdvancedVisualContent extends StatelessWidget {
               child: Text(warning, style: theme.textTheme.bodySmall),
             ),
           const SizedBox(height: 8),
-          ...points.take(20).map(
-            (point) => AdvancedVisualTooltip(point: point),
-          ),
+          ...points
+              .take(20)
+              .map((point) => AdvancedVisualTooltip(point: point)),
           if (points.length > 20)
             ExpansionTile(
               title: Text('${points.length - 20} more data points'),
@@ -233,9 +300,8 @@ final class _AdvancedVisualContent extends StatelessWidget {
                   height: 240,
                   child: ListView.builder(
                     itemCount: points.length - 20,
-                    itemBuilder: (context, index) => AdvancedVisualTooltip(
-                      point: points[index + 20],
-                    ),
+                    itemBuilder: (context, index) =>
+                        AdvancedVisualTooltip(point: points[index + 20]),
                   ),
                 ),
               ],

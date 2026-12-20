@@ -58,13 +58,9 @@ final class CatalogPreviewGuard {
     final resolve = _resolveCurrentSchema;
     if (resolve == null) return null;
     context.checkActive();
-    final response = await resolve(
-      session,
-      generation,
-      databaseId,
-      <TableId>[tableId],
-      context,
-    );
+    final response = await resolve(session, generation, databaseId, <TableId>[
+      tableId,
+    ], context);
     if (response is! EngineSuccess<SchemaSnapshot>) return null;
     final schema = response.value;
     if (generation.sourceId == null ||
@@ -92,14 +88,13 @@ final class CatalogPreviewGuard {
     SecurityResource resource,
     String operation,
     OperationContext context,
-  ) =>
-      _access.authorizedRevision(
-        session,
-        generation,
-        resource,
-        operation,
-        context,
-      );
+  ) => _access.authorizedRevision(
+    session,
+    generation,
+    resource,
+    operation,
+    context,
+  );
 
   Future<(String, String, String)?> readPreviewGrants({
     required SessionRef session,

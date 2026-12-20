@@ -2,7 +2,6 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_evaluator.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_parser.dart';
-import 'package:dashboard_transformation_engine/src/m_language/m_syntax.dart';
 import 'package:dashboard_transformation_engine/src/operator_protocol.dart';
 import 'package:test/test.dart';
 
@@ -45,8 +44,10 @@ void main() {
       },
     );
 
-    test('passes only approved delimiter and group aggregate helpers to operators', () {
-      final split = MParser().parse('''
+    test(
+      'passes only approved delimiter and group aggregate helpers to operators',
+      () {
+        final split = MParser().parse('''
         let Output = Table.SplitColumn(
           Source,
           "amount",
@@ -54,59 +55,76 @@ void main() {
           {"left", "right"}
         ) in Output
       ''');
-      var splitCalled = false;
-      final splitResult = MQueryEvaluator(
-        validateInput: _approveInput,
-        resolveTableCall: (call, context) {
-          splitCalled = true;
-          expect(call.arguments[2], isA<MRuntimeTextHelper>());
-          expect((call.arguments[2] as MRuntimeTextHelper).delimiter, ',');
-          return EngineResult<TransformErrorPageRecord>.success((
-            batch: _batch(),
-            issues: const [],
-          ));
-        },
-      ).evaluate(query: split.query!, boundedInput: _batch(), context: _context());
+        var splitCalled = false;
+        final splitResult =
+            MQueryEvaluator(
+              validateInput: _approveInput,
+              resolveTableCall: (call, context) {
+                splitCalled = true;
+                expect(call.arguments[2], isA<MRuntimeTextHelper>());
+                expect(
+                  (call.arguments[2] as MRuntimeTextHelper).delimiter,
+                  ',',
+                );
+                return EngineResult<TransformErrorPageRecord>.success((
+                  batch: _batch(),
+                  issues: const [],
+                ));
+              },
+            ).evaluate(
+              query: split.query!,
+              boundedInput: _batch(),
+              context: _context(),
+            );
 
-      final grouped = MParser().parse('''
+        final grouped = MParser().parse('''
         let Output = Table.Group(
           Source,
           {"amount"},
           {{"Rows", each Table.RowCount(_), Int64.Type}, {"Total", each List.Sum([amount]), Decimal.Type}, {"Count", each List.Count([amount]), Int64.Type}}
         ) in Output
       ''');
-      var groupCalled = false;
-      final groupResult = MQueryEvaluator(
-        validateInput: _approveInput,
-        resolveTableCall: (call, context) {
-          groupCalled = true;
-          final aggregates = call.arguments[2] as MRuntimeList;
-          final aggregate = (aggregates.values.single as MRuntimeList)
-              .values[1] as MRuntimeAggregate;
-          expect(aggregate.function, 'Table.RowCount');
-          expect(aggregate.columnName, isNull);
-          final sumAggregate = (aggregates.values.last as MRuntimeList)
-              .values[1] as MRuntimeAggregate;
-          expect(sumAggregate.function, 'List.Sum');
-          expect(sumAggregate.columnName, 'amount');
-          final countAggregate = (aggregates.values.last as MRuntimeList)
-              .values[2] as MRuntimeAggregate;
-          expect(countAggregate.function, 'List.Count');
-          expect(countAggregate.columnName, 'amount');
-          return EngineResult<TransformErrorPageRecord>.success((
-            batch: _batch(),
-            issues: const [],
-          ));
-        },
-      ).evaluate(query: grouped.query!, boundedInput: _batch(), context: _context());
+        var groupCalled = false;
+        final groupResult =
+            MQueryEvaluator(
+              validateInput: _approveInput,
+              resolveTableCall: (call, context) {
+                groupCalled = true;
+                final aggregates = call.arguments[2] as MRuntimeList;
+                final aggregate =
+                    (aggregates.values.single as MRuntimeList).values[1]
+                        as MRuntimeAggregate;
+                expect(aggregate.function, 'Table.RowCount');
+                expect(aggregate.columnName, isNull);
+                final sumAggregate =
+                    (aggregates.values.last as MRuntimeList).values[1]
+                        as MRuntimeAggregate;
+                expect(sumAggregate.function, 'List.Sum');
+                expect(sumAggregate.columnName, 'amount');
+                final countAggregate =
+                    (aggregates.values.last as MRuntimeList).values[2]
+                        as MRuntimeAggregate;
+                expect(countAggregate.function, 'List.Count');
+                expect(countAggregate.columnName, 'amount');
+                return EngineResult<TransformErrorPageRecord>.success((
+                  batch: _batch(),
+                  issues: const [],
+                ));
+              },
+            ).evaluate(
+              query: grouped.query!,
+              boundedInput: _batch(),
+              context: _context(),
+            );
 
-      expect(split.isSuccess, isTrue);
-      expect(splitResult.isSuccess, isTrue);
-      expect(splitCalled, isTrue);
-      expect(grouped.isSuccess, isTrue);
-      expect(groupResult.isSuccess, isTrue);
-      expect(groupCalled, isTrue);
-    });
+        expect(split.isSuccess, isTrue);
+        expect(splitResult.isSuccess, isTrue);
+        expect(splitCalled, isTrue);
+        expect(grouped.isSuccess, isTrue);
+        expect(groupResult.isSuccess, isTrue);
+        expect(groupCalled, isTrue);
+      },
+    );
 
     test('rejects unresolved null predicates before invoking an operator', () {
       final parsed = MParser().parse(
@@ -184,8 +202,6 @@ void main() {
       expect(called, isFalse);
       expect(result.diagnostics.single.code, 'runtime.budgetRequired');
     });
-
-
   });
 }
 

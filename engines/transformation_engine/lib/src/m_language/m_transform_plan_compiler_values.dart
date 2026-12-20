@@ -3,8 +3,19 @@ part of 'm_transform_plan_compiler.dart';
 mixin _MTransformPlanValues {
   Map<String, ColumnId> get columnIdsByName;
   Map<String, String> get logicalTypesByName;
-  Map<String, Map<String, ColumnId>> get sourceColumnIdsByName;
-  Map<String, Map<String, String>> get sourceLogicalTypesByName;
+
+  TransformStep _step(
+    String id,
+    String operator,
+    Map<String, TransformArgument> args,
+    TransformInputRef input, {
+    List<TransformInputRef> additionalInputs = const [],
+  }) => TransformStep.structured(
+    id: id,
+    operator: operator,
+    structuredArgs: args,
+    inputRefs: [input, ...additionalInputs],
+  );
 
   List<String> _columnIds(List<String> names) {
     final ids = <String>[];
@@ -25,11 +36,10 @@ mixin _MTransformPlanValues {
     return id;
   }
 
-  List<String> _allColumnIdsExcept(Set<String> excluded) =>
-      <String>[
-        for (final entry in columnIdsByName.entries)
-          if (!excluded.contains(entry.value)) entry.value,
-      ];
+  List<String> _allColumnIdsExcept(Set<String> excluded) => <String>[
+    for (final entry in columnIdsByName.entries)
+      if (!excluded.contains(entry.value)) entry.value,
+  ];
 
   String _textDelimiter(MFunctionCall call, String expectedFunction) {
     if (call.function != expectedFunction ||
@@ -93,8 +103,7 @@ mixin _MTransformPlanValues {
     });
   }
 
-  String? _aggregateName(MExpression expression) =>
-      expression is MIdentifier
+  String? _aggregateName(MExpression expression) => expression is MIdentifier
       ? switch (expression.name) {
           'List.Sum' => 'sum',
           'List.Min' => 'min',
@@ -106,18 +115,16 @@ mixin _MTransformPlanValues {
       : null;
 
   TransformArgument _scalar(MLiteral literal) =>
-      ScalarTransformArgument(
-        switch (literal.kind) {
-          MLiteralKind.nullValue => const NullValue(),
-          MLiteralKind.boolean => BooleanValue(literal.value as bool),
-          MLiteralKind.number => _number(literal.value),
-          MLiteralKind.text => TextValue(literal.value as String),
-          MLiteralKind.date => _dateOnly(literal.value as MTemporalValue),
-          MLiteralKind.datetime => DateTimeValue(
-            _date(literal.value as MTemporalValue, true),
-          ),
-        },
-      );
+      ScalarTransformArgument(switch (literal.kind) {
+        MLiteralKind.nullValue => const NullValue(),
+        MLiteralKind.boolean => BooleanValue(literal.value as bool),
+        MLiteralKind.number => _number(literal.value),
+        MLiteralKind.text => TextValue(literal.value as String),
+        MLiteralKind.date => _dateOnly(literal.value as MTemporalValue),
+        MLiteralKind.datetime => DateTimeValue(
+          _date(literal.value as MTemporalValue, true),
+        ),
+      });
 
   List<String> _stringList(MExpression expression) {
     if (expression is! MList || expression.values.isEmpty) {
@@ -216,17 +223,16 @@ mixin _MTransformPlanValues {
     }
   }
 
-  TypedValue _typedScalar(MLiteralKind kind, Object? value) =>
-      switch (kind) {
-        MLiteralKind.nullValue => const NullValue(),
-        MLiteralKind.boolean => BooleanValue(value as bool),
-        MLiteralKind.number => _number(value),
-        MLiteralKind.text => TextValue(value as String),
-        MLiteralKind.date => _dateOnly(value as MTemporalValue),
-        MLiteralKind.datetime => DateTimeValue(
-          _date(value as MTemporalValue, true),
-        ),
-      };
+  TypedValue _typedScalar(MLiteralKind kind, Object? value) => switch (kind) {
+    MLiteralKind.nullValue => const NullValue(),
+    MLiteralKind.boolean => BooleanValue(value as bool),
+    MLiteralKind.number => _number(value),
+    MLiteralKind.text => TextValue(value as String),
+    MLiteralKind.date => _dateOnly(value as MTemporalValue),
+    MLiteralKind.datetime => DateTimeValue(
+      _date(value as MTemporalValue, true),
+    ),
+  };
 
   List<TransformArgument> _scalarList(MList list) {
     return <TransformArgument>[
@@ -278,10 +284,24 @@ mixin _MTransformPlanValues {
   TransformArgument _integer(int value) =>
       ScalarTransformArgument(IntegerValue(value));
 
-  TransformArgument _null() =>
-      const ScalarTransformArgument(NullValue());
+  TransformArgument _null() => const ScalarTransformArgument(NullValue());
 
   TransformArgument _textList(List<String> values) =>
       ListTransformArgument(values.map(_text));
-
+  String _derivedStepId(
+    String name,
+    String suffix,
+    Map<String, TransformInputRef> refs,
+    Set<String> reservedBindingNames,
+  ) {
+    final prefix = name.length > 200 ? name.substring(0, 200) : name;
+    var candidate = 'm_${prefix}_$suffix';
+    var sequence = 2;
+    while (refs.containsKey(candidate) ||
+        reservedBindingNames.contains(candidate)) {
+      candidate = 'm_${prefix}_${suffix}_$sequence';
+      sequence++;
+    }
+    return candidate;
+  }
 }

@@ -4,7 +4,7 @@ enum MissingSplitPart { nullValue, emptyText, error }
 
 enum CombineNullPolicy { propagate, empty, skip }
 
-enum JoinKind { inner, left, full }
+enum JoinKind { inner, left, full, right }
 
 final class OutputColumnSpec {
   const OutputColumnSpec({
@@ -136,6 +136,7 @@ final class PivotSpec {
   final String valueColumnId;
   final int maxPivotColumns;
   final String? aggregate;
+
   /// Optional declared pivot categories. When omitted, categories are inferred
   /// from input rows and sorted using typed value ordering.
   final List<TypedValue>? pivotValues;

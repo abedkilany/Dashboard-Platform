@@ -1,6 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import '../../lib/src/connection/sql_server_tls_consent.dart';
 import 'package:test/test.dart';
+
+import '../../lib/src/connection/sql_server_tls_consent.dart';
 
 void main() {
   group('SQL Server TLS consent authority', () {
@@ -50,10 +51,7 @@ void main() {
         approvedAt: DateTime.now().toUtc().subtract(const Duration(minutes: 2)),
         expiresAt: DateTime.now().toUtc().subtract(const Duration(minutes: 1)),
       );
-      final stale = _pin(
-        profile,
-        revision: profile.revision + 1,
-      );
+      final stale = _pin(profile, revision: profile.revision + 1);
 
       for (final consent in <SqlServerTlsExceptionConsent>[
         _consent(expired),
@@ -87,22 +85,25 @@ void main() {
       }
     });
 
-    test('consumes a consent identifier once even if source replays it', () async {
-      final profile = _profile();
-      final source = _DecisionSource(_consent(_pin(profile)));
-      final audit = _AuditSink();
-      final authority = SqlServerTlsConsentAuthority(
-        decisions: source,
-        audit: audit,
-      );
+    test(
+      'consumes a consent identifier once even if source replays it',
+      () async {
+        final profile = _profile();
+        final source = _DecisionSource(_consent(_pin(profile)));
+        final audit = _AuditSink();
+        final authority = SqlServerTlsConsentAuthority(
+          decisions: source,
+          audit: audit,
+        );
 
-      final first = await authority.consumeApprovedPin(profile, _context());
-      final replay = await authority.consumeApprovedPin(profile, _context());
+        final first = await authority.consumeApprovedPin(profile, _context());
+        final replay = await authority.consumeApprovedPin(profile, _context());
 
-      expect(first, isA<EngineSuccess<TlsCertificatePin>>());
-      expect(replay, isA<EngineFailed<TlsCertificatePin>>());
-      expect(audit.events, hasLength(1));
-    });
+        expect(first, isA<EngineSuccess<TlsCertificatePin>>());
+        expect(replay, isA<EngineFailed<TlsCertificatePin>>());
+        expect(audit.events, hasLength(1));
+      },
+    );
 
     test('does not consume or audit when context is cancelled', () async {
       final profile = _profile();
@@ -113,31 +114,28 @@ void main() {
       final result = await SqlServerTlsConsentAuthority(
         decisions: source,
         audit: audit,
-      ).consumeApprovedPin(
-        profile,
-        _context(cancellation: cancellation),
-      );
+      ).consumeApprovedPin(profile, _context(cancellation: cancellation));
 
       expect(result, isA<EngineFailed<TlsCertificatePin>>());
       expect(source.calls, 0);
       expect(audit.events, isEmpty);
     });
 
-    test('does not return a pin if cancellation arrives during the audit', () async {
-      final profile = _profile();
-      final cancellation = CancellationToken();
-      final audit = _AuditSink(onRecord: cancellation.cancel);
-      final result = await SqlServerTlsConsentAuthority(
-        decisions: _DecisionSource(_consent(_pin(profile))),
-        audit: audit,
-      ).consumeApprovedPin(
-        profile,
-        _context(cancellation: cancellation),
-      );
+    test(
+      'does not return a pin if cancellation arrives during the audit',
+      () async {
+        final profile = _profile();
+        final cancellation = CancellationToken();
+        final audit = _AuditSink(onRecord: cancellation.cancel);
+        final result = await SqlServerTlsConsentAuthority(
+          decisions: _DecisionSource(_consent(_pin(profile))),
+          audit: audit,
+        ).consumeApprovedPin(profile, _context(cancellation: cancellation));
 
-      expect(result, isA<EngineFailed<TlsCertificatePin>>());
-      expect(audit.events, hasLength(1));
-    });
+        expect(result, isA<EngineFailed<TlsCertificatePin>>());
+        expect(audit.events, hasLength(1));
+      },
+    );
   });
 }
 
@@ -156,12 +154,13 @@ ConnectionProfile _profile() => ConnectionProfile(
   revision: 3,
 );
 
-OperationContext _context({CancellationToken? cancellation}) => OperationContext(
-  correlationId: 'tls-consent-test',
-  cancellation: cancellation ?? CancellationToken(),
-  deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-  projectId: 'fixture-project',
-);
+OperationContext _context({CancellationToken? cancellation}) =>
+    OperationContext(
+      correlationId: 'tls-consent-test',
+      cancellation: cancellation ?? CancellationToken(),
+      deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+      projectId: 'fixture-project',
+    );
 
 TlsCertificatePin _pin(
   ConnectionProfile profile, {

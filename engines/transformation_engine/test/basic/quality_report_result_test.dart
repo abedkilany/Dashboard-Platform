@@ -14,6 +14,7 @@ void main() {
     final full = await operation.profileErrorAware(
       input: ErrorAwareResultPage(
         maskedBatch: QueryBatch(
+          partial: false,
           columns: const <QueryColumn>[
             QueryColumn(id: 'n', name: 'N', logicalType: 'integer'),
           ],
@@ -42,6 +43,7 @@ void main() {
     final result = await operation.profileErrorAware(
       input: ErrorAwareResultPage(
         maskedBatch: QueryBatch(
+          partial: false,
           columns: const <QueryColumn>[
             QueryColumn(id: 'n', name: 'N', logicalType: 'integer'),
           ],

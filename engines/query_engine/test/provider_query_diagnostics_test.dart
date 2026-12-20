@@ -30,7 +30,11 @@ void main() {
     expect(captured!.fields['elapsedMicros'], 7000);
     expect(captured!.fields['outcome'], 'success');
     expect(captured!.fields.keys, <String>{
-      'kind', 'correlationId', 'sourceAlias', 'elapsedMicros', 'outcome',
+      'kind',
+      'correlationId',
+      'sourceAlias',
+      'elapsedMicros',
+      'outcome',
     });
     expect(captured!.fields.toString(), isNot(contains('secret')));
     expect(captured!.fields.toString(), isNot(contains('db.internal')));
@@ -64,23 +68,26 @@ void main() {
     expect(captured!.fields['elapsedMicros'], 0);
   });
 
-  test('preserves a canonical UUID and ignores a diagnostics sink failure', () async {
-    final context = OperationContext(
-      correlationId: '123e4567-e89b-42d3-a456-426614174000',
-      cancellation: CancellationToken(),
-      deadline: DateTime.now().toUtc().add(const Duration(seconds: 30)),
-    );
-    final diagnostics = ProviderQueryDiagnostics((event, _) async {
-      expect(event.fields['correlationId'], context.correlationId);
-      throw StateError('unsafe sink details');
-    });
-    await expectLater(
-      diagnostics.observer(
-        elapsed: const Duration(milliseconds: 1),
-        succeeded: true,
-        context: context,
-      ),
-      completes,
-    );
-  });
+  test(
+    'preserves a canonical UUID and ignores a diagnostics sink failure',
+    () async {
+      final context = OperationContext(
+        correlationId: '123e4567-e89b-42d3-a456-426614174000',
+        cancellation: CancellationToken(),
+        deadline: DateTime.now().toUtc().add(const Duration(seconds: 30)),
+      );
+      final diagnostics = ProviderQueryDiagnostics((event, _) async {
+        expect(event.fields['correlationId'], context.correlationId);
+        throw StateError('unsafe sink details');
+      });
+      await expectLater(
+        diagnostics.observer(
+          elapsed: const Duration(milliseconds: 1),
+          succeeded: true,
+          context: context,
+        ),
+        completes,
+      );
+    },
+  );
 }

@@ -85,10 +85,7 @@ void main() {
                 id: 'value',
                 renderKind: 'gauge',
                 points: <Object?>[
-                  fixtures.chartVisualPoint(
-                    category: 'Value',
-                    sourceRow: 0,
-                  ),
+                  fixtures.chartVisualPoint(category: 'Value', sourceRow: 0),
                 ],
               ),
             ],

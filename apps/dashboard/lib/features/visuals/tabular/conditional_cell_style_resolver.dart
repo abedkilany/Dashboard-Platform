@@ -140,8 +140,7 @@ TypedValue _typedThreshold(Object? raw) {
   if (raw is! Map<dynamic, dynamic> ||
       raw.keys.any(
         (key) =>
-            key is! String ||
-            !const <String>{'type', 'value'}.contains(key),
+            key is! String || !const <String>{'type', 'value'}.contains(key),
       )) {
     throw const FormatException('Conditional threshold must be a typed value.');
   }

@@ -76,12 +76,14 @@ final class SqlServerAuthenticationPolicy {
         return const SqlServerAuthDenied('credential_reference_required');
       }
       if (reference != null &&
-          (reference.providerId != profile.providerId || reference.id.isEmpty)) {
+          (reference.providerId != profile.providerId ||
+              reference.id.isEmpty)) {
         return const SqlServerAuthDenied('credential_reference_mismatch');
       }
     }
     if (mode == SqlServerAuthenticationMode.windowsIntegrated &&
-        (!capability.windowsIntegratedAvailable || profile.credential != null)) {
+        (!capability.windowsIntegratedAvailable ||
+            profile.credential != null)) {
       return const SqlServerAuthDenied('integrated_auth_unavailable');
     }
     return SqlServerAuthAllowed(mode);
