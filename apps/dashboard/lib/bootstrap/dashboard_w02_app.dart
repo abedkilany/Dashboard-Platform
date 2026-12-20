@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart' hide Page;
 import '../features/catalog/catalog_selection_panel.dart';
 import '../features/permissions/current_permission_dialog.dart';
 import 'dashboard_visual_page.dart';
+import 'project_transform_workspace.dart';
 import 'sql_server_w02_composition.dart';
 
 /// Authenticated session owners supply fresh contexts and retain session
@@ -20,6 +21,7 @@ final class DashboardW02App extends StatelessWidget {
     required this.newContext,
     this.localImport,
     this.loadVisual,
+    this.resolveTransformInputs,
   });
   final SqlServerW02Runtime runtime;
   final String profileId;
@@ -28,6 +30,7 @@ final class DashboardW02App extends StatelessWidget {
   final OperationContext Function() newContext;
   final Widget? localImport;
   final LoadDashboardVisual? loadVisual;
+  final ResolveTransformInputs? resolveTransformInputs;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -337,6 +340,28 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
                   },
             tooltip: 'Open visual',
             icon: const Icon(Icons.insert_chart_outlined),
+          ),
+        if (widget.app.resolveTransformInputs case final resolveInputs?)
+          IconButton(
+            onPressed: busy
+                ? null
+                : () {
+                    final app = widget.app;
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => ProjectTransformWorkspace(
+                          replay: ProjectTransformReplay(
+                            pipelines: app.runtime.transformPipelines,
+                            results: app.runtime.results,
+                          ),
+                          newContext: app.newContext,
+                          resolveInputs: resolveInputs,
+                        ),
+                      ),
+                    );
+                  },
+            tooltip: 'Open saved transformations',
+            icon: const Icon(Icons.auto_fix_high_outlined),
           ),
         IconButton(
           onPressed: busy ? null : _showPermissions,
