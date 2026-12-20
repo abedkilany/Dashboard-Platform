@@ -24,7 +24,9 @@
       "paths": [
         "engines/transformation_engine/**",
         "apps/dashboard/lib/bootstrap/project_transform_workspace.dart",
-        "apps/dashboard/test/s09_transform/**"
+        "apps/dashboard/test/s09_transform/**",
+        "apps/dashboard/lib/features/transformation/m_editor/**",
+        "apps/dashboard/lib/features/transformation/pipeline/**"
       ]
     }
   ]
