@@ -90,7 +90,7 @@ abstract final class AdvancedSpatialVisualProjector {
     });
     if (total.isZero) {
       warnings.add('Treemap total is zero; render an explicit empty state.');
-      return const AdvancedProjectionSuccess(<Map<String, Object?>>[]);
+      return AdvancedProjectionSuccess(const <Map<String, Object?>>[]);
     }
     if (AdvancedBasicVisualProjector.plot(total) == null) {
       return const AdvancedProjectionFailure(

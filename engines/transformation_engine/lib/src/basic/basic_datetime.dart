@@ -1,3 +1,5 @@
+import 'package:dashboard_contracts/dashboard_contracts.dart';
+
 import 'basic_types.dart';
 
 /// Strict ISO-8601 datetime parsing with an explicit UTC offset.

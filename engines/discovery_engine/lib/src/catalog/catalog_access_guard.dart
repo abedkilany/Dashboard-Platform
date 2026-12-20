@@ -122,19 +122,22 @@ final class CatalogAccessGuard {
       if (resolved is! EngineSuccess<PermissionGrantSnapshot>) return null;
       final grant = resolved.value;
       if (grant.ref.value != issued.value.value) return null;
-      final sameGeneration = grant.generation.projectId == generation.projectId &&
+      final sameGeneration =
+          grant.generation.projectId == generation.projectId &&
           grant.generation.profileId == generation.profileId &&
           grant.generation.incarnationId == generation.incarnationId &&
           grant.generation.profileRevision == generation.profileRevision &&
           grant.generation.sourceId == generation.sourceId;
-      final sameScope = grant.scope.schemaVersion == 1 &&
+      final sameScope =
+          grant.scope.schemaVersion == 1 &&
           grant.scope.resource.kind == resource.kind &&
           grant.scope.resource.id == resource.id &&
           grant.scope.operations.length == 1 &&
           grant.scope.operations.single == operation;
       // A missing principal is not an identity wildcard. A null role means
       // exactly the no-role scope and must match the issued grant's null role.
-      final sameCaller = context.principalId != null &&
+      final sameCaller =
+          context.principalId != null &&
           context.principalId!.isNotEmpty &&
           context.projectId == generation.projectId &&
           grant.session.value == session.value &&
@@ -145,17 +148,15 @@ final class CatalogAccessGuard {
           grant.generation.sourceId == generation.sourceId &&
           grant.principalId == context.principalId &&
           grant.roleId == context.roleId;
-      final current = grant.expiresAt.isAfter(DateTime.now().toUtc()) &&
+      final current =
+          grant.expiresAt.isAfter(DateTime.now().toUtc()) &&
           grant.policyRevision > 0 &&
           grant.grantRevision > 0;
       if (!sameGeneration || !sameScope || !sameCaller || !current) return null;
       // Grant references are intentionally ephemeral per authorization call;
       // the authority resolves each fresh reference before and after I/O. Bind
       // the cursor to the stable exact policy/grant revision pair instead.
-      return jsonEncode(<Object?>[
-        grant.policyRevision,
-        grant.grantRevision,
-      ]);
+      return jsonEncode(<Object?>[grant.policyRevision, grant.grantRevision]);
     } catch (_) {
       return null;
     }
@@ -178,7 +179,7 @@ final class CatalogAccessGuard {
         (schema.nextCursor != null &&
             (schema.nextCursor!.isEmpty ||
                 schema.nextCursor!.length > 2048 ||
-                schema.nextCursor!.contains('\u0000'))) {
+                schema.nextCursor!.contains('\u0000')))) {
       return false;
     }
     final tables = <String>{};
@@ -205,7 +206,8 @@ final class CatalogAccessGuard {
     }
     return flattenedColumnIds.length == schema.columns.length &&
         flattenedColumnIds.indexed.every(
-          (entry) => entry.$1 < schema.columns.length &&
+          (entry) =>
+              entry.$1 < schema.columns.length &&
               entry.$2 == schema.columns[entry.$1].id,
         );
   }
@@ -262,5 +264,4 @@ final class CatalogAccessGuard {
     }
     return true;
   }
-
 }

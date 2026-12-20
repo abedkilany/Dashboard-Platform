@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Page;
 
 import '../features/catalog/catalog_selection_panel.dart';
 import 'sql_server_w02_composition.dart';

@@ -80,8 +80,8 @@ void main() {
       final pivot = compileSingle(
         'Table.Pivot(Source, {"North", "South"}, "attribute", "value", List.Sum)',
       );
-      final pivotValues = pivot.structuredArgs['pivotValues']!
-          as ListTransformArgument;
+      final pivotValues =
+          pivot.structuredArgs['pivotValues']! as ListTransformArgument;
       expect(pivot.operator, 'pivot');
       expect(
         pivotValues.values.map(
@@ -118,16 +118,21 @@ void main() {
     test('fails nested joins closed with a call-site diagnostic', () {
       const source =
           'let Output = Table.NestedJoin(Source, {"id"}, Other, {"id"}, "Joined", JoinKind.LeftOuter) in Output';
-      final parsed = MParser(sourceNames: const {'Source', 'Other'}).parse(source);
+      final parsed = MParser(sourceNames: const {'Source', 'Other'})
+          .parse(source);
       expect(parsed.isSuccess, isTrue);
-      final result = MTransformPlanCompiler(
-        columnIdsByName: const {'id': 'id'},
-      ).compile(parsed.query!, revision: 0);
+      final result = MTransformPlanCompiler(columnIdsByName: const {'id': 'id'})
+          .compile(parsed.query!, revision: 0);
 
       expect(result.isSuccess, isFalse);
-      expect(result.diagnostics.single.code, 'm.compileNestedJoinMustBeExpandedImmediately');
-      expect(result.diagnostics.single.span.startOffset,
-          source.indexOf('Table.NestedJoin'));
+      expect(
+        result.diagnostics.single.code,
+        'm.compileNestedJoinMustBeExpandedImmediately',
+      );
+      expect(
+        result.diagnostics.single.span.startOffset,
+        source.indexOf('Table.NestedJoin'),
+      );
       expect(result.diagnostics.single.span.line, 1);
       expect(result.diagnostics.single.span.column, greaterThan(1));
     });
@@ -143,52 +148,63 @@ void main() {
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'm.compileTypeUnsupported');
-      expect(result.diagnostics.single.span.startOffset,
-          source.indexOf('Table.TransformColumnTypes'));
+      expect(
+        result.diagnostics.single.span.startOffset,
+        source.indexOf('Table.TransformColumnTypes'),
+      );
     });
 
-    test('executes the compiled F023 conversion through the local handler', () async {
-      final parsed = MParser().parse(
-        'let Typed = Table.TransformColumnTypes(Source, {{"amount", Decimal.Type}}) in Typed',
-      );
-      final compiled = MTransformPlanCompiler(
-        columnIdsByName: const {'amount': 'amount-id'},
-      ).compile(parsed.query!, revision: 2);
-      final input = QueryBatch(
-        columns: const [
-          QueryColumn(
-            id: 'amount-id',
-            name: 'amount',
-            logicalType: 'text',
-            nullable: false,
-          ),
-        ],
-        rows: const [<TypedValue>[TextValue('42.5')]],
-      );
-      final results = await StructuredTransformationEngine.withDefaultHandlers()
-          .evaluateStructured(
-            compiled.plan!,
-            {'Source': input},
-            OperationContext(
-              correlationId: 'm-compiled-conversion',
-              cancellation: CancellationToken(),
-              deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-              budget: const ExecutionBudget(
-                maxRows: 100,
-                maxBytes: 4096,
-                timeout: Duration(seconds: 10),
-                maxConcurrency: 1,
-              ),
+    test(
+      'executes the compiled F023 conversion through the local handler',
+      () async {
+        final parsed = MParser().parse(
+          'let Typed = Table.TransformColumnTypes(Source, {{"amount", Decimal.Type}}) in Typed',
+        );
+        final compiled = MTransformPlanCompiler(
+          columnIdsByName: const {'amount': 'amount-id'},
+        ).compile(parsed.query!, revision: 2);
+        final input = QueryBatch(
+          partial: false,
+          columns: const [
+            QueryColumn(
+              id: 'amount-id',
+              name: 'amount',
+              logicalType: 'text',
+              nullable: false,
             ),
-          )
-          .toList();
+          ],
+          rows: const [
+            <TypedValue>[TextValue('42.5')],
+          ],
+        );
+        final results =
+            await StructuredTransformationEngine.withDefaultHandlers()
+                .evaluateStructured(
+                  compiled.plan!,
+                  {'Source': input},
+                  OperationContext(
+                    correlationId: 'm-compiled-conversion',
+                    cancellation: CancellationToken(),
+                    deadline: DateTime.now().toUtc().add(
+                      const Duration(minutes: 1),
+                    ),
+                    budget: const ExecutionBudget(
+                      maxRows: 100,
+                      maxBytes: 4096,
+                      timeout: Duration(seconds: 10),
+                      maxConcurrency: 1,
+                    ),
+                  ),
+                )
+                .toList();
 
-      expect(compiled.isSuccess, isTrue);
-      expect(results.single, isA<EngineSuccess<QueryBatch>>());
-      final output = (results.single as EngineSuccess<QueryBatch>).value;
-      expect(output.columns.single.logicalType, 'decimal');
-      expect(output.rows.single.single, const DecimalValue('42.5'));
-    });
+        expect(compiled.isSuccess, isTrue);
+        expect(results.single, isA<EngineSuccess<QueryBatch>>());
+        final output = (results.single as EngineSuccess<QueryBatch>).value;
+        expect(output.columns.single.logicalType, 'decimal');
+        expect(output.rows.single.single, const DecimalValue('42.5'));
+      },
+    );
 
     test('preserves input and declared pivot category order', () {
       final parsed = MParser().parse(
@@ -227,9 +243,10 @@ void main() {
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'm.compileGroupTypeMismatch');
-      expect(result.diagnostics.single.span.startOffset,
-          source.indexOf('Table.Group'));
+      expect(
+        result.diagnostics.single.span.startOffset,
+        source.indexOf('Table.Group'),
+      );
     });
-
   });
 }

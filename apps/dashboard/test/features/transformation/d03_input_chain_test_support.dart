@@ -2,7 +2,12 @@
 import 'package:dashboard_query_engine/query_engine.dart';
 
 final class D03InputChainFixture {
-  const D03InputChainFixture(this.stored, this.results, this.transformation, this.evaluator);
+  const D03InputChainFixture(
+    this.stored,
+    this.results,
+    this.transformation,
+    this.evaluator,
+  );
   final StoredTransformPipeline stored;
   final D03InputChainResults results;
   final D03InputChainTransformation transformation;
@@ -15,14 +20,19 @@ D03InputChainFixture makeD03InputChainFixture(
 }) {
   final stored = makeD03StoredPipeline();
   final repository = D03InputChainRepository(stored);
-  final results = D03InputChainResults(pages, cancelAfterResolve: cancelAfterResolve);
+  final results = D03InputChainResults(
+    pages,
+    cancelAfterResolve: cancelAfterResolve,
+  );
   final transformation = D03InputChainTransformation();
   return D03InputChainFixture(
     stored,
     results,
     transformation,
     AuthorizedDerivedResultEvaluator(
-      pipelineResolver: RepositoryCurrentTransformPipelineResolver(repository: repository),
+      pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+        repository: repository,
+      ),
       transformation: transformation,
     ),
   );
@@ -49,68 +59,111 @@ StoredTransformPipeline makeD03StoredPipeline() => StoredTransformPipeline(
   ),
 );
 
-List<ResultPageLease> makeD03InputChain(int count) => List<ResultPageLease>.generate(
-  count,
-  (index) => makeD03InputPage(
-    index,
-    count,
-    continuation: index == count - 1 ? null : 'cursor-${index + 1}',
-  ),
-);
+List<ResultPageLease> makeD03InputChain(int count) =>
+    List<ResultPageLease>.generate(
+      count,
+      (index) => makeD03InputPage(
+        index,
+        count,
+        continuation: index == count - 1 ? null : 'cursor-${index + 1}',
+      ),
+    );
 
-ResultPageLease makeD03InputPage(int index, int count, {required String? continuation}) {
+ResultPageLease makeD03InputPage(
+  int index,
+  int count, {
+  required String? continuation,
+}) {
   const generation = SourceGenerationStamp(
-    projectId: 'project-1', profileId: 'profile-1',
+    projectId: 'project-1',
+    profileId: 'profile-1',
     incarnationId: '0123456789abcdef0123456789abcdef',
-    profileRevision: 1, sourceId: 'source-1',
+    profileRevision: 1,
+    sourceId: 'source-1',
   );
   final privacy = SourcePrivacyStamp(
-    generation: generation, label: SourcePrivacyLabel.internal,
-    policyRevision: 1, labelRevision: 1, purposeId: 'dashboard',
-    audienceId: 'analyst', evidenceId: 'evidence-1',
+    generation: generation,
+    label: SourcePrivacyLabel.internal,
+    policyRevision: 1,
+    labelRevision: 1,
+    purposeId: 'dashboard',
+    audienceId: 'analyst',
+    evidenceId: 'evidence-1',
   );
   final hasIssue = index == count - 1;
   final page = ErrorAwareResultPage(
     maskedBatch: QueryBatch(
-      columns: const [QueryColumn(id: 'column-1', name: 'Value', logicalType: 'text')],
-      rows: [[hasIssue ? const NullValue() : TextValue('row-$index')]],
+      columns: const [
+        QueryColumn(id: 'column-1', name: 'Value', logicalType: 'text'),
+      ],
+      rows: [
+        [hasIssue ? const NullValue() : TextValue('row-$index')],
+      ],
       partial: continuation != null,
       continuation: continuation,
     ),
     issues: hasIssue
-        ? const [ResultCellIssue(rowIndex: 0, columnId: 'column-1', code: 'conversion.invalid')]
+        ? const [
+            ResultCellIssue(
+              rowIndex: 0,
+              columnId: 'column-1',
+              code: 'conversion.invalid',
+            ),
+          ]
         : const [],
   );
   return ResultPageLease(
-    ref: QueryResultRef('opaque_result_reference_${index.toString().padLeft(3, '0')}'),
-    requestId: 'request-1', projectId: 'project-1', principalId: 'principal-1',
-    roleId: null, modelRevision: 1, intent: ResultReadIntent.query,
-    schemas: [ResultSchemaProvenance(
-      session: const SessionRef('opaque_session_reference_001'),
-      generation: generation, databaseId: 'database-1', schemaRevision: 1,
-      schemaFingerprint: 'fingerprint-1', privacy: privacy,
-      grants: const [PermissionGrantRef('opaque_grant_reference_001')],
-    )],
-    authorizedColumnIds: const {'column-1'}, parentResults: const [], page: page,
+    ref: QueryResultRef(
+      'opaque_result_reference_${index.toString().padLeft(3, '0')}',
+    ),
+    requestId: 'request-1',
+    projectId: 'project-1',
+    principalId: 'principal-1',
+    roleId: null,
+    modelRevision: 1,
+    intent: ResultReadIntent.query,
+    schemas: [
+      ResultSchemaProvenance(
+        session: const SessionRef('opaque_session_reference_001'),
+        generation: generation,
+        databaseId: 'database-1',
+        schemaRevision: 1,
+        schemaFingerprint: 'fingerprint-1',
+        privacy: privacy,
+        grants: [PermissionGrantRef('opaque_grant_reference_001')],
+      ),
+    ],
+    authorizedColumnIds: const {'column-1'},
+    parentResults: const [],
+    page: page,
     expiresAt: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-    executionId: 'execution-identifier-001', pageOrdinal: index,
+    executionId: 'execution-identifier-001',
+    pageOrdinal: index,
     requestedCursor: index == 0 ? null : 'cursor-$index',
     queryPlanIdentity: QueryPlanIdentity(
       planId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-      revision: 1, schemaFingerprint: 'fingerprint-1',
+      revision: 1,
+      schemaFingerprint: 'fingerprint-1',
     ),
   );
 }
 
-OperationContext makeD03InputContext({int maxRows = 1000, CancellationToken? cancellation}) => OperationContext(
+OperationContext makeD03InputContext({
+  int maxRows = 1000,
+  CancellationToken? cancellation,
+}) => OperationContext(
   correlationId: 'd04-input-chain-boundary',
   cancellation: cancellation ?? CancellationToken(),
   deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-  projectId: 'project-1', principalId: 'principal-1',
-  sourceScope: const ['source-1'], modelRevision: 1,
+  projectId: 'project-1',
+  principalId: 'principal-1',
+  sourceScope: const ['source-1'],
+  modelRevision: 1,
   budget: ExecutionBudget(
-    maxRows: maxRows, maxBytes: 2 * 1024 * 1024,
-    timeout: const Duration(seconds: 30), maxConcurrency: 1,
+    maxRows: maxRows,
+    maxBytes: 2 * 1024 * 1024,
+    timeout: const Duration(seconds: 30),
+    maxConcurrency: 1,
   ),
 );
 
@@ -118,59 +171,100 @@ final class D03InputChainRepository implements TransformPipelineRepositoryPort {
   const D03InputChainRepository(this.stored);
   final StoredTransformPipeline stored;
   @override
-  Future<EngineResult<StoredTransformPipeline>> loadPipeline(String id, OperationContext context) async =>
-      EngineResult<StoredTransformPipeline>.success(stored);
+  Future<EngineResult<StoredTransformPipeline>> loadPipeline(
+    String id,
+    OperationContext context,
+  ) async => EngineResult<StoredTransformPipeline>.success(stored);
   @override
-  Future<EngineResult<StoredTransformPipeline>> savePipeline(String id, TransformPlan plan,
-      int? expectedPipelineRevision, int expectedProjectRevision, OperationContext context) async =>
-      EngineResult<StoredTransformPipeline>.failure(const EngineFailure(code: 'unused', message: 'unused'));
+  Future<EngineResult<StoredTransformPipeline>> savePipeline(
+    String id,
+    TransformPlan plan,
+    int? expectedPipelineRevision,
+    int expectedProjectRevision,
+    OperationContext context,
+  ) async => EngineResult<StoredTransformPipeline>.failure(
+    const EngineFailure(code: 'unused', message: 'unused'),
+  );
 }
 
 final class D03InputChainResults implements ErrorAwareQueryResultsPort {
   D03InputChainResults(List<ResultPageLease> pages, {this.cancelAfterResolve})
-      : _pages = {for (final page in pages) page.ref.value: page};
+    : _pages = {for (final page in pages) page.ref.value: page};
   final Map<String, ResultPageLease> _pages;
   final CancellationToken? cancelAfterResolve;
   int resolveCalls = 0;
   @override
-  Future<EngineResult<ResultPageLease>> resolveCurrentResultPage(QueryResultRef ref, OperationContext context) async {
+  Future<EngineResult<ResultPageLease>> resolveCurrentResultPage(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async {
     resolveCalls++;
     final page = _pages[ref.value];
     cancelAfterResolve?.cancel();
     return page == null
-        ? const EngineResult<ResultPageLease>.failure(EngineFailure(code: 'missing', message: 'missing'))
+        ? const EngineResult<ResultPageLease>.failure(
+            EngineFailure(code: 'missing', message: 'missing'),
+          )
         : EngineResult<ResultPageLease>.success(page);
   }
+
   @override
-  Future<EngineResult<void>> revalidateResult(QueryResultRef ref, OperationContext context) async =>
-      const EngineResult<void>.success(null);
+  Future<EngineResult<void>> revalidateResult(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async => const EngineResult<void>.success(null);
   @override
-  Future<EngineResult<QueryResultLease>> resolveCurrentResult(QueryResultRef ref, OperationContext context) async =>
-      const EngineResult<QueryResultLease>.failure(EngineFailure(code: 'unused', message: 'unused'));
+  Future<EngineResult<QueryResultLease>> resolveCurrentResult(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async => const EngineResult<QueryResultLease>.failure(
+    EngineFailure(code: 'unused', message: 'unused'),
+  );
   @override
-  Future<EngineResult<QueryResultOwnershipRef>> retainResultOwnership(QueryResultRef ref, OperationContext context) async =>
-      const EngineResult<QueryResultOwnershipRef>.failure(EngineFailure(code: 'unused', message: 'unused'));
+  Future<EngineResult<QueryResultOwnershipRef>> retainResultOwnership(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async => const EngineResult<QueryResultOwnershipRef>.failure(
+    EngineFailure(code: 'unused', message: 'unused'),
+  );
   @override
-  Future<EngineResult<void>> releaseResultOwnership(QueryResultOwnershipRef ownership, OperationContext context) async =>
-      const EngineResult<void>.success(null);
+  Future<EngineResult<void>> releaseResultOwnership(
+    QueryResultOwnershipRef ownership,
+    OperationContext context,
+  ) async => const EngineResult<void>.success(null);
   @override
-  Future<EngineResult<void>> releaseResult(QueryResultRef ref, OperationContext context) async =>
-      const EngineResult<void>.success(null);
+  Future<EngineResult<void>> releaseResult(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async => const EngineResult<void>.success(null);
   @override
-  Stream<EngineResult<QueryResultRef>> deriveAuthorized(TransformPlanIdentity identity, TransformPlan plan,
-      Map<String, List<QueryResultRef>> declaredInputs, OperationContext context) async* {}
+  Stream<EngineResult<QueryResultRef>> deriveAuthorized(
+    TransformPlanIdentity identity,
+    TransformPlan plan,
+    Map<String, List<QueryResultRef>> declaredInputs,
+    OperationContext context,
+  ) async* {}
   @override
-  Stream<EngineResult<QueryResultRef>> executeWithProvenance(AuthorizedPlan plan, OperationContext context) async* {}
+  Stream<EngineResult<QueryResultRef>> executeWithProvenance(
+    AuthorizedPlan plan,
+    OperationContext context,
+  ) async* {}
   @override
-  Stream<QueryResultRevocation> watchRevocations(OperationContext context) async* {}
+  Stream<QueryResultRevocation> watchRevocations(
+    OperationContext context,
+  ) async* {}
 }
 
-final class D03InputChainTransformation implements ErrorAwareTransformationPort {
+final class D03InputChainTransformation
+    implements ErrorAwareTransformationPort {
   ErrorAwareResultPage? input;
   int evaluations = 0;
   @override
-  Stream<EngineResult<ErrorAwareResultPage>> evaluateErrorAware(TransformPlan plan,
-      Map<String, ErrorAwareResultPage> declaredInputs, OperationContext context) async* {
+  Stream<EngineResult<ErrorAwareResultPage>> evaluateErrorAware(
+    TransformPlan plan,
+    Map<String, ErrorAwareResultPage> declaredInputs,
+    OperationContext context,
+  ) async* {
     evaluations++;
     input = declaredInputs.values.single;
     yield EngineResult<ErrorAwareResultPage>.success(input!);

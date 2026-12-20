@@ -65,7 +65,12 @@ abstract final class ChartVisualProjector {
     final seriesIds = <String>{};
     for (final raw in seriesRaw) {
       if (raw is! Map<String, Object?> ||
-          !_sameKeys(raw, const <String>{'id', 'label', 'renderKind', 'axis'})) {
+          !_sameKeys(raw, const <String>{
+            'id',
+            'label',
+            'renderKind',
+            'axis',
+          })) {
         throw const ChartVisualSpecException(
           'invalidChartSeries',
           'A chart series does not match the exact version 1 shape.',
@@ -163,9 +168,7 @@ abstract final class ChartVisualProjector {
     }
 
     final primaryRange = _parseRange(visual.style.fields['primaryRange']);
-    final secondaryRange = _parseRange(
-      visual.style.fields['secondaryRange'],
-    );
+    final secondaryRange = _parseRange(visual.style.fields['secondaryRange']);
     final gaugeMinimum = _parseOptionalFiniteNumber(
       visual.style.fields['gaugeMinimum'],
       'gaugeMinimum',
@@ -186,12 +189,15 @@ abstract final class ChartVisualProjector {
       );
     }
 
-    final cartesian = kind == ChartKind.column ||
+    final cartesian =
+        kind == ChartKind.column ||
         kind == ChartKind.bar ||
         kind == ChartKind.line ||
         kind == ChartKind.area ||
         kind == ChartKind.combo;
-    final hasSecondary = series.any((entry) => entry.axis == ChartAxis.secondary);
+    final hasSecondary = series.any(
+      (entry) => entry.axis == ChartAxis.secondary,
+    );
     if (!cartesian && (primaryRange != null || secondaryRange != null)) {
       throw const ChartVisualSpecException(
         'invalidChartRange',
@@ -199,8 +205,7 @@ abstract final class ChartVisualProjector {
       );
     }
     if ((kind != ChartKind.combo && secondaryRange != null) ||
-        (kind == ChartKind.combo &&
-            hasSecondary != (secondaryRange != null))) {
+        (kind == ChartKind.combo && hasSecondary != (secondaryRange != null))) {
       throw const ChartVisualSpecException(
         'invalidChartRange',
         'A secondary range is valid exactly when a combo has secondary series.',
@@ -226,10 +231,9 @@ abstract final class ChartVisualProjector {
       );
     }
 
-    if (!_sameKeys(
-      visual.interaction.fields,
-      const <String>{'selectionEnabled'},
-    )) {
+    if (!_sameKeys(visual.interaction.fields, const <String>{
+      'selectionEnabled',
+    })) {
       throw const ChartVisualSpecException(
         'invalidChartInteraction',
         'Chart interaction fields do not match the exact version 1 grammar.',
@@ -276,7 +280,10 @@ abstract final class ChartVisualProjector {
   /// trusted W3 selection registration. No FilterIntent or authority is minted.
   static ChartVisualProjection prepare(VisualSpec visual, QueryBatch batch) {
     final decoded = decode(visual);
-    final prepared = const ChartDataPreparer().prepare(batch, decoded.chartSpec);
+    final prepared = const ChartDataPreparer().prepare(
+      batch,
+      decoded.chartSpec,
+    );
     final selections = <ChartPointSelection>[];
     final categoryColumnId = decoded.chartSpec.categoryColumnId;
     if (decoded.selectionEnabled && categoryColumnId != null) {
@@ -286,11 +293,7 @@ abstract final class ChartVisualProjector {
           if (point.categoryValue is NullValue) continue;
           selections.add(
             ChartPointSelection(
-              elementKey: jsonEncode(<Object?>[
-                'chart',
-                entry.spec.id,
-                index,
-              ]),
+              elementKey: jsonEncode(<Object?>['chart', entry.spec.id, index]),
               seriesId: entry.spec.id,
               pointIndex: index,
               categoryColumnId: categoryColumnId,
@@ -310,7 +313,9 @@ abstract final class ChartVisualProjector {
   /// Adapter signature for AuthorizedVisualizationAdapter's W2 registration.
   static EngineResult<VisualData> project(VisualSpec visual, QueryBatch batch) {
     try {
-      return EngineResult<VisualData>.success(prepare(visual, batch).toVisualData());
+      return EngineResult<VisualData>.success(
+        prepare(visual, batch).toVisualData(),
+      );
     } on ChartVisualSpecException catch (error) {
       return EngineResult<VisualData>.failure(
         EngineFailure(code: error.code, message: error.message),
@@ -392,7 +397,7 @@ final class _DecodedSeries {
   final ChartAxis axis;
 }
 
-const _seriesId = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+final _seriesId = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 
 bool _sameKeys(Map<String, Object?> value, Set<String> expected) =>
     value.length == expected.length && value.keys.toSet().containsAll(expected);

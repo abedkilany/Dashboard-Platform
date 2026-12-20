@@ -1,11 +1,18 @@
+import 'package:dashboard_contracts/dashboard_contracts.dart';
+
 /// Execution mode is explicit so import and live query cannot share policy by
 /// accident. Composite mode is a coordinator over separately authorized sources.
 enum QueryExecutionMode { import, directQuery, composite }
 
 final class ModeRequest {
-  const ModeRequest({required this.mode, required this.readOnly,
-    required this.grantActive, required this.generationCurrent,
-    required this.privacyApproved, required this.sourceCount});
+  const ModeRequest({
+    required this.mode,
+    required this.readOnly,
+    required this.grantActive,
+    required this.generationCurrent,
+    required this.privacyApproved,
+    required this.sourceCount,
+  });
   final QueryExecutionMode mode;
   final bool readOnly, grantActive, generationCurrent, privacyApproved;
   final int sourceCount;
@@ -43,16 +50,24 @@ final class QueryModePolicy {
       ReadPermissionOperations.queryRead,
       ReadPermissionOperations.importRead,
     };
-    if (context.projectId == null || context.projectId!.isEmpty ||
-        context.principalId == null || context.principalId!.isEmpty ||
-        sourceScope.length != 1 || requestedScopes.isEmpty ||
+    if (context.projectId == null ||
+        context.projectId!.isEmpty ||
+        context.principalId == null ||
+        context.principalId!.isEmpty ||
+        sourceScope.length != 1 ||
+        requestedScopes.isEmpty ||
         grantReferences.length != requestedScopes.length ||
-        requestedScopes.any((scope) =>
-            scope.resource.kind != ReadPermissionOperations.tableResource ||
-            scope.resource.id.isEmpty ||
-            scope.operations.length != 1 ||
-            scope.operations.any((operation) => !allowedOperations.contains(operation))) ||
-        requestedScopes.map((scope) => scope.resource.id).toSet().length != requestedScopes.length) {
+        requestedScopes.any(
+          (scope) =>
+              scope.resource.kind != ReadPermissionOperations.tableResource ||
+              scope.resource.id.isEmpty ||
+              scope.operations.length != 1 ||
+              scope.operations.any(
+                (operation) => !allowedOperations.contains(operation),
+              ),
+        ) ||
+        requestedScopes.map((scope) => scope.resource.id).toSet().length !=
+            requestedScopes.length) {
       throw const ModeDenied('Exact table authorization is unavailable.');
     }
     if (requestedScopes.any((scope) {
@@ -60,23 +75,28 @@ final class QueryModePolicy {
       return mode == QueryExecutionMode.import
           ? operation != ReadPermissionOperations.importRead
           : operation != ReadPermissionOperations.queryRead &&
-              operation != ReadPermissionOperations.previewRead;
+                operation != ReadPermissionOperations.previewRead;
     })) {
       throw const ModeDenied('The requested execution mode is not authorized.');
     }
 
     final requiredByTable = {
-      for (final scope in requestedScopes) scope.resource.id: scope.operations.toSet(),
+      for (final scope in requestedScopes)
+        scope.resource.id: scope.operations.toSet(),
     };
     final schemaVersions = {
-      for (final scope in requestedScopes) scope.resource.id: scope.schemaVersion,
+      for (final scope in requestedScopes)
+        scope.resource.id: scope.schemaVersion,
     };
     final seenTables = <String>{};
     SourceGenerationStamp? currentGeneration;
     final now = DateTime.now().toUtc();
     for (final reference in grantReferences) {
       context.checkActive();
-      final result = await authorization.resolveCurrentGrant(reference, context);
+      final result = await authorization.resolveCurrentGrant(
+        reference,
+        context,
+      );
       if (result is! EngineSuccess<PermissionGrantSnapshot>) {
         throw const ModeDenied('Current table authorization is unavailable.');
       }
@@ -87,7 +107,8 @@ final class QueryModePolicy {
       if (grant.ref.value != reference.value ||
           grant.session.value != session.value ||
           grant.generation != currentGeneration ||
-          sourceId == null || !sourceScope.contains(sourceId) ||
+          sourceId == null ||
+          !sourceScope.contains(sourceId) ||
           grant.generation.projectId != context.projectId ||
           grant.principalId != context.principalId ||
           grant.roleId != context.roleId ||
@@ -95,8 +116,13 @@ final class QueryModePolicy {
           grant.scope.schemaVersion != schemaVersions[tableId] ||
           !seenTables.add(tableId) ||
           !requiredByTable.containsKey(tableId) ||
-          grant.scope.operations.toSet().difference(requiredByTable[tableId]!).isNotEmpty ||
-          requiredByTable[tableId]!.difference(grant.scope.operations.toSet()).isNotEmpty ||
+          grant.scope.operations
+              .toSet()
+              .difference(requiredByTable[tableId]!)
+              .isNotEmpty ||
+          requiredByTable[tableId]!
+              .difference(grant.scope.operations.toSet())
+              .isNotEmpty ||
           grant.checkedAt.isAfter(now) ||
           !grant.expiresAt.isAfter(now)) {
         throw const ModeDenied('Current table authorization is unavailable.');

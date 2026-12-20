@@ -9,6 +9,7 @@ import 'sql_server_profile_generation_guard.dart';
 import 'sql_server_authenticated_identity.dart';
 import 'sql_server_session_registry.dart';
 import '../transport/sql_server_execute_transport.dart';
+import '../catalog/sql_server_catalog_metadata.dart';
 import '../catalog/sql_server_provider_response_decoder.dart';
 import '../permissions/sql_server_permission_response_decoder.dart';
 
@@ -42,7 +43,8 @@ final class SqlServerConnectionClient implements ConnectorPort {
   final TlsCertificateConsentPort? _tlsCertificateConsent;
   late final SqlServerExecuteTransport _executeTransport;
   final Random _random;
-  final SqlServerProviderResponseDecoder _decoder = const SqlServerProviderResponseDecoder();
+  final SqlServerProviderResponseDecoder _decoder =
+      const SqlServerProviderResponseDecoder();
   final SqlServerPermissionResponseDecoder _permissionDecoder =
       const SqlServerPermissionResponseDecoder();
 
@@ -65,7 +67,8 @@ final class SqlServerConnectionClient implements ConnectorPort {
     session: session,
     context: context,
     payload: <String, Object?>{'page': _decoder.pagePayload(page)},
-    decode: (payload, sourceId) => _decoder.decodeDatabases(payload, sourceId, page),
+    decode: (payload, sourceId) =>
+        _decoder.decodeDatabases(payload, sourceId, page),
   );
 
   @override
@@ -82,7 +85,8 @@ final class SqlServerConnectionClient implements ConnectorPort {
       'databaseId': database,
       'page': _decoder.pagePayload(page),
     },
-    decode: (payload, sourceId) => _decoder.decodeSchema(payload, sourceId, database, page),
+    decode: (payload, sourceId) =>
+        _decoder.decodeSchema(payload, sourceId, database, page),
   );
 
   @override
@@ -97,7 +101,8 @@ final class SqlServerConnectionClient implements ConnectorPort {
     payload: <String, Object?>{
       'resource': <String, Object?>{'kind': scope.kind, 'id': scope.id},
     },
-    decode: (payload, sourceId) => _permissionDecoder.decodeGrants(payload, sourceId, scope),
+    decode: (payload, sourceId) =>
+        _permissionDecoder.decodeGrants(payload, sourceId, scope),
   );
 
   @override
@@ -113,7 +118,8 @@ final class SqlServerConnectionClient implements ConnectorPort {
         <String, Object?>{'targetRequestId': requestId},
         context,
       );
-      if (response.isNotEmpty) throw const FormatException('Invalid cancel response.');
+      if (response.isNotEmpty)
+        throw const FormatException('Invalid cancel response.');
       return const EngineResult<void>.success(null);
     } on HostTransportException catch (error) {
       return _providerFailure<void>(error.code);
@@ -138,8 +144,12 @@ final class SqlServerConnectionClient implements ConnectorPort {
     try {
       context.checkActive();
       if (operation == 'listDatabases' || operation == 'schema') {
-        _decoder.validatePage(payload['page'], operation == 'listDatabases'
-            ? CatalogPageLimits.databases : CatalogPageLimits.schemaObjects);
+        _decoder.validatePage(
+          payload['page'],
+          operation == 'listDatabases'
+              ? CatalogPageLimits.databases
+              : CatalogPageLimits.schemaObjects,
+        );
       }
       final generation = await _sessions.generationForSession(session, context);
       final sourceId = generation?.sourceId;
@@ -147,11 +157,19 @@ final class SqlServerConnectionClient implements ConnectorPort {
         return _providerFailure<T>('source_generation_changed');
       }
       if (operation == 'schema') {
-        _decoder.decodeDatabaseId(_decoder.readString(payload['databaseId'], maximum: 4096), sourceId);
+        _decoder.decodeDatabaseId(
+          _decoder.readString(payload['databaseId'], maximum: 4096),
+          sourceId,
+        );
       } else if (operation == 'grants') {
         _permissionDecoder.validateResource(payload['resource'], sourceId);
       }
-      final response = await _sessions.request(session, operation, payload, context);
+      final response = await _sessions.request(
+        session,
+        operation,
+        payload,
+        context,
+      );
       return EngineResult<T>.success(decode(response, sourceId));
     } on HostTransportException catch (error) {
       return _providerFailure<T>(error.code);
@@ -167,11 +185,13 @@ final class SqlServerConnectionClient implements ConnectorPort {
   }
 
   EngineFailed<T> _providerFailure<T>(String code, {bool retryable = false}) =>
-      EngineFailed<T>(EngineFailure(
-        code: code,
-        message: 'SQL Server provider request failed.',
-        retryable: retryable,
-      ));
+      EngineFailed<T>(
+        EngineFailure(
+          code: code,
+          message: 'SQL Server provider request failed.',
+          retryable: retryable,
+        ),
+      );
 
   @override
   Future<EngineResult<SessionRef>> connect(
@@ -194,35 +214,52 @@ final class SqlServerConnectionClient implements ConnectorPort {
         if (profile.credential == null ||
             profile.credential!.providerId != profile.providerId ||
             profile.credential!.id.isEmpty) {
-          return _failure('credential_reference_invalid',
-              'Saved SQL Server credentials are unavailable.');
+          return _failure(
+            'credential_reference_invalid',
+            'Saved SQL Server credentials are unavailable.',
+          );
         }
         if (secret == null || username == null || username.isEmpty) {
-          return _failure('credentials_required', 'Enter SQL Server credentials.');
+          return _failure(
+            'credentials_required',
+            'Enter SQL Server credentials.',
+          );
         }
         secretBytes = secret.exposeForVault();
         if (secretBytes.isEmpty || secretBytes.length > 16 * 1024) {
-          return _failure('credentials_invalid', 'Review the saved credentials.');
+          return _failure(
+            'credentials_invalid',
+            'Review the saved credentials.',
+          );
         }
       } else if (authMode == windowsIntegratedAuthMode) {
         if (!Platform.isWindows || secret != null) {
-          return _failure('auth_mode_unsupported',
-              'Windows integrated authentication is unavailable for this connection.');
+          return _failure(
+            'auth_mode_unsupported',
+            'Windows integrated authentication is unavailable for this connection.',
+          );
         }
       } else {
-        return _failure('auth_mode_unsupported', 'Select a supported authentication mode.');
+        return _failure(
+          'auth_mode_unsupported',
+          'Select a supported authentication mode.',
+        );
       }
       Map<String, Object?>? certificatePin;
       if (requestCertificatePin) {
         final consent = _tlsCertificateConsent;
         if (consent == null) {
-          return _failure('tls_consent_unavailable',
-              'Certificate exceptions are not enabled for this build.');
+          return _failure(
+            'tls_consent_unavailable',
+            'Certificate exceptions are not enabled for this build.',
+          );
         }
         final approved = await consent.consumeApprovedPin(profile, context);
         if (approved is! EngineSuccess<TlsCertificatePin>) {
-          return _failure('tls_consent_unavailable',
-              'Certificate exceptions are not enabled for this connection.');
+          return _failure(
+            'tls_consent_unavailable',
+            'Certificate exceptions are not enabled for this connection.',
+          );
         }
         final pin = approved.value;
         final now = DateTime.now().toUtc();
@@ -245,8 +282,10 @@ final class SqlServerConnectionClient implements ConnectorPort {
             !pin.expiresAt.toUtc().isAfter(now) ||
             pin.expiresAt.difference(pin.approvedAt) >
                 const Duration(minutes: 5)) {
-          return _failure('tls_consent_unavailable',
-              'Certificate exceptions are not enabled for this connection.');
+          return _failure(
+            'tls_consent_unavailable',
+            'Certificate exceptions are not enabled for this connection.',
+          );
         }
         certificatePin = <String, Object?>{
           'consentId': pin.consentId,
@@ -268,28 +307,43 @@ final class SqlServerConnectionClient implements ConnectorPort {
         'database': profile.database,
         'authMode': authMode,
         'username': authMode == sqlPasswordAuthMode ? username : null,
-        'credentialBytesBase64': secretBytes == null ? null : base64Encode(secretBytes),
+        'credentialBytesBase64': secretBytes == null
+            ? null
+            : base64Encode(secretBytes),
         'encrypt': true,
         'trustServerCertificate': false,
         'certificatePin': certificatePin,
       };
       final response = await transport.request(
-        'connect', connectPayload, context, generation: generation);
+        'connect',
+        connectPayload,
+        context,
+        generation: generation,
+      );
       if (!await _generationGuard.isCurrent(profile, context)) {
-        await _closeHostSession(transport, response['sessionId'], context, generation);
+        await _closeHostSession(
+          transport,
+          response['sessionId'],
+          context,
+          generation,
+        );
         return _stale();
       }
       final hostSessionId = response['sessionId'];
       if (hostSessionId is! String ||
           !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(hostSessionId)) {
-        return _failure('provider_protocol_error',
-            'The SQL Server provider returned an invalid response.');
+        return _failure(
+          'provider_protocol_error',
+          'The SQL Server provider returned an invalid response.',
+        );
       }
       final identity = _parseIdentity(response['identityScope']);
       if (identity == null) {
         await _closeHostSession(transport, hostSessionId, context, generation);
-        return _failure('provider_protocol_error',
-            'The SQL Server provider returned invalid identity evidence.');
+        return _failure(
+          'provider_protocol_error',
+          'The SQL Server provider returned invalid identity evidence.',
+        );
       }
       final session = _sessions.register(
         profile: profile,
@@ -327,6 +381,26 @@ final class SqlServerConnectionClient implements ConnectorPort {
     }
   }
 
+  Future<void> _closeHostSession(
+    FramedHostTransport transport,
+    Object? sessionId,
+    OperationContext context,
+    Map<String, Object?> generation,
+  ) async {
+    if (sessionId is! String ||
+        !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(sessionId))
+      return;
+    try {
+      await transport.request(
+        'close',
+        {'sessionId': sessionId},
+        context,
+        generation: generation,
+      );
+    } on Object {
+      // The connection attempt still closes the transport in its finally block.
+    }
+  }
 
   Future<bool> _bestEffortGenerationRead(
     ConnectionProfile profile,
@@ -344,11 +418,15 @@ final class SqlServerConnectionClient implements ConnectorPort {
 
   void _validateProfile(ConnectionProfile profile, OperationContext context) {
     if (profile.providerId != sqlServerProviderId ||
-        profile.projectId.isEmpty || context.projectId != profile.projectId ||
-        !isValidProfileIncarnationId(profile.incarnationId) || profile.revision < 1 ||
+        profile.projectId.isEmpty ||
+        context.projectId != profile.projectId ||
+        !isValidProfileIncarnationId(profile.incarnationId) ||
+        profile.revision < 1 ||
         profile.endpoint.scheme != 'sqlserver' ||
-        profile.endpoint.host.isEmpty || profile.endpoint.port < 1 ||
-        profile.endpoint.port > 65535 || context.principalId == null ||
+        profile.endpoint.host.isEmpty ||
+        profile.endpoint.port < 1 ||
+        profile.endpoint.port > 65535 ||
+        context.principalId == null ||
         context.principalId!.isEmpty) {
       throw const FormatException('Invalid SQL Server connection scope.');
     }
@@ -356,8 +434,10 @@ final class SqlServerConnectionClient implements ConnectorPort {
 
   String _requiredText(ConnectionProfile profile, String key) {
     final value = profile.parameters[key];
-    if (value is! TextParameterValue || value.value.isEmpty ||
-        value.value.length > 128 || value.value.contains('\u0000')) {
+    if (value is! TextParameterValue ||
+        value.value.isEmpty ||
+        value.value.length > 128 ||
+        value.value.contains('\u0000')) {
       throw const FormatException('Invalid SQL Server profile parameter.');
     }
     return value.value;
@@ -366,7 +446,8 @@ final class SqlServerConnectionClient implements ConnectorPort {
   String? _optionalText(ConnectionProfile profile, String key) {
     final value = profile.parameters[key];
     if (value == null) return null;
-    if (value is! TextParameterValue || value.value.length > 128 ||
+    if (value is! TextParameterValue ||
+        value.value.length > 128 ||
         value.value.contains('\u0000')) {
       throw const FormatException('Invalid SQL Server profile parameter.');
     }
@@ -377,17 +458,29 @@ final class SqlServerConnectionClient implements ConnectorPort {
     if (raw is! Map || raw.keys.any((key) => key is! String)) return null;
     final value = raw.cast<String, Object?>();
     if (value.keys.toSet().difference(const {'kind', 'principal'}).isNotEmpty ||
-        !value.keys.toSet().containsAll(const {'kind', 'principal'})) return null;
+        !value.keys.toSet().containsAll(const {'kind', 'principal'}))
+      return null;
     final kind = value['kind'];
     final principal = value['principal'];
-    if (kind is! String || principal is! String || kind.isEmpty ||
-        kind.length > 64 || principal.isEmpty || principal.length > 256 ||
-        kind.contains('\u0000') || principal.contains('\u0000')) return null;
+    if (kind is! String ||
+        principal is! String ||
+        kind.isEmpty ||
+        kind.length > 64 ||
+        principal.isEmpty ||
+        principal.length > 256 ||
+        kind.contains('\u0000') ||
+        principal.contains('\u0000'))
+      return null;
     return SqlServerAuthenticatedIdentity(kind: kind, principal: principal);
   }
 
-  EngineFailed<T> _failure<T>(String code, String message, {bool retryable = false}) =>
-      EngineFailed<T>(EngineFailure(code: code, message: message, retryable: retryable));
+  EngineFailed<T> _failure<T>(
+    String code,
+    String message, {
+    bool retryable = false,
+  }) => EngineFailed<T>(
+    EngineFailure(code: code, message: message, retryable: retryable),
+  );
 
   EngineFailed<T> _stale<T>() => _failure<T>(
     'source_generation_changed',

@@ -1,4 +1,5 @@
 import '../operation/operation_context.dart';
+import 'authorized_result_contracts.dart';
 import 'engine_contract.dart';
 import 'engine_port_types.dart';
 import 'error_aware_result_contracts.dart';
@@ -16,10 +17,13 @@ final class QualityColumnReport {
     required this.errorCount,
     required this.validCount,
     required Map<String, int> errorReasons,
-    this.minimum,
-    this.maximum,
-    this.average,
-  }) : errorReasons = Map<String, int>.unmodifiable(errorReasons) {
+    TypedValue? minimum,
+    TypedValue? maximum,
+    DecimalValue? average,
+  }) : minimum = minimum,
+       maximum = maximum,
+       average = average,
+       errorReasons = Map<String, int>.unmodifiable(errorReasons) {
     if (columnId.isEmpty ||
         columnId.length > 4096 ||
         columnId.contains('\u0000') ||
@@ -35,9 +39,10 @@ final class QualityColumnReport {
         this.validCount > rowCount - nullCount ||
         (minimum == null) != (maximum == null) ||
         (minimum == null) != (average == null) ||
-        (minimum != null && !_isNumeric(minimum)) ||
-        (maximum != null && !_isNumeric(maximum)) ||
-        (minimum != null && _compareNumeric(minimum, maximum!) > 0) ||
+        (minimum != null && !QualityReportResult._isNumeric(minimum)) ||
+        (maximum != null && !QualityReportResult._isNumeric(maximum)) ||
+        (minimum != null &&
+            QualityReportResult._compareNumeric(minimum, maximum!) > 0) ||
         (average != null &&
             (average.value.length > 512 ||
                 !RegExp(r'^-?(0|[1-9][0-9]*)(\.[0-9]{1,18})?$')
@@ -62,9 +67,11 @@ final class QualityColumnReport {
   final int nullCount;
   final int distinctCount;
   final int errorCount;
+
   /// Valid numeric values only; null for non-numeric columns or no numeric rows.
   final TypedValue? minimum;
   final TypedValue? maximum;
+
   /// Exact decimal average rounded to 18 places using round-half-even.
   final DecimalValue? average;
   final Map<String, int> errorReasons;
@@ -110,7 +117,9 @@ final class QualityReportResult {
           (issue) =>
               issue.rowIndex < 0 ||
               issue.rowIndex >= observedRowCount ||
-              !this.columns.any((column) => column.columnId == issue.columnId) ||
+              !this.columns.any(
+                (column) => column.columnId == issue.columnId,
+              ) ||
               !_safeQualityCode.hasMatch(issue.code) ||
               !seenIssues.add((issue.rowIndex, issue.columnId, issue.code)),
         ) ||
@@ -119,8 +128,9 @@ final class QualityReportResult {
           (entry) =>
               !_safeQualityCode.hasMatch(entry.key) ||
               entry.value < 0 ||
-              entry.value > ErrorAwareResultPage.maxRows *
-                  ErrorAwareResultPage.maxColumns,
+              entry.value >
+                  ErrorAwareResultPage.maxRows *
+                      ErrorAwareResultPage.maxColumns,
         )) {
       throw ArgumentError('Invalid typed quality report.');
     }
@@ -138,8 +148,12 @@ final class QualityReportResult {
       final raw = (value as DecimalValue).value;
       final match = RegExp(r'^(-?)(\d+)(?:\.(\d+))?$').firstMatch(raw)!;
       final fraction = match.group(3) ?? '';
-      return (BigInt.parse('${match.group(1)}${match.group(2)}$fraction'), fraction.length);
+      return (
+        BigInt.parse('${match.group(1)}${match.group(2)}$fraction'),
+        fraction.length,
+      );
     }
+
     final a = parts(left);
     final b = parts(right);
     final scale = a.$2 > b.$2 ? a.$2 : b.$2;
@@ -159,7 +173,8 @@ final class QualityReportResult {
 
 final class QualityReportRef {
   QualityReportRef(this.value) {
-    if (value.length < 16 || value.length > 128 ||
+    if (value.length < 16 ||
+        value.length > 128 ||
         !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
       throw ArgumentError('Invalid quality report reference.');
     }

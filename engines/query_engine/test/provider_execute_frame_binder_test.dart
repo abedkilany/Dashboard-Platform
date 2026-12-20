@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:dashboard_query_engine/src/current_query_authority_resolver.dart';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/src/provider_execute_frame_binder.dart';
 import 'package:dashboard_query_engine/src/relational_plan_validator.dart';
@@ -41,8 +42,10 @@ void main() {
         'grantRevision': 3,
       },
     ]);
-    expect(() => (frame['payload']! as Map)['planId'] = 'changed',
-        throwsUnsupportedError);
+    expect(
+      () => (frame['payload']! as Map)['planId'] = 'changed',
+      throwsUnsupportedError,
+    );
     final repeated = await f.binder().resolveFrame(
       f.session,
       f.authorized,
@@ -66,46 +69,51 @@ void main() {
     );
   });
 
-  test('rejects composite input and caller cursors before provider frame', () async {
-    final f = _Fixture();
-    final composite = _Fixture(sourceScope: const <String>['source-1', 'source-2']);
-    final result = await composite.binder().resolveFrame(
-      composite.session,
-      composite.authorized,
-      const PageRequest(limit: 25),
-      composite.context,
-    );
-    expect(result, isA<EngineFailed<ContractPayload>>());
+  test(
+    'rejects composite input and caller cursors before provider frame',
+    () async {
+      final f = _Fixture();
+      final composite = _Fixture(
+        sourceScope: const <String>['source-1', 'source-2'],
+      );
+      final result = await composite.binder().resolveFrame(
+        composite.session,
+        composite.authorized,
+        const PageRequest(limit: 25),
+        composite.context,
+      );
+      expect(result, isA<EngineFailed<ContractPayload>>());
 
-    final cursor = await f.binder().resolveFrame(
-      f.session,
-      f.authorized,
-      const PageRequest(limit: 25, cursor: 'caller-cursor'),
-      f.context,
-    );
-    expect(cursor, isA<EngineFailed<ContractPayload>>());
-  });
+      final cursor = await f.binder().resolveFrame(
+        f.session,
+        f.authorized,
+        const PageRequest(limit: 25, cursor: 'caller-cursor'),
+        f.context,
+      );
+      expect(cursor, isA<EngineFailed<ContractPayload>>());
+    },
+  );
 }
 
 final class _Fixture {
   _Fixture({List<String> sourceScope = const <String>['source-1']})
-      : context = OperationContext(
-          correlationId: 'request-child-1',
-          requestId: 'child-request-1',
-          cancellation: CancellationToken(),
-          deadline: DateTime.now().toUtc().add(const Duration(seconds: 5)),
-          projectId: 'project-1',
-          principalId: 'principal-1',
-          roleId: 'role-1',
-          sourceScope: sourceScope,
-          modelRevision: 8,
-          budget: const ExecutionBudget(
-            maxRows: 50,
-            maxBytes: 512 * 1024,
-            timeout: Duration(seconds: 5),
-            maxConcurrency: 1,
-          ),
-        );
+    : context = OperationContext(
+        correlationId: 'request-child-1',
+        requestId: 'child-request-1',
+        cancellation: CancellationToken(),
+        deadline: DateTime.now().toUtc().add(const Duration(seconds: 5)),
+        projectId: 'project-1',
+        principalId: 'principal-1',
+        roleId: 'role-1',
+        sourceScope: sourceScope,
+        modelRevision: 8,
+        budget: const ExecutionBudget(
+          maxRows: 50,
+          maxBytes: 512 * 1024,
+          timeout: Duration(seconds: 5),
+          maxConcurrency: 1,
+        ),
+      );
 
   final session = const SessionRef('session-1');
   final generation = const SourceGenerationStamp(
@@ -130,7 +138,12 @@ final class _Fixture {
         physicalName: 'Orders',
         objectKind: SchemaObjectKind.table,
         columns: const <SchemaColumn>[
-          SchemaColumn(id: 'column-1', physicalName: 'Id', logicalType: 'integer', nullable: false),
+          SchemaColumn(
+            id: 'column-1',
+            physicalName: 'Id',
+            logicalType: 'integer',
+            nullable: false,
+          ),
         ],
       ),
     ],
@@ -187,7 +200,10 @@ final class _Fixture {
     aggregates: const <QueryAggregate>[],
     order: const <QuerySort>[],
     limit: 25,
-    securityScope: const SecurityScope(principalId: 'principal-1', roleId: 'role-1'),
+    securityScope: const SecurityScope(
+      principalId: 'principal-1',
+      roleId: 'role-1',
+    ),
     revision: 8,
   );
   late final RegisteredQueryPlanBinding binding = RegisteredQueryPlanBinding(
@@ -231,6 +247,7 @@ final class _Fixture {
   }
 
   ProviderExecuteFrameBinder binder() => ProviderExecuteFrameBinder(
-    resolveBinding: (authorized, context) async => EngineResult.success(binding),
+    resolveBinding: (authorized, context) async =>
+        EngineResult.success(binding),
   );
 }

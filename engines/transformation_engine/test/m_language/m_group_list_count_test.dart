@@ -16,8 +16,12 @@ void main() {
       ).compile(parsed.query!, revision: 1);
 
       expect(compiled.isSuccess, isTrue);
-      final aggregate = (compiled.plan!.steps.single.structuredArgs['aggregates']!
-          as ListTransformArgument).values.single as RecordTransformArgument;
+      final aggregate =
+          (compiled.plan!.steps.single.structuredArgs['aggregates']!
+                      as ListTransformArgument)
+                  .values
+                  .single
+              as RecordTransformArgument;
       expect(
         (aggregate.fields['operation'] as ScalarTransformArgument).value,
         const TextValue('countListItems'),
@@ -28,6 +32,7 @@ void main() {
       );
 
       final input = QueryBatch(
+        partial: false,
         columns: const [
           QueryColumn(
             id: 'team-id',
@@ -69,7 +74,5 @@ void main() {
       final output = (results.single as EngineSuccess<QueryBatch>).value;
       expect(output.rows.single.last, const IntegerValue(2));
     });
-
-
   });
 }

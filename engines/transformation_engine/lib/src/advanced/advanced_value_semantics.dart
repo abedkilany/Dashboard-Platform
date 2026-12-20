@@ -172,7 +172,7 @@ abstract final class AdvancedValueSemantics {
     DateTimeValue(:final value) =>
       'datetime:${value.toUtc().toIso8601String()}',
     DateOnlyValue(:final value) => 'date:$value',
-    TimeOnlyValue(:final value) => 'time:${value.nanosecondsSinceMidnight}',
+    final TimeOnlyValue time => 'time:${time.nanosecondsSinceMidnight}',
     BinaryValue(:final value) => 'binary:${base64Url.encode(value)}',
   };
 

@@ -179,10 +179,10 @@ final class _AdvancedVisualContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           if (presentation.isPartial)
-            const Semantics(
+            Semantics(
               liveRegion: true,
               label: 'Partial result. Some visual data is unavailable.',
-              child: ListTile(
+              child: const ListTile(
                 leading: Icon(Icons.warning_amber_outlined),
                 title: Text('Partial result'),
                 dense: true,

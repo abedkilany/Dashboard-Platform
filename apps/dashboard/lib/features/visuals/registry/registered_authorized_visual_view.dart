@@ -28,7 +28,8 @@ final class RegisteredAuthorizedVisualView extends StatefulWidget {
     BuildContext context,
     RegisteredVisualLease lease,
     ValueChanged<VisualSelectionRef> onSelect,
-  ) builder;
+  )
+  builder;
   final ValueChanged<FilterIntent>? onFilterIntent;
   final bool isLoading;
   final bool hasError;
@@ -53,7 +54,10 @@ final class _RegisteredAuthorizedVisualViewState
     super.initState();
     _watchRevocations();
     _resolve();
-    _timer = Timer.periodic(const Duration(milliseconds: 500), (_) => _resolve());
+    _timer = Timer.periodic(
+      const Duration(milliseconds: 500),
+      (_) => _resolve(),
+    );
   }
 
   @override
@@ -100,8 +104,7 @@ final class _RegisteredAuthorizedVisualViewState
   Future<void> _resolve() async {
     if (_checking || _invalidated || !mounted) return;
     final current = _lease;
-    if (current != null &&
-        !current.expiresAt.isAfter(DateTime.now().toUtc())) {
+    if (current != null && !current.expiresAt.isAfter(DateTime.now().toUtc())) {
       _hideAndRelease();
       return;
     }
@@ -209,11 +212,11 @@ final class _RegisteredAuthorizedVisualViewState
   @override
   Widget build(BuildContext context) {
     if (widget.isLoading) {
-      return const Center(
+      return Center(
         child: Semantics(
           liveRegion: true,
           label: 'Loading visual',
-          child: CircularProgressIndicator(),
+          child: const CircularProgressIndicator(),
         ),
       );
     }

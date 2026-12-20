@@ -1,7 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import '../operator_protocol.dart';
-import '../pipeline/structured_transformation_engine.dart';
+import '../pipeline/transform_step_handler.dart';
 import 'basic_error_aware_operators.dart';
 import 'basic_error_side_channel.dart';
 import 'basic_operator_descriptor.dart';
@@ -18,55 +18,64 @@ abstract final class BasicOperatorHandlerFactory {
   static Map<String, TransformStepHandler> create() =>
       Map<String, TransformStepHandler>.unmodifiable(
         <String, TransformStepHandler>{
-          'selectColumns': _handler((args, input, context) =>
-              BasicErrorAwareOperators.selectColumns(
-                input: input,
-                columnIds: _textList(args['columnIds']),
-                context: context,
-              )),
-          'renameColumns': _handler((args, input, context) =>
-              BasicErrorAwareOperators.renameColumns(
-                input: input,
-                newNames: _textRecord(args['renames']),
-                context: context,
-              )),
-          'filterRows': _handler((args, input, context) =>
-              BasicErrorAwareOperators.filterRows(
-                input: input,
-                predicate: BasicStructuredPredicate.parse(args['predicate']!),
-                context: context,
-              )),
-          'sortRows': _handler((args, input, context) =>
-              BasicErrorAwareOperators.sortRows(
-                input: input,
-                keys: _sortKeys(args['keys']),
-                context: context,
-              )),
-          'replaceNulls': _handler((args, input, context) =>
-              BasicErrorAwareOperators.replaceNulls(
-                input: input,
-                columnIds: _textList(args['columnIds']),
-                replacement: _scalar(args['replacement']),
-                context: context,
-              )),
-          'removeRowsWithNulls': _handler((args, input, context) =>
-              BasicErrorAwareOperators.removeRowsWithNulls(
-                input: input,
-                columnIds: _textList(args['columnIds']),
-                context: context,
-              )),
-          'convertTypes': _handler((args, input, context) =>
-              BasicErrorAwareOperators.convertTypes(
-                input: input,
-                conversions: _conversions(args['conversions']),
-                context: context,
-              )),
-          'distinctRows': _handler((args, input, context) =>
-              BasicErrorAwareOperators.distinctRows(
-                input: input,
-                keyColumnIds: _textList(args['keyColumnIds']),
-                context: context,
-              )),
+          'selectColumns': _handler(
+            (args, input, context) => BasicErrorAwareOperators.selectColumns(
+              input: input,
+              columnIds: _textList(args['columnIds']),
+              context: context,
+            ),
+          ),
+          'renameColumns': _handler(
+            (args, input, context) => BasicErrorAwareOperators.renameColumns(
+              input: input,
+              newNames: _textRecord(args['renames']),
+              context: context,
+            ),
+          ),
+          'filterRows': _handler(
+            (args, input, context) => BasicErrorAwareOperators.filterRows(
+              input: input,
+              predicate: BasicStructuredPredicate.parse(args['predicate']!),
+              context: context,
+            ),
+          ),
+          'sortRows': _handler(
+            (args, input, context) => BasicErrorAwareOperators.sortRows(
+              input: input,
+              keys: _sortKeys(args['keys']),
+              context: context,
+            ),
+          ),
+          'replaceNulls': _handler(
+            (args, input, context) => BasicErrorAwareOperators.replaceNulls(
+              input: input,
+              columnIds: _textList(args['columnIds']),
+              replacement: _scalar(args['replacement']),
+              context: context,
+            ),
+          ),
+          'removeRowsWithNulls': _handler(
+            (args, input, context) =>
+                BasicErrorAwareOperators.removeRowsWithNulls(
+                  input: input,
+                  columnIds: _textList(args['columnIds']),
+                  context: context,
+                ),
+          ),
+          'convertTypes': _handler(
+            (args, input, context) => BasicErrorAwareOperators.convertTypes(
+              input: input,
+              conversions: _conversions(args['conversions']),
+              context: context,
+            ),
+          ),
+          'distinctRows': _handler(
+            (args, input, context) => BasicErrorAwareOperators.distinctRows(
+              input: input,
+              keyColumnIds: _textList(args['keyColumnIds']),
+              context: context,
+            ),
+          ),
           'selectRowsWithErrors': _handler((args, input, context) {
             final columnIds = args.containsKey('columnIds')
                 ? _textList(args['columnIds'])
@@ -87,32 +96,29 @@ abstract final class BasicOperatorHandlerFactory {
       OperationContext context,
     )
     operation,
-  ) =>
-      (step, inputs, context) {
-        try {
-          context.checkActive();
-          if (inputs.length != 1) {
-            return _failed('transform.inputCountInvalid');
-          }
-          final descriptor = BasicOperatorDescriptor.forId(step.operator);
-          if (descriptor == null) return _failed('transform.operatorUnknown');
-          descriptor.validateArguments(step.structuredArgs);
-          final input = _fromRecord(inputs.single, context);
-          final output = operation(step.structuredArgs, input, context);
-          return EngineResult<TransformErrorPageRecord>.success(
-            _toRecord(output),
-          );
-        } on BasicOperatorFailure catch (failure) {
-          return _failed('transform.${failure.code}');
-        } on OperationCancelled {
-          return _failed('transform.cancelled');
-        } on OperationDeadlineExceeded {
-          return _failed('transform.deadlineExceeded');
-        } on Object {
-          // Do not expose row data, invalid arguments, or exception text.
-          return _failed('transform.operatorFailed');
-        }
-      };
+  ) => (step, inputs, context) {
+    try {
+      context.checkActive();
+      if (inputs.length != 1) {
+        return _failed('transform.inputCountInvalid');
+      }
+      final descriptor = BasicOperatorDescriptor.forId(step.operator);
+      if (descriptor == null) return _failed('transform.operatorUnknown');
+      descriptor.validateArguments(step.structuredArgs);
+      final input = _fromRecord(inputs.single, context);
+      final output = operation(step.structuredArgs, input, context);
+      return EngineResult<TransformErrorPageRecord>.success(_toRecord(output));
+    } on BasicOperatorFailure catch (failure) {
+      return _failed('transform.${failure.code}');
+    } on OperationCancelled {
+      return _failed('transform.cancelled');
+    } on OperationDeadlineExceeded {
+      return _failed('transform.deadlineExceeded');
+    } on Object {
+      // Do not expose row data, invalid arguments, or exception text.
+      return _failed('transform.operatorFailed');
+    }
+  };
 
   static BasicErrorPage _fromRecord(
     TransformErrorPageRecord record,
@@ -120,27 +126,23 @@ abstract final class BasicOperatorHandlerFactory {
   ) {
     context.checkActive();
     return BasicErrorSideChannel.validate((
-        batch: record.batch,
-        issues: <BasicErrorIssue>[
-          for (final issue in record.issues)
-            (
-              rowIndex: issue.rowIndex,
-              columnId: issue.columnId,
-              code: issue.code,
-            ),
-        ],
-      ));
+      batch: record.batch,
+      issues: <BasicErrorIssue>[
+        for (final issue in record.issues)
+          (
+            rowIndex: issue.rowIndex,
+            columnId: issue.columnId,
+            code: issue.code,
+          ),
+      ],
+    ));
   }
 
   static TransformErrorPageRecord _toRecord(BasicErrorPage page) => (
     batch: page.batch,
     issues: <TransformCellIssueRecord>[
       for (final issue in page.issues)
-        (
-          rowIndex: issue.rowIndex,
-          columnId: issue.columnId,
-          code: issue.code,
-        ),
+        (rowIndex: issue.rowIndex, columnId: issue.columnId, code: issue.code),
     ],
   );
 
@@ -176,8 +178,7 @@ abstract final class BasicOperatorHandlerFactory {
   }
 
   static TypedValue _scalar(TransformArgument? argument) {
-    if (argument is ScalarTransformArgument &&
-        argument.value is! BinaryValue) {
+    if (argument is ScalarTransformArgument && argument.value is! BinaryValue) {
       return argument.value;
     }
     throw const BasicOperatorFailure('invalid_argument');
@@ -200,9 +201,7 @@ abstract final class BasicOperatorHandlerFactory {
     ];
   }
 
-  static List<BasicColumnConversion> _conversions(
-    TransformArgument? argument,
-  ) {
+  static List<BasicColumnConversion> _conversions(TransformArgument? argument) {
     if (argument is! ListTransformArgument) {
       throw const BasicOperatorFailure('invalid_argument');
     }
@@ -228,8 +227,7 @@ abstract final class BasicOperatorHandlerFactory {
   }
 
   static bool _boolean(TransformArgument? argument) {
-    if (argument is ScalarTransformArgument &&
-        argument.value is BooleanValue) {
+    if (argument is ScalarTransformArgument && argument.value is BooleanValue) {
       return (argument.value as BooleanValue).value;
     }
     throw const BasicOperatorFailure('invalid_argument');
@@ -237,8 +235,7 @@ abstract final class BasicOperatorHandlerFactory {
 
   static int? _optionalInteger(TransformArgument? argument) {
     if (argument == null) return null;
-    if (argument is ScalarTransformArgument &&
-        argument.value is IntegerValue) {
+    if (argument is ScalarTransformArgument && argument.value is IntegerValue) {
       return (argument.value as IntegerValue).value;
     }
     throw const BasicOperatorFailure('invalid_argument');

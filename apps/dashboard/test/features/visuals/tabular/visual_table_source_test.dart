@@ -11,6 +11,7 @@ void main() {
       final selectedRows = <(int, bool)>[];
       final source = VisualTableDataSource.fromBatch(
         QueryBatch(
+          partial: false,
           columns: const <QueryColumn>[
             QueryColumn(id: 'amount', name: 'Amount', logicalType: 'integer'),
           ],
@@ -39,6 +40,7 @@ void main() {
     test('masked error cells do not receive null conditional formatting', () {
       final source = VisualTableDataSource.fromBatch(
         QueryBatch(
+          partial: false,
           columns: const <QueryColumn>[
             QueryColumn(id: 'amount', name: 'Amount', logicalType: 'decimal'),
           ],
@@ -93,13 +95,17 @@ void main() {
 
       expect(source.isRowCountApproximate, isTrue);
       final cell = source.getRow(0)!.cells.single.child as Container;
-      expect((cell.decoration! as BoxDecoration).color, const Color(0xff00ff00));
+      expect(
+        (cell.decoration! as BoxDecoration).color,
+        const Color(0xff00ff00),
+      );
       source.dispose();
     });
 
     test('malformed rows remain an explicit table source failure', () {
       final source = VisualTableDataSource.fromBatch(
         QueryBatch(
+          partial: false,
           columns: const <QueryColumn>[
             QueryColumn(id: 'amount', name: 'Amount', logicalType: 'integer'),
           ],

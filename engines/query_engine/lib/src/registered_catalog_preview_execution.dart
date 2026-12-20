@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+import 'query_plan_snapshot.dart';
 import 'registered_catalog_preview.dart';
 import 'registered_query_execution.dart';
 import 'trusted_query_plan_registry.dart';
@@ -34,12 +35,16 @@ final class RegisteredCatalogPreviewExecution {
   ) async* {
     try {
       parentContext.checkActive();
-      if (parentContext.projectId == null || parentContext.principalId == null ||
+      if (parentContext.projectId == null ||
+          parentContext.principalId == null ||
           parentContext.modelRevision == null) {
         yield _denied('preview.execution_context_invalid');
         return;
       }
-      final initial = await previews.resolveProviderBinding(plan, parentContext);
+      final initial = await previews.resolveProviderBinding(
+        plan,
+        parentContext,
+      );
       if (initial is! EngineSuccess<RegisteredQueryPlanBinding>) {
         yield EngineResult<QueryResultRef>.failure(
           (initial as EngineFailed<RegisteredQueryPlanBinding>).failure,
@@ -48,17 +53,24 @@ final class RegisteredCatalogPreviewExecution {
       }
       final binding = initial.value;
       if (binding.intent != RegisteredQueryPlanIntent.preview ||
-          binding.page.cursor != null || binding.page.limit < 1 ||
+          binding.page.cursor != null ||
+          binding.page.limit < 1 ||
           binding.page.limit != binding.plan.limit ||
-          binding.page.limit > 1000 || binding.tableIds.length != 1) {
+          binding.page.limit > 1000 ||
+          binding.tableIds.length != 1) {
         yield _denied('preview.execution_binding_invalid');
         return;
       }
       final context = _childContext(
-        parentContext, binding.page.limit, binding.authority.grants,
+        parentContext,
+        binding.page.limit,
+        binding.authority.grants,
       );
       final frame = await resolveFrame(
-        binding.session, plan, binding.page, context,
+        binding.session,
+        plan,
+        binding.page,
+        context,
       );
       if (frame is! EngineSuccess<ContractPayload> ||
           !_validPreviewFrame(frame.value, context, binding)) {
@@ -68,7 +80,10 @@ final class RegisteredCatalogPreviewExecution {
 
       QueryBatch? batch;
       await for (final result in executeProviderPage(
-        binding.session, plan, binding.page, context,
+        binding.session,
+        plan,
+        binding.page,
+        context,
       )) {
         context.checkActive();
         if (result is! EngineSuccess<QueryBatch> || batch != null) {
@@ -77,13 +92,16 @@ final class RegisteredCatalogPreviewExecution {
         }
         batch = result.value;
       }
-      if (batch == null || batch.continuation != null ||
+      if (batch == null ||
+          batch.continuation != null ||
           (batch.partial && !batch.warnings.contains('query_limit_reached')) ||
           (batch.partial && batch.rows.isEmpty) ||
           batch.rows.length > binding.page.limit ||
           batch.columns.length != binding.plan.projection.length ||
-          !List<bool>.generate(batch.columns.length,
-            (index) => batch!.columns[index].id == binding.plan.projection[index],
+          !List<bool>.generate(
+            batch.columns.length,
+            (index) =>
+                batch!.columns[index].id == binding.plan.projection[index],
           ).every((same) => same)) {
         yield _denied('preview.provider_page_invalid');
         return;
@@ -115,15 +133,17 @@ final class RegisteredCatalogPreviewExecution {
         roleId: parentContext.roleId,
         modelRevision: parentContext.modelRevision!,
         intent: ResultReadIntent.preview,
-        schemas: <ResultSchemaProvenance>[ResultSchemaProvenance(
-          session: binding.session,
-          generation: binding.generation,
-          databaseId: binding.databaseId,
-          schemaRevision: schema.revision,
-          schemaFingerprint: schema.fingerprint,
-          privacy: binding.authority.privacy,
-          grants: binding.authority.grants.map((grant) => grant.ref).toList(),
-        )],
+        schemas: <ResultSchemaProvenance>[
+          ResultSchemaProvenance(
+            session: binding.session,
+            generation: binding.generation,
+            databaseId: binding.databaseId,
+            schemaRevision: schema.revision,
+            schemaFingerprint: schema.fingerprint,
+            privacy: binding.authority.privacy,
+            grants: binding.authority.grants.map((grant) => grant.ref).toList(),
+          ),
+        ],
         authorizedColumnIds: binding.plan.projection.toSet(),
         parentResults: const <QueryResultRef>[],
         page: page,
@@ -154,8 +174,10 @@ final class RegisteredCatalogPreviewExecution {
     OperationContext context,
     RegisteredQueryPlanBinding binding,
   ) {
-    if (frame.schemaVersion != 1 || frame.fields['requestId'] != context.requestId ||
-        frame.fields['operation'] != 'execute' || frame.fields['payload'] is! Map) {
+    if (frame.schemaVersion != 1 ||
+        frame.fields['requestId'] != context.requestId ||
+        frame.fields['operation'] != 'execute' ||
+        frame.fields['payload'] is! Map) {
       return false;
     }
     final payload = frame.fields['payload']! as Map;
@@ -165,34 +187,45 @@ final class RegisteredCatalogPreviewExecution {
         payload['page'] is Map &&
         (payload['page'] as Map)['limit'] == binding.page.limit &&
         (payload['page'] as Map)['cursor'] == null &&
-        scopes is List && scopes.length == 1 &&
+        scopes is List &&
+        scopes.length == 1 &&
         scopes.single is Map &&
         ((scopes.single as Map)['operations'] is List) &&
         (((scopes.single as Map)['operations'] as List).length == 1) &&
-        (((scopes.single as Map)['operations'] as List).single == 'preview.read');
+        (((scopes.single as Map)['operations'] as List).single ==
+            'preview.read');
   }
 
   bool _sameBinding(
     RegisteredQueryPlanBinding left,
     RegisteredQueryPlanBinding right,
-  ) => left.planIdentity == right.planIdentity &&
+  ) =>
+      left.planIdentity == right.planIdentity &&
       left.session.value == right.session.value &&
       left.generation == right.generation &&
       left.authority.schema.revision == right.authority.schema.revision &&
       left.authority.schema.fingerprint == right.authority.schema.fingerprint &&
       left.authority.privacy.generation == right.authority.privacy.generation &&
       left.authority.privacy.label == right.authority.privacy.label &&
-      left.authority.privacy.policyRevision == right.authority.privacy.policyRevision &&
-      left.authority.privacy.labelRevision == right.authority.privacy.labelRevision &&
+      left.authority.privacy.policyRevision ==
+          right.authority.privacy.policyRevision &&
+      left.authority.privacy.labelRevision ==
+          right.authority.privacy.labelRevision &&
       left.authority.privacy.purposeId == right.authority.privacy.purposeId &&
       left.authority.privacy.audienceId == right.authority.privacy.audienceId &&
       left.authority.privacy.evidenceId == right.authority.privacy.evidenceId &&
       left.authority.grants.length == right.authority.grants.length &&
-      List<bool>.generate(left.authority.grants.length, (index) =>
-        left.authority.grants[index].ref.value == right.authority.grants[index].ref.value &&
-        left.authority.grants[index].grantRevision == right.authority.grants[index].grantRevision &&
-        left.authority.grants[index].policyRevision == right.authority.grants[index].policyRevision &&
-        left.authority.grants[index].expiresAt == right.authority.grants[index].expiresAt,
+      List<bool>.generate(
+        left.authority.grants.length,
+        (index) =>
+            left.authority.grants[index].ref.value ==
+                right.authority.grants[index].ref.value &&
+            left.authority.grants[index].grantRevision ==
+                right.authority.grants[index].grantRevision &&
+            left.authority.grants[index].policyRevision ==
+                right.authority.grants[index].policyRevision &&
+            left.authority.grants[index].expiresAt ==
+                right.authority.grants[index].expiresAt,
       ).every((same) => same);
 
   OperationContext _childContext(
@@ -211,11 +244,19 @@ final class RegisteredCatalogPreviewExecution {
     for (final grant in grants) {
       if (grant.expiresAt.isBefore(deadline)) deadline = grant.expiresAt;
     }
-    final remainingMs = deadline.difference(DateTime.now().toUtc()).inMilliseconds;
+    final remainingMs = deadline
+        .difference(DateTime.now().toUtc())
+        .inMilliseconds;
     final operationBudget = ExecutionBudget(
-      maxRows: budget == null ? requestedRows : min(requestedRows, budget.maxRows),
-      maxBytes: budget == null ? maxPageBytes : min(maxPageBytes, budget.maxBytes),
-      timeout: Duration(milliseconds: max(1, min(timeout.inMilliseconds, remainingMs))),
+      maxRows: budget == null
+          ? requestedRows
+          : min(requestedRows, budget.maxRows),
+      maxBytes: budget == null
+          ? maxPageBytes
+          : min(maxPageBytes, budget.maxBytes),
+      timeout: Duration(
+        milliseconds: max(1, min(timeout.inMilliseconds, remainingMs)),
+      ),
       maxConcurrency: budget?.maxConcurrency ?? 1,
     );
     return OperationContext(
@@ -249,8 +290,10 @@ final class RegisteredCatalogPreviewExecution {
           .replaceAll('=', '');
 
   EngineResult<QueryResultRef> _denied(String code) =>
-      EngineResult<QueryResultRef>.failure(EngineFailure(
-        code: code,
-        message: 'Current catalog preview authority is unavailable.',
-      ));
+      EngineResult<QueryResultRef>.failure(
+        EngineFailure(
+          code: code,
+          message: 'Current catalog preview authority is unavailable.',
+        ),
+      );
 }

@@ -2,6 +2,7 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'matrix_aggregation.dart';
 import 'matrix_projection.dart';
+import 'matrix_projection_exception.dart';
 import 'table_projection.dart';
 
 typedef TabularVisualProjector = EngineResult<VisualData> Function(
@@ -17,10 +18,7 @@ abstract final class TabularVisualProjectors {
   /// The adapter still owns result resolution and pre-publication revalidation.
   static Map<String, TabularVisualProjector> get defaultProjectors =>
       Map<String, TabularVisualProjector>.unmodifiable(
-        <String, TabularVisualProjector>{
-          'table': table,
-          'matrix': matrix,
-        },
+        <String, TabularVisualProjector>{'table': table, 'matrix': matrix},
       );
 
   static EngineResult<VisualData> table(VisualSpec spec, QueryBatch batch) {
@@ -52,8 +50,12 @@ abstract final class TabularVisualProjectors {
     }
     final roles = <String, ColumnId>{};
     for (final binding in spec.bindings) {
-      if (!const <String>{'row', 'column', 'value', 'currency_code'}
-          .contains(binding.role)) {
+      if (!const <String>{
+        'row',
+        'column',
+        'value',
+        'currency_code',
+      }.contains(binding.role)) {
         return _failure(
           'invalid_matrix_bindings',
           'Matrix binding role is not declared.',

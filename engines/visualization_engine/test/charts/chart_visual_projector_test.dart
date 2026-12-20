@@ -1,3 +1,4 @@
+import 'package:dashboard_visualization_engine/src/charts/chart_spec.dart';
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_visualization_engine/src/charts/chart_visual_projector.dart';
 import 'package:test/test.dart';
@@ -16,19 +17,21 @@ VisualSpec _visual({
   Map<String, Object?> interactionFields = const <String, Object?>{
     'selectionEnabled': true,
   },
-}) =>
-    VisualSpec(
-      id: 'visual-1',
-      type: type,
-      bindings: bindings ??
-          const <VisualBinding>[
-            VisualBinding(role: 'category', columnId: 'month'),
-            VisualBinding(role: 'value:sales', columnId: 'amount'),
-          ],
-      format: FormatSpec(schemaVersion: 1, fields: const <String, Object?>{}),
-      style: VisualStyle(
-        schemaVersion: 1,
-        fields: styleFields ?? <String, Object?>{
+}) => VisualSpec(
+  id: 'visual-1',
+  type: type,
+  bindings:
+      bindings ??
+      const <VisualBinding>[
+        VisualBinding(role: 'category', columnId: 'month'),
+        VisualBinding(role: 'value:sales', columnId: 'amount'),
+      ],
+  format: FormatSpec(schemaVersion: 1, fields: const <String, Object?>{}),
+  style: VisualStyle(
+    schemaVersion: 1,
+    fields:
+        styleFields ??
+        <String, Object?>{
           'chartSpecVersion': 1,
           'series': <Object?>[_seriesKeys],
           'primaryRange': null,
@@ -38,31 +41,29 @@ VisualSpec _visual({
           'gaugeTarget': null,
           'pointBudget': 200,
         },
-      ),
-      interaction: VisualInteraction(
-        schemaVersion: 1,
-        fields: interactionFields,
-      ),
-      revision: 1,
-    );
+  ),
+  interaction: VisualInteraction(schemaVersion: 1, fields: interactionFields),
+  revision: 1,
+);
 
 QueryBatch _batch({
   List<List<TypedValue>>? rows,
   bool partial = false,
   String? continuation,
-}) =>
-    QueryBatch(
-      columns: const <QueryColumn>[
-        QueryColumn(id: 'month', name: 'Month', logicalType: 'text'),
-        QueryColumn(id: 'amount', name: 'Amount', logicalType: 'decimal'),
-      ],
-      rows: rows ?? <List<TypedValue>>[
+}) => QueryBatch(
+  columns: const <QueryColumn>[
+    QueryColumn(id: 'month', name: 'Month', logicalType: 'text'),
+    QueryColumn(id: 'amount', name: 'Amount', logicalType: 'decimal'),
+  ],
+  rows:
+      rows ??
+      <List<TypedValue>>[
         const <TypedValue>[TextValue('Jan'), DecimalValue('2.50')],
         const <TypedValue>[TextValue('Feb'), DecimalValue('4.00')],
       ],
-      partial: partial,
-      continuation: continuation,
-    );
+  partial: partial,
+  continuation: continuation,
+);
 
 void main() {
   group('ChartVisualProjector persisted X04 grammar', () {
@@ -118,9 +119,7 @@ void main() {
         'pointBudget': 200,
       };
       expect(
-        () => ChartVisualProjector.decode(
-          _visual(styleFields: unsupported),
-        ),
+        () => ChartVisualProjector.decode(_visual(styleFields: unsupported)),
         throwsA(isA<ChartVisualSpecException>()),
       );
 
@@ -141,10 +140,7 @@ void main() {
           },
         ],
         'primaryRange': null,
-        'secondaryRange': <String, Object?>{
-          'minimum': 0,
-          'maximum': 100,
-        },
+        'secondaryRange': <String, Object?>{'minimum': 0, 'maximum': 100},
         'gaugeMinimum': null,
         'gaugeMaximum': null,
         'gaugeTarget': null,
@@ -230,9 +226,7 @@ void main() {
           VisualBinding(role: 'value:sales', columnId: 'amount'),
         ],
         styleFields: gaugeStyle(target: 80),
-        interactionFields: const <String, Object?>{
-          'selectionEnabled': false,
-        },
+        interactionFields: const <String, Object?>{'selectionEnabled': false},
       );
       final projection = ChartVisualProjector.prepare(
         gauge,
@@ -242,8 +236,8 @@ void main() {
           ],
         ),
       );
-      final options = projection.toVisualData().fields['options']!
-          as Map<String, Object?>;
+      final options =
+          projection.toVisualData().fields['options']! as Map<String, Object?>;
       expect(projection.chart.spec.gaugeTarget, 80);
       expect(options['gaugeTarget'], 80);
 
@@ -270,19 +264,22 @@ void main() {
       );
     });
 
-    test('omits selections when disabled and preserves incomplete result state', () {
-      final visual = _visual(
-        interactionFields: const <String, Object?>{'selectionEnabled': false},
-      );
-      final projection = ChartVisualProjector.prepare(
-        visual,
-        _batch(rows: const <List<TypedValue>>[], continuation: 'next'),
-      );
+    test(
+      'omits selections when disabled and preserves incomplete result state',
+      () {
+        final visual = _visual(
+          interactionFields: const <String, Object?>{'selectionEnabled': false},
+        );
+        final projection = ChartVisualProjector.prepare(
+          visual,
+          _batch(rows: const <List<TypedValue>>[], continuation: 'next'),
+        );
 
-      expect(projection.selections, isEmpty);
-      expect(projection.toVisualData().fields['state'], 'partial');
-      expect(projection.chart.warnings, isNotEmpty);
-    });
+        expect(projection.selections, isEmpty);
+        expect(projection.toVisualData().fields['state'], 'partial');
+        expect(projection.chart.warnings, isNotEmpty);
+      },
+    );
 
     test('typed projector failures do not publish a ready payload', () {
       final result = ChartVisualProjector.project(
@@ -308,7 +305,10 @@ void main() {
       );
 
       expect(result, isA<EngineFailed<VisualData>>());
-      expect((result as EngineFailed<VisualData>).failure.code, 'pointBudgetExceeded');
+      expect(
+        (result as EngineFailed<VisualData>).failure.code,
+        'pointBudgetExceeded',
+      );
     });
   });
 }

@@ -76,17 +76,18 @@ final class AdvancedVisualPainter extends CustomPainter {
           ..add(end);
     }
     if (ranges.isEmpty) return;
-    final minValue = math.min(0, ranges.reduce(math.min));
-    final maxValue = math.max(0, ranges.reduce(math.max));
+    final minValue = math.min(0.0, ranges.reduce(math.min));
+    final maxValue = math.max(0.0, ranges.reduce(math.max));
     final top = size.height * .08;
     final plotHeight = size.height * .82;
     double y(double value) =>
         top +
-        (1 - advancedVisualUnitFraction(
-          value,
-          minimum: minValue,
-          maximum: maxValue,
-        )) *
+        (1 -
+                advancedVisualUnitFraction(
+                  value,
+                  minimum: minValue,
+                  maximum: maxValue,
+                )) *
             plotHeight;
     final baseline = y(0);
     canvas.drawLine(

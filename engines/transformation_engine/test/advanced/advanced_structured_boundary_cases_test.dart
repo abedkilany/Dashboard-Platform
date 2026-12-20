@@ -9,7 +9,10 @@ QueryColumn _column(String id, String name, String type) =>
 AdvancedErrorPage _page(
   List<QueryColumn> columns,
   List<List<TypedValue>> rows,
-) => (batch: QueryBatch(columns: columns, rows: rows), issues: const []);
+) => (
+  batch: QueryBatch(partial: false, columns: columns, rows: rows),
+  issues: const [],
+);
 
 OperationContext _context() => OperationContext(
   correlationId: 'structured-boundary-fixture',
@@ -133,6 +136,7 @@ void main() {
           ),
           (
             batch: QueryBatch(
+              partial: false,
               columns: [
                 _column('right-key', 'Key', 'integer'),
                 QueryColumn(

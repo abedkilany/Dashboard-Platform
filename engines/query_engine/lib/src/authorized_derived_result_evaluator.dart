@@ -50,24 +50,29 @@ final class AuthorizedDerivedResultEvaluator {
   }) async {
     try {
       context.checkActive();
-      if (context.projectId == null || context.principalId == null ||
+      if (context.projectId == null ||
+          context.principalId == null ||
           context.modelRevision == null) {
         return _denied('result.derivation_scope_unavailable');
       }
       final storedResult = await pipelineResolver.resolve(
-        identity.pipelineId, expectedRevision: identity.revision, context: context,
+        identity.pipelineId,
+        expectedRevision: identity.revision,
+        context: context,
       );
       if (storedResult is! EngineSuccess<StoredTransformPipeline>) {
         return _denied('result.transform_plan_unavailable');
       }
       final stored = storedResult.value;
-      if (identity.schemaVersion != 2 || stored.identity.schemaVersion != 2 ||
+      if (identity.schemaVersion != 2 ||
+          stored.identity.schemaVersion != 2 ||
           !_samePlan(stored.plan, callerPlan)) {
         return _denied('result.transform_plan_mismatch');
       }
       final plan = stored.plan;
       final declared = plan.declaredInputs;
-      if (declared.isEmpty || declared.length != declaredInputs.length ||
+      if (declared.isEmpty ||
+          declared.length != declaredInputs.length ||
           declared.toSet().length != declared.length ||
           !declared.toSet().containsAll(declaredInputs.keys)) {
         return _denied('result.declared_inputs_mismatch');
@@ -79,14 +84,17 @@ final class AuthorizedDerivedResultEvaluator {
       for (final inputId in declared) {
         context.checkActive();
         final supplied = declaredInputs[inputId];
-        if (supplied == null || supplied.isEmpty || supplied.length > 256 ||
+        if (supplied == null ||
+            supplied.isEmpty ||
+            supplied.length > 256 ||
             inputLeases.length > 256 - supplied.length) {
           return _denied('result.input_page_shape_unsupported');
         }
         final currentPages = <ResultPageLease>[];
         for (final requested in supplied) {
           final currentResult = await results.resolveCurrentResultPage(
-            requested.ref, context,
+            requested.ref,
+            context,
           );
           context.checkActive();
           if (currentResult is! EngineSuccess<ResultPageLease>) {
@@ -111,7 +119,10 @@ final class AuthorizedDerivedResultEvaluator {
               return _denied('result.input_lineage_invalid');
             }
           }
-          final revalidated = await results.revalidateResult(current.ref, context);
+          final revalidated = await results.revalidateResult(
+            current.ref,
+            context,
+          );
           context.checkActive();
           if (revalidated is! EngineSuccess<void>) {
             return _denied('result.input_authority_unavailable');
@@ -128,7 +139,9 @@ final class AuthorizedDerivedResultEvaluator {
 
       ErrorAwareResultPage? output;
       await for (final item in transformation.evaluateErrorAware(
-        plan, Map<String, ErrorAwareResultPage>.unmodifiable(pages), context,
+        plan,
+        Map<String, ErrorAwareResultPage>.unmodifiable(pages),
+        context,
       )) {
         context.checkActive();
         if (item is! EngineSuccess<ErrorAwareResultPage> || output != null) {
@@ -147,36 +160,46 @@ final class AuthorizedDerivedResultEvaluator {
           return _denied('result.input_authority_unavailable');
         }
       }
-      final inputColumns = inputLeases.expand((lease) => lease.authorizedColumnIds).toSet();
+      final inputColumns = inputLeases
+          .expand((lease) => lease.authorizedColumnIds)
+          .toSet();
       final outputColumns = output.maskedBatchForErrorAwareProcessing.columns
-          .map((column) => column.id).toSet();
+          .map((column) => column.id)
+          .toSet();
       if (!inputColumns.containsAll(outputColumns)) {
         return _denied('result.output_columns_unavailable');
       }
       context.checkActive();
       final finalPipelineResult = await pipelineResolver.resolve(
-        identity.pipelineId, expectedRevision: identity.revision, context: context,
+        identity.pipelineId,
+        expectedRevision: identity.revision,
+        context: context,
       );
       context.checkActive();
       if (finalPipelineResult is! EngineSuccess<StoredTransformPipeline> ||
-          finalPipelineResult.value.identity.pipelineId != stored.identity.pipelineId ||
-          finalPipelineResult.value.identity.revision != stored.identity.revision ||
-          finalPipelineResult.value.identity.schemaVersion != stored.identity.schemaVersion ||
+          finalPipelineResult.value.identity.pipelineId !=
+              stored.identity.pipelineId ||
+          finalPipelineResult.value.identity.revision !=
+              stored.identity.revision ||
+          finalPipelineResult.value.identity.schemaVersion !=
+              stored.identity.schemaVersion ||
           !_samePlan(finalPipelineResult.value.plan, plan)) {
         return _denied('result.transform_plan_changed');
       }
-      return EngineResult.success(DerivedResultDraft(
-        planIdentity: stored.identity,
-        page: output,
-        parents: inputLeases.map((lease) => lease.ref).toList(),
-        schemas: lineage,
-        authorizedColumnIds: outputColumns,
-        projectId: context.projectId!,
-        principalId: context.principalId!,
-        roleId: context.roleId,
-        modelRevision: context.modelRevision!,
-        intent: ResultReadIntent.query,
-      ));
+      return EngineResult.success(
+        DerivedResultDraft(
+          planIdentity: stored.identity,
+          page: output,
+          parents: inputLeases.map((lease) => lease.ref).toList(),
+          schemas: lineage,
+          authorizedColumnIds: outputColumns,
+          projectId: context.projectId!,
+          principalId: context.principalId!,
+          roleId: context.roleId,
+          modelRevision: context.modelRevision!,
+          intent: ResultReadIntent.query,
+        ),
+      );
     } on Object {
       return _denied('result.transform_derivation_unavailable');
     }
@@ -192,14 +215,17 @@ final class AuthorizedDerivedResultEvaluator {
     final transformIdentity = first.transformPlanIdentity;
     if ((identity == null &&
             (transformIdentity == null || first.parentResults.isEmpty)) ||
-        first.pageOrdinal != 0 || first.requestedCursor != null) {
+        first.pageOrdinal != 0 ||
+        first.requestedCursor != null) {
       return null;
     }
-    final rowBudget = context.budget == null ||
+    final rowBudget =
+        context.budget == null ||
             context.budget!.maxRows > ErrorAwareResultPage.maxRows
         ? ErrorAwareResultPage.maxRows
         : context.budget!.maxRows;
-    final byteBudget = context.budget == null ||
+    final byteBudget =
+        context.budget == null ||
             context.budget!.maxBytes > ErrorAwareResultPage.maxBytes
         ? ErrorAwareResultPage.maxBytes
         : context.budget!.maxBytes;
@@ -213,7 +239,10 @@ final class AuthorizedDerivedResultEvaluator {
       final batch = lease.page.maskedBatchForErrorAwareProcessing;
       if (lease.pageOrdinal != index ||
           !_sameQueryIdentity(identity, lease.queryPlanIdentity) ||
-          !_sameTransformIdentity(transformIdentity, lease.transformPlanIdentity) ||
+          !_sameTransformIdentity(
+            transformIdentity,
+            lease.transformPlanIdentity,
+          ) ||
           !_sameSchemas(first.schemas, lease.schemas) ||
           !_sameSet(first.authorizedColumnIds, lease.authorizedColumnIds) ||
           !_sameColumns(firstBatch.columns, batch.columns) ||
@@ -233,16 +262,21 @@ final class AuthorizedDerivedResultEvaluator {
         return null;
       }
       measuredBytes += lease.page.measuredBytes;
-      if (measuredBytes > byteBudget || rows.length > rowBudget - batch.rows.length) {
+      if (measuredBytes > byteBudget ||
+          rows.length > rowBudget - batch.rows.length) {
         return null;
       }
       final rowOffset = rows.length;
       rows.addAll(batch.rows);
-      issues.addAll(lease.page.issues.map((issue) => ResultCellIssue(
-        rowIndex: rowOffset + issue.rowIndex,
-        columnId: issue.columnId,
-        code: issue.code,
-      )));
+      issues.addAll(
+        lease.page.issues.map(
+          (issue) => ResultCellIssue(
+            rowIndex: rowOffset + issue.rowIndex,
+            columnId: issue.columnId,
+            code: issue.code,
+          ),
+        ),
+      );
       for (final warning in batch.warnings) {
         if (warnings.length < 32 && !warnings.contains(warning)) {
           warnings.add(warning);
@@ -254,6 +288,7 @@ final class AuthorizedDerivedResultEvaluator {
         maskedBatch: QueryBatch(
           columns: firstBatch.columns,
           rows: rows,
+          partial: false,
           warnings: warnings,
         ),
         issues: issues,
@@ -264,38 +299,45 @@ final class AuthorizedDerivedResultEvaluator {
   }
 
   bool _sameQueryIdentity(QueryPlanIdentity? left, QueryPlanIdentity? right) =>
-      left?.planId == right?.planId && left?.revision == right?.revision &&
+      left?.planId == right?.planId &&
+      left?.revision == right?.revision &&
       left?.schemaFingerprint == right?.schemaFingerprint;
 
   bool _sameTransformIdentity(
     TransformPlanIdentity? left,
     TransformPlanIdentity? right,
-  ) => left?.pipelineId == right?.pipelineId &&
+  ) =>
+      left?.pipelineId == right?.pipelineId &&
       left?.revision == right?.revision &&
       left?.schemaVersion == right?.schemaVersion;
 
   bool _sameSchemas(
     List<ResultSchemaProvenance> left,
     List<ResultSchemaProvenance> right,
-  ) => left.length == right.length &&
-      List<bool>.generate(left.length, (index) =>
-        _sameSchema(left[index], right[index]),
+  ) =>
+      left.length == right.length &&
+      List<bool>.generate(
+        left.length,
+        (index) => _sameSchema(left[index], right[index]),
       ).every((same) => same);
 
   bool _sameColumns(List<QueryColumn> left, List<QueryColumn> right) =>
       left.length == right.length &&
-      List<bool>.generate(left.length, (index) =>
-        left[index].id == right[index].id &&
-        left[index].name == right[index].name &&
-        left[index].logicalType == right[index].logicalType &&
-        left[index].nullable == right[index].nullable,
+      List<bool>.generate(
+        left.length,
+        (index) =>
+            left[index].id == right[index].id &&
+            left[index].name == right[index].name &&
+            left[index].logicalType == right[index].logicalType &&
+            left[index].nullable == right[index].nullable,
       ).every((same) => same);
 
   bool _sameSet<T>(Set<T> left, Set<T> right) =>
       left.length == right.length && left.containsAll(right);
 
   List<ResultSchemaProvenance>? _flattenLineage(
-    List<ResultPageLease> inputs, OperationContext context,
+    List<ResultPageLease> inputs,
+    OperationContext context,
   ) {
     final ordered = <ResultSchemaProvenance>[];
     final byKey = <(String, String), ResultSchemaProvenance>{};
@@ -304,7 +346,8 @@ final class AuthorizedDerivedResultEvaluator {
       for (final schema in lease.schemas) {
         final key = (schema.generation.sourceId!, schema.databaseId);
         if (schema.generation.projectId != context.projectId ||
-            !context.sourceScope.contains(schema.generation.sourceId)) return null;
+            !context.sourceScope.contains(schema.generation.sourceId))
+          return null;
         final prior = byKey[key];
         if (prior == null) {
           byKey[key] = schema;
@@ -316,47 +359,77 @@ final class AuthorizedDerivedResultEvaluator {
     }
     if (ordered.isEmpty || ordered.length > 64) return null;
     final first = ordered.first.privacy;
-    if (ordered.any((schema) => schema.privacy.label != first.label ||
-        schema.privacy.label == SourcePrivacyLabel.unknown ||
-        schema.privacy.purposeId != first.purposeId ||
-        schema.privacy.audienceId != first.audienceId)) return null;
+    if (ordered.any(
+      (schema) =>
+          schema.privacy.label != first.label ||
+          schema.privacy.label == SourcePrivacyLabel.unknown ||
+          schema.privacy.purposeId != first.purposeId ||
+          schema.privacy.audienceId != first.audienceId,
+    ))
+      return null;
     return ordered;
   }
 
   bool _sameSchema(ResultSchemaProvenance a, ResultSchemaProvenance b) =>
-      a.session.value == b.session.value && a.generation == b.generation &&
-      a.databaseId == b.databaseId && a.schemaRevision == b.schemaRevision &&
-      a.schemaFingerprint == b.schemaFingerprint && _samePrivacy(a.privacy, b.privacy) &&
+      a.session.value == b.session.value &&
+      a.generation == b.generation &&
+      a.databaseId == b.databaseId &&
+      a.schemaRevision == b.schemaRevision &&
+      a.schemaFingerprint == b.schemaFingerprint &&
+      _samePrivacy(a.privacy, b.privacy) &&
       a.grants.length == b.grants.length &&
-      List.generate(a.grants.length, (i) => a.grants[i].value == b.grants[i].value)
-          .every((same) => same);
+      List.generate(
+        a.grants.length,
+        (i) => a.grants[i].value == b.grants[i].value,
+      ).every((same) => same);
 
   bool _samePrivacy(SourcePrivacyStamp a, SourcePrivacyStamp b) =>
-      a.generation == b.generation && a.label == b.label &&
-      a.policyRevision == b.policyRevision && a.labelRevision == b.labelRevision &&
-      a.purposeId == b.purposeId && a.audienceId == b.audienceId && a.evidenceId == b.evidenceId;
+      a.generation == b.generation &&
+      a.label == b.label &&
+      a.policyRevision == b.policyRevision &&
+      a.labelRevision == b.labelRevision &&
+      a.purposeId == b.purposeId &&
+      a.audienceId == b.audienceId &&
+      a.evidenceId == b.evidenceId;
 
   bool _samePlan(TransformPlan a, TransformPlan b) {
-    if (a.schemaVersion != b.schemaVersion || a.revision != b.revision ||
-        !_sameList(a.declaredInputs, b.declaredInputs) || a.steps.length != b.steps.length) return false;
+    if (a.schemaVersion != b.schemaVersion ||
+        a.revision != b.revision ||
+        !_sameList(a.declaredInputs, b.declaredInputs) ||
+        a.steps.length != b.steps.length)
+      return false;
     for (var i = 0; i < a.steps.length; i++) {
       final x = a.steps[i], y = b.steps[i];
-      if (x.id != y.id || x.operator != y.operator || x.isStructured != y.isStructured ||
-          x.inputRef != y.inputRef || !_sameList(x.inputRefs, y.inputRefs) ||
-          !_sameTypedMap(x.args, y.args) || !_sameArgumentMap(x.structuredArgs, y.structuredArgs)) return false;
+      if (x.id != y.id ||
+          x.operator != y.operator ||
+          x.isStructured != y.isStructured ||
+          x.inputRef != y.inputRef ||
+          !_sameList(x.inputRefs, y.inputRefs) ||
+          !_sameTypedMap(x.args, y.args) ||
+          !_sameArgumentMap(x.structuredArgs, y.structuredArgs))
+        return false;
     }
     return true;
   }
 
-  bool _sameList<T>(List<T> a, List<T> b) => a.length == b.length &&
-      List.generate(a.length, (i) => _sameValue(a[i], b[i])).every((same) => same);
+  bool _sameList<T>(List<T> a, List<T> b) =>
+      a.length == b.length &&
+      List.generate(
+        a.length,
+        (i) => _sameValue(a[i], b[i]),
+      ).every((same) => same);
 
   bool _sameTypedMap(Map<String, TypedValue> a, Map<String, TypedValue> b) =>
-      a.length == b.length && a.keys.toSet().containsAll(b.keys) &&
+      a.length == b.length &&
+      a.keys.toSet().containsAll(b.keys) &&
       a.entries.every((entry) => _sameValue(entry.value, b[entry.key]));
 
-  bool _sameArgumentMap(Map<String, TransformArgument> a, Map<String, TransformArgument> b) =>
-      a.length == b.length && a.keys.toSet().containsAll(b.keys) &&
+  bool _sameArgumentMap(
+    Map<String, TransformArgument> a,
+    Map<String, TransformArgument> b,
+  ) =>
+      a.length == b.length &&
+      a.keys.toSet().containsAll(b.keys) &&
       a.entries.every((entry) => _sameArgument(entry.value, b[entry.key]!));
 
   bool _sameArgument(TransformArgument a, TransformArgument b) {
@@ -372,31 +445,44 @@ final class AuthorizedDerivedResultEvaluator {
     return false;
   }
 
-  bool _sameArgumentList(List<TransformArgument> a, List<TransformArgument> b) =>
+  bool _sameArgumentList(
+    List<TransformArgument> a,
+    List<TransformArgument> b,
+  ) =>
       a.length == b.length &&
-      List.generate(a.length, (i) => _sameArgument(a[i], b[i])).every((same) => same);
+      List.generate(
+        a.length,
+        (i) => _sameArgument(a[i], b[i]),
+      ).every((same) => same);
 
   bool _sameValue(Object? a, Object? b) {
     if (identical(a, b)) return true;
-    if (a is TransformInputRef && b is TransformInputRef) return a.kind == b.kind && a.id == b.id;
+    if (a is TransformInputRef && b is TransformInputRef)
+      return a.kind == b.kind && a.id == b.id;
     if (a is String && b is String) return a == b;
     if (a is NullValue && b is NullValue) return true;
     if (a is BooleanValue && b is BooleanValue) return a.value == b.value;
     if (a is IntegerValue && b is IntegerValue) return a.value == b.value;
     if (a is DecimalValue && b is DecimalValue) return a.value == b.value;
     if (a is TextValue && b is TextValue) return a.value == b.value;
-    if (a is DateTimeValue && b is DateTimeValue) return a.value.toUtc() == b.value.toUtc();
+    if (a is DateTimeValue && b is DateTimeValue)
+      return a.value.toUtc() == b.value.toUtc();
     if (a is DateOnlyValue && b is DateOnlyValue) return a.value == b.value;
     if (a is TimeOnlyValue && b is TimeOnlyValue) return a.compareTo(b) == 0;
-    if (a is BinaryValue && b is BinaryValue) return _bytesEqual(a.value, b.value);
+    if (a is BinaryValue && b is BinaryValue)
+      return _bytesEqual(a.value, b.value);
     return false;
   }
 
-  bool _bytesEqual(List<int> a, List<int> b) => a.length == b.length &&
+  bool _bytesEqual(List<int> a, List<int> b) =>
+      a.length == b.length &&
       List.generate(a.length, (i) => a[i] == b[i]).every((same) => same);
 
   static EngineFailed<DerivedResultDraft> _denied(String code) =>
-      EngineFailed<DerivedResultDraft>(EngineFailure(
-        code: code, message: 'Authorized result derivation is unavailable.',
-      ));
+      EngineFailed<DerivedResultDraft>(
+        EngineFailure(
+          code: code,
+          message: 'Authorized result derivation is unavailable.',
+        ),
+      );
 }

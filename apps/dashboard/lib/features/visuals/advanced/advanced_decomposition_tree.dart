@@ -79,10 +79,10 @@ final class _AdvancedDecompositionTreeState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (presentation.isPartial)
-          const Semantics(
+          Semantics(
             liveRegion: true,
             label: 'Partial result. Some decomposition data is unavailable.',
-            child: ListTile(
+            child: const ListTile(
               leading: Icon(Icons.warning_amber_outlined),
               title: Text('Partial result'),
               dense: true,
@@ -106,9 +106,9 @@ final class _AdvancedDecompositionTreeState
   Widget _nodeTile(
     BuildContext context,
     Map<String, Object?> point,
-    List<Map<String, Object?>> all,
-    {required bool isPartial},
-  ) {
+    List<Map<String, Object?>> all, {
+    required bool isPartial,
+  }) {
     final key = point['nodeKey'];
     final label = point['category'] is String
         ? point['category'] as String

@@ -9,6 +9,7 @@ void main() {
   test('only an explicit masked issue renders an accessible error marker', () {
     final source = VisualTableDataSource.fromBatch(
       QueryBatch(
+        partial: false,
         columns: const <QueryColumn>[
           QueryColumn(id: 'value', name: 'Value', logicalType: 'decimal'),
         ],
@@ -35,13 +36,17 @@ void main() {
     final semantics = tooltip.child! as Semantics;
 
     expect(tooltip.message, 'Value not computed: conversion.invalid');
-    expect(semantics.properties.label, 'Value not computed: conversion.invalid');
+    expect(
+      semantics.properties.label,
+      'Value not computed: conversion.invalid',
+    );
     source.dispose();
   });
 
   test('ordinary null remains unmarked', () {
     final source = VisualTableDataSource.fromBatch(
       QueryBatch(
+        partial: false,
         columns: const <QueryColumn>[
           QueryColumn(id: 'value', name: 'Value', logicalType: 'decimal'),
         ],

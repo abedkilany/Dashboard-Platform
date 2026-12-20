@@ -39,7 +39,9 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
          ...defaultProjectors,
          ...projectors,
        }) {
-    if (maxRows < 1 || maxRows > 1000 || maxRevalidation.inMicroseconds <= 0 ||
+    if (maxRows < 1 ||
+        maxRows > 1000 ||
+        maxRevalidation.inMicroseconds <= 0 ||
         maxRevalidation > const Duration(seconds: 1) ||
         projectors.keys.any((type) => type == 'table' || type == 'matrix')) {
       throw ArgumentError('Invalid visual registry bounds.');
@@ -76,7 +78,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       });
 
   static final Map<String, RegisteredPageVisualProjector>
-      defaultPageProjectors =
+  defaultPageProjectors =
       Map<String, RegisteredPageVisualProjector>.unmodifiable({
         'table': ErrorAwareTabularProjectors.table,
         'matrix': ErrorAwareTabularProjectors.matrix,
@@ -104,8 +106,10 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     try {
       _checkContext(context);
       spec = _freezeSpec(spec);
-      final currentSpec = await currentSpecResolver(spec.id, context)
-          .timeout(maxRevalidation);
+      final currentSpec = await currentSpecResolver(
+        spec.id,
+        context,
+      ).timeout(maxRevalidation);
       if (currentSpec == null || !_sameVisualSpec(spec, currentSpec)) {
         return _failure<RegisteredVisualRef>(
           'visualSpecNotCurrent',
@@ -208,10 +212,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       final EngineResult<VisualData> projected;
       if (_chartTypes.contains(spec.type)) {
         try {
-          chartProjection = ChartVisualProjector.prepare(
-            spec,
-            cleanBatch!,
-          );
+          chartProjection = ChartVisualProjector.prepare(spec, cleanBatch!);
           projected = projector!(spec, cleanBatch);
         } on ChartVisualSpecException catch (error) {
           return _failure<RegisteredVisualRef>(error.code, error.message);
@@ -261,8 +262,10 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
           growable: false,
         ),
       ).timeout(maxRevalidation);
-      final publishedSpec = await currentSpecResolver(spec.id, context)
-          .timeout(maxRevalidation);
+      final publishedSpec = await currentSpecResolver(
+        spec.id,
+        context,
+      ).timeout(maxRevalidation);
       if (revalidated.any((result) => result is! EngineSuccess<void>) ||
           publishedSpec == null ||
           !_sameVisualSpec(spec, publishedSpec)) {
@@ -288,13 +291,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       final selectionIntents = <String, FilterIntent>{};
       if (spec.type == 'decomposition_tree' &&
           spec.interaction.fields['selectionEnabled'] == true) {
-        _addTreeSelections(
-          spec,
-          data,
-          page,
-          handles,
-          selectionIntents,
-        );
+        _addTreeSelections(spec, data, page, handles, selectionIntents);
       }
       if (chartProjection != null && chartProjection.selectionEnabled) {
         _addChartSelections(
@@ -345,8 +342,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         spec: spec,
         context: _ContextStamp.from(context),
         lineageRefs: List<QueryResultRef>.unmodifiable(lineageRefs),
-        resultOwnerships:
-            List<QueryResultOwnershipRef>.unmodifiable(retained),
+        resultOwnerships: List<QueryResultOwnershipRef>.unmodifiable(retained),
         scopeKey: scope,
       );
       if (!_watchScope(scope, context)) {
@@ -368,11 +364,20 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       ownershipTransferred = true;
       return EngineResult<RegisteredVisualRef>.success(visualRef);
     } on OperationCancelled {
-      return _failure<RegisteredVisualRef>('cancelled', 'Visual preparation was cancelled.');
+      return _failure<RegisteredVisualRef>(
+        'cancelled',
+        'Visual preparation was cancelled.',
+      );
     } on OperationDeadlineExceeded {
-      return _failure<RegisteredVisualRef>('deadlineExceeded', 'Visual preparation exceeded its deadline.');
+      return _failure<RegisteredVisualRef>(
+        'deadlineExceeded',
+        'Visual preparation exceeded its deadline.',
+      );
     } on TimeoutException {
-      return _failure<RegisteredVisualRef>('revalidationTimeout', 'Visual authorization timed out.');
+      return _failure<RegisteredVisualRef>(
+        'revalidationTimeout',
+        'Visual authorization timed out.',
+      );
     } catch (_) {
       return _failure<RegisteredVisualRef>(
         'authorizationUnavailable',
@@ -401,7 +406,10 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       _checkContext(context);
       if (!_isLive(entry.lease.expiresAt)) {
         await _invalidate(ref.value, context);
-        return _failure<RegisteredVisualLease>('visualExpired', 'Visual authorization expired.');
+        return _failure<RegisteredVisualLease>(
+          'visualExpired',
+          'Visual authorization expired.',
+        );
       }
       final current = await _revalidateAll(entry, context);
       if (!current) {
@@ -414,10 +422,16 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       return EngineResult<RegisteredVisualLease>.success(entry.lease);
     } on OperationCancelled {
       await _invalidate(ref.value, context);
-      return _failure<RegisteredVisualLease>('cancelled', 'Visual resolution was cancelled.');
+      return _failure<RegisteredVisualLease>(
+        'cancelled',
+        'Visual resolution was cancelled.',
+      );
     } on OperationDeadlineExceeded {
       await _invalidate(ref.value, context);
-      return _failure<RegisteredVisualLease>('deadlineExceeded', 'Visual resolution exceeded its deadline.');
+      return _failure<RegisteredVisualLease>(
+        'deadlineExceeded',
+        'Visual resolution exceeded its deadline.',
+      );
     } catch (_) {
       await _invalidate(ref.value, context);
       return _failure<RegisteredVisualLease>(
@@ -441,22 +455,37 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         !_sameContext(entry.context, context) ||
         !_sameContext(selected.context, context) ||
         !_isLive(selected.expiresAt)) {
-      return _failure<FilterIntent>('selectionUnavailable', 'Visual selection is unavailable.');
+      return _failure<FilterIntent>(
+        'selectionUnavailable',
+        'Visual selection is unavailable.',
+      );
     }
     try {
       _checkContext(context);
       if (!await _revalidateAll(entry, context)) {
         await _invalidate(visual.value, context);
-        return _failure<FilterIntent>('selectionRevoked', 'Selection authorization changed.');
+        return _failure<FilterIntent>(
+          'selectionRevoked',
+          'Selection authorization changed.',
+        );
       }
       return EngineResult<FilterIntent>.success(selected.intent);
     } on OperationCancelled {
-      return _failure<FilterIntent>('cancelled', 'Selection resolution was cancelled.');
+      return _failure<FilterIntent>(
+        'cancelled',
+        'Selection resolution was cancelled.',
+      );
     } on OperationDeadlineExceeded {
-      return _failure<FilterIntent>('deadlineExceeded', 'Selection resolution exceeded its deadline.');
+      return _failure<FilterIntent>(
+        'deadlineExceeded',
+        'Selection resolution exceeded its deadline.',
+      );
     } catch (_) {
       await _invalidate(visual.value, context);
-      return _failure<FilterIntent>('selectionRevoked', 'Selection authorization changed.');
+      return _failure<FilterIntent>(
+        'selectionRevoked',
+        'Selection authorization changed.',
+      );
     }
   }
 
@@ -468,7 +497,10 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     final entry = _visuals[ref.value];
     if (entry == null) return EngineResult<void>.success(null);
     if (!_sameContext(entry.context, context)) {
-      return _failure<void>('visualScopeMismatch', 'Visual scope does not match this context.');
+      return _failure<void>(
+        'visualScopeMismatch',
+        'Visual scope does not match this context.',
+      );
     }
     final releasedOwnership = await _invalidate(ref.value, context);
     if (!releasedOwnership) {
@@ -496,7 +528,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
           .timeout(deadline.difference(now)),
     );
     try {
-      final outcomes = await Future.wait(checks).timeout(deadline.difference(now));
+      final outcomes = await Future.wait(checks)
+          .timeout(deadline.difference(now));
       _checkContext(context);
       final currentSpec = await currentSpecResolver(
         entry.spec.id,
@@ -538,7 +571,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     if (points is! List || points.length > 2000) return;
     final authorized = <String>{
       for (final binding in spec.bindings)
-        if (page.authorizedColumnIds.contains(binding.columnId)) binding.columnId,
+        if (page.authorizedColumnIds.contains(binding.columnId))
+          binding.columnId,
     };
     for (final point in points) {
       if (point is! Map || point['nodeKey'] is! String) continue;
@@ -549,17 +583,23 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       );
       if (intent == null) continue;
       final filters = intent.fields['filters'];
-      if (filters is! List || filters.isEmpty ||
-          filters.any((item) => item is! Map ||
-              item['columnId'] is! String ||
-              !authorized.contains(item['columnId']) ||
-              item['value'] is! TypedValue ||
-              item['value'] is NullValue ||
-              item['value'] is BinaryValue)) {
+      if (filters is! List ||
+          filters.isEmpty ||
+          filters.any(
+            (item) =>
+                item is! Map ||
+                item['columnId'] is! String ||
+                !authorized.contains(item['columnId']) ||
+                item['value'] is! TypedValue ||
+                item['value'] is NullValue ||
+                item['value'] is BinaryValue,
+          )) {
         continue;
       }
       final elementKey = jsonEncode(<String>['node', nodeKey]);
-      if (intents.values.any((existing) => existing.fields['nodeKey'] == nodeKey)) {
+      if (intents.values.any(
+        (existing) => existing.fields['nodeKey'] == nodeKey,
+      )) {
         continue;
       }
       final selectionRef = VisualSelectionRef(_newRef('s'));
@@ -629,7 +669,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
   }
 
   bool _validPageSequence(List<ResultPageLease> pages) {
-    if (pages.isEmpty || pages.length > ErrorAwareTabularProjectors.maximumPages) {
+    if (pages.isEmpty ||
+        pages.length > ErrorAwareTabularProjectors.maximumPages) {
       return false;
     }
     final first = pages.first;
@@ -661,7 +702,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
                     page.transformPlanIdentity,
                     first.transformPlanIdentity,
                   ) ||
-                  !_sameRefs(page.parentResults, first.parentResults))) {
+                  !_sameRefs(page.parentResults, first.parentResults)))) {
         return false;
       }
       if (index > 0 &&
@@ -796,7 +837,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       _validPageSequence(pages) && pages.last.page.complete;
 
   QueryBatch? _combineCleanPages(List<ResultPageLease> pages) {
-    if (!_validPageSequence(pages) || pages.any((page) => page.page.hasErrors)) {
+    if (!_validPageSequence(pages) ||
+        pages.any((page) => page.page.hasErrors)) {
       return null;
     }
     final first = pages.first.page.maskedBatchForErrorAwareProcessing;
@@ -837,7 +879,9 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     return QueryBatch(
       columns: first.columns,
       rows: rows,
-      continuation: complete ? null : pages.last.page.maskedBatchForErrorAwareProcessing.continuation,
+      continuation: complete
+          ? null
+          : pages.last.page.maskedBatchForErrorAwareProcessing.continuation,
       partial: !complete,
       warnings: warnings,
     );
@@ -884,7 +928,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         ? 'visualSchema'
         : 'chartSchema';
     final state = data.fields['state'];
-    final matrixErrorBlank = spec.type == 'matrix' &&
+    final matrixErrorBlank =
+        spec.type == 'matrix' &&
         pages.any((page) => page.page.hasErrors) &&
         state == 'partial' &&
         data.fields['complete'] == false &&
@@ -942,7 +987,11 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     for (final raw in rawIssues) {
       if (raw is! Map ||
           raw.keys.length != 3 ||
-          !raw.keys.toSet().containsAll(<String>{'rowIndex', 'columnId', 'code'}) ||
+          !raw.keys.toSet().containsAll(<String>{
+            'rowIndex',
+            'columnId',
+            'code',
+          }) ||
           raw['rowIndex'] is! int ||
           raw['columnId'] is! String ||
           raw['code'] is! String) {
@@ -975,14 +1024,17 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         }
         pageOffset += rowCount;
       }
-      final columns = sourcePage?.page.maskedBatchForErrorAwareProcessing.columns;
+      final columns =
+          sourcePage?.page.maskedBatchForErrorAwareProcessing.columns;
       final sourceColumnIndex =
           columns?.indexWhere((column) => column.id == columnId) ?? -1;
       if (sourcePage == null ||
           sourceColumnIndex < 0 ||
-          sourcePage.page.maskedBatchForErrorAwareProcessing.rows[sourceRowIndex]
-                  [sourceColumnIndex] is!
-              NullValue) {
+          sourcePage
+                  .page
+                  .maskedBatchForErrorAwareProcessing
+                  .rows[sourceRowIndex][sourceColumnIndex]
+              is! NullValue) {
         return false;
       }
     }
@@ -999,28 +1051,35 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
   bool _watchScope(String scope, OperationContext context) {
     if (_watchers.containsKey(scope)) return true;
     try {
-      _watchers[scope] = resultsPort.watchRevocations(context).listen(
-        (event) {
-          final victims = _visuals.entries
-              .where((entry) => entry.value.scopeKey == scope &&
-                  entry.value.lineageRefs.any((ref) => ref.value == event.ref.value))
-              .map((entry) => entry.key)
-              .toList(growable: false);
-          for (final victim in victims) {
-            unawaited(_invalidate(victim, context).then<void>((_) {}));
-          }
-        },
-        onError: (_) {
-          final victims = _visuals.entries
-              .where((entry) => entry.value.scopeKey == scope)
-              .map((entry) => entry.key)
-              .toList(growable: false);
-          for (final victim in victims) {
-            unawaited(_invalidate(victim, context).then<void>((_) {}));
-          }
-          _watchers.remove(scope)?.cancel();
-        },
-      );
+      _watchers[scope] = resultsPort
+          .watchRevocations(context)
+          .listen(
+            (event) {
+              final victims = _visuals.entries
+                  .where(
+                    (entry) =>
+                        entry.value.scopeKey == scope &&
+                        entry.value.lineageRefs.any(
+                          (ref) => ref.value == event.ref.value,
+                        ),
+                  )
+                  .map((entry) => entry.key)
+                  .toList(growable: false);
+              for (final victim in victims) {
+                unawaited(_invalidate(victim, context).then<void>((_) {}));
+              }
+            },
+            onError: (_) {
+              final victims = _visuals.entries
+                  .where((entry) => entry.value.scopeKey == scope)
+                  .map((entry) => entry.key)
+                  .toList(growable: false);
+              for (final victim in victims) {
+                unawaited(_invalidate(victim, context).then<void>((_) {}));
+              }
+              _watchers.remove(scope)?.cancel();
+            },
+          );
       return true;
     } catch (_) {
       _watchers.remove(scope)?.cancel();
@@ -1028,10 +1087,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     }
   }
 
-  Future<bool> _invalidate(
-    String visualRef,
-    OperationContext context,
-  ) async {
+  Future<bool> _invalidate(String visualRef, OperationContext context) async {
     final removed = _visuals.remove(visualRef);
     if (removed == null) return true;
     final selections = _selections.entries
@@ -1106,7 +1162,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         (index) => stamp.sourceScope[index] == context.sourceScope[index],
       ).every((same) => same);
 
-  static bool _isLive(DateTime expiry) => expiry.isAfter(DateTime.now().toUtc());
+  static bool _isLive(DateTime expiry) =>
+      expiry.isAfter(DateTime.now().toUtc());
   static DateTime _earliest(DateTime left, DateTime right) =>
       left.isBefore(right) ? left : right;
 
@@ -1126,7 +1183,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       left.bindings.length == right.bindings.length &&
       List<bool>.generate(
         left.bindings.length,
-        (index) => left.bindings[index].role == right.bindings[index].role &&
+        (index) =>
+            left.bindings[index].role == right.bindings[index].role &&
             left.bindings[index].columnId == right.bindings[index].columnId,
       ).every((equal) => equal);
 
@@ -1172,7 +1230,11 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     if (value is List) {
       return List<Object?>.unmodifiable(value.map(_freezeValue));
     }
-    if (value == null || value is String || value is num || value is bool || value is TypedValue) {
+    if (value == null ||
+        value is String ||
+        value is num ||
+        value is bool ||
+        value is TypedValue) {
       return value;
     }
     throw ArgumentError('Visual specification contains an unsupported value.');
@@ -1180,7 +1242,9 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
 
   static bool _sameValue(Object? left, Object? right) {
     if (identical(left, right)) return true;
-    if (left == null || right == null || left.runtimeType != right.runtimeType) {
+    if (left == null ||
+        right == null ||
+        left.runtimeType != right.runtimeType) {
       return false;
     }
     if (left is Map && right is Map) {
@@ -1203,10 +1267,14 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       return left.isAtSameMomentAs(right);
     }
     if (left is NullValue && right is NullValue) return true;
-    if (left is BooleanValue && right is BooleanValue) return left.value == right.value;
-    if (left is IntegerValue && right is IntegerValue) return left.value == right.value;
-    if (left is DecimalValue && right is DecimalValue) return left.value == right.value;
-    if (left is TextValue && right is TextValue) return left.value == right.value;
+    if (left is BooleanValue && right is BooleanValue)
+      return left.value == right.value;
+    if (left is IntegerValue && right is IntegerValue)
+      return left.value == right.value;
+    if (left is DecimalValue && right is DecimalValue)
+      return left.value == right.value;
+    if (left is TextValue && right is TextValue)
+      return left.value == right.value;
     if (left is DateTimeValue && right is DateTimeValue) {
       return left.value.isAtSameMomentAs(right.value);
     }
@@ -1258,7 +1326,7 @@ final class _ContextStamp {
     required this.principalId,
     required this.roleId,
     required this.modelRevision,
-    required List<String> sourceScope,
+    required this.sourceScope,
   });
 
   factory _ContextStamp.from(OperationContext context) => _ContextStamp(
