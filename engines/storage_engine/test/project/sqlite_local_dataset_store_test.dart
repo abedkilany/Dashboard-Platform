@@ -1,0 +1,100 @@
+import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_storage_engine/storage_engine.dart';
+import 'package:test/test.dart';
+
+void main() {
+  OperationContext context({String project = 'project', String principal = 'user'}) =>
+      OperationContext(correlationId: 'test', cancellation: CancellationToken(),
+        deadline: DateTime.now().toUtc().add(const Duration(minutes: 2)),
+        projectId: project, principalId: principal, roleId: 'analyst',
+        sourceScope: const ['source']);
+  Stream<Map<String, Object?>> input(InputRef input, LocalImportFormat format,
+      int maxBytes, OperationContext context) async* {
+    yield {'name': 'first', 'amount': 2};
+    yield {'name': 'second', 'amount': 3};
+  }
+
+  test('commits and reads only a complete project-scoped SQLite dataset', () async {
+    final db = _MemorySqlPort();
+    final store = SqliteLocalDatasetStore(database: db, readInput: input,
+      authorize: (_, _, _, _) async => true);
+    final ref = await store.importFile(input: const InputRef('input'),
+      format: LocalImportFormat.json, sourceId: 'source', context: context());
+    expect(ref.rows, 2);
+    expect(await store.readRows(ref, context()).toList(), [
+      {'name': 'first', 'amount': 2}, {'name': 'second', 'amount': 3},
+    ]);
+    await expectLater(store.readRows(ref, context(project: 'other')).toList(),
+        throwsA(isA<LocalDatasetException>()));
+  });
+
+  test('rolls back partial input and blocks revoked authorization', () async {
+    var permit = true;
+    final db = _MemorySqlPort();
+    Stream<Map<String, Object?>> tooMany(InputRef input, LocalImportFormat format,
+        int maxBytes, OperationContext context) async* {
+      yield {'value': 1}; yield {'value': 2};
+    }
+    final store = SqliteLocalDatasetStore(database: db, readInput: tooMany,
+      authorize: (_, _, _, _) async => permit);
+    await expectLater(store.importFile(input: const InputRef('input'),
+      format: LocalImportFormat.json, sourceId: 'source', context: context(), rowLimit: 1),
+      throwsA(isA<LocalDatasetException>()));
+    expect(db.records, isEmpty);
+    final ref = await store.importFile(input: const InputRef('input'),
+      format: LocalImportFormat.json, sourceId: 'source', context: context());
+    permit = false;
+    await expectLater(store.readRows(ref, context()).toList(),
+      throwsA(isA<LocalDatasetException>()));
+  });
+}
+
+final class _MemorySqlPort implements LocalDatasetSqlPort {
+  Map<String, LocalDatasetSqlRecord> records = {};
+  Map<String, List<String>> rows = {};
+  @override
+  Future<T> transaction<T>(Future<T> Function(LocalDatasetSqlTransaction tx) action) async {
+    final pendingRecords = Map<String, LocalDatasetSqlRecord>.of(records);
+    final pendingRows = {for (final e in rows.entries) e.key: List<String>.of(e.value)};
+    final value = await action(_MemoryTx(pendingRecords, pendingRows));
+    records = pendingRecords;
+    rows = pendingRows;
+    return value;
+  }
+}
+
+final class _MemoryTx implements LocalDatasetSqlTransaction {
+  _MemoryTx(this.records, this.rows);
+  final Map<String, LocalDatasetSqlRecord> records;
+  final Map<String, List<String>> rows;
+  @override
+  Future<void> ensureSchema() async {}
+  @override
+  Future<void> insertDataset(LocalDatasetSqlRecord record) async {
+    if (records.containsKey(record.id)) throw StateError('duplicate');
+    records[record.id] = record; rows[record.id] = [];
+  }
+  @override
+  Future<void> insertRow(String datasetId, int index, String json) async {
+    final values = rows[datasetId]!;
+    if (index != values.length) throw StateError('order');
+    values.add(json);
+  }
+  @override
+  Future<void> setRowCount(String datasetId, String projectId, int rowCount) async {
+    final r = records[datasetId];
+    if (r == null || r.projectId != projectId) throw StateError('missing');
+    records[datasetId] = LocalDatasetSqlRecord(id: r.id, projectId: r.projectId,
+      sourceId: r.sourceId, rowCount: rowCount, createdAtUtc: r.createdAtUtc);
+  }
+  @override
+  Future<LocalDatasetSqlRecord?> findDataset(String id, String projectId) async =>
+      records[id]?.projectId == projectId ? records[id] : null;
+  @override
+  Future<List<String>> readRows(String id, int offset, int limit) async =>
+      rows[id]?.skip(offset).take(limit).toList() ?? [];
+  @override
+  Future<void> deleteDataset(String id, String projectId) async {
+    if (records[id]?.projectId == projectId) { records.remove(id); rows.remove(id); }
+  }
+}

@@ -15,6 +15,7 @@ export 'src/registered_query_execution.dart';
 export 'src/registered_query_results.dart'
     show RegisteredQueryResults, ReauthorizeResultPage;
 export 'src/registered_quality_reports.dart';
+export 'src/project_query_plan_authorizer.dart';
 export 'src/transform_query_folding.dart';
 export 'src/trusted_query_plan_registry.dart'
     show AuthorizeTrustedQueryPlan, TrustedQueryPlanRegistry;

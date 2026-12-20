@@ -16,6 +16,30 @@ import 'package:dashboard_visualization_engine/visualization_engine.dart';
 final class SqlServerW02Composition {
   const SqlServerW02Composition._();
 
+  /// Composes project-backed authorities without granting implicit access.
+  /// Write and visual permissions are supplied by the authenticated app policy.
+  static SqlServerW02Runtime composeProject({
+    required StoragePort storage,
+    required ConnectionProfilePort profiles,
+    required AuthorizePrivacyPolicyWrite authorizePrivacyWrite,
+    required AuthorizeVisualSpecAccess authorizeVisualAccess,
+    required String hostExecutablePath,
+    required Directory appPrivateDataDirectory,
+  }) {
+    final privacy = ProjectSourcePrivacyAuthority(
+      storage: storage, profiles: profiles, authorizeWrite: authorizePrivacyWrite,
+    );
+    final plans = ProjectQueryPlanAuthorizer(storage);
+    final visuals = ProjectVisualSpecStore(storage: storage, authorize: authorizeVisualAccess);
+    return compose(
+      profiles: profiles, permissionPolicies: PermissionPolicyRepository(storage, profiles),
+      privacyAuthority: privacy, authorizeQueryPlan: plans.authorize,
+      transformPipelines: ProjectTransformPipelineRepository(storage: storage), visualSpecs: visuals,
+      hostExecutablePath: hostExecutablePath,
+      appPrivateDataDirectory: appPrivateDataDirectory,
+    );
+  }
+
   static SqlServerW02Runtime compose({
     required ConnectionProfilePort profiles,
     required PermissionPolicyRepository permissionPolicies,
@@ -357,6 +381,10 @@ final class SqlServerW02Runtime {
   final RegisteredVisualRegistry visuals;
   final ProjectVisualSpecStore visualSpecs;
   final RegisteredQualityReports qualityReports;
+
+  SingleTableQueryAuthorizer get queryAuthorizer => SingleTableQueryAuthorizer(
+    registry: queryPlans, authorityResolver: authorityResolver,
+  );
 }
 
 final class _W02PermissionResultInvalidation

@@ -11,6 +11,10 @@ dependencies:
     sdk: flutter
   dashboard_contracts: {path: ../../core/contracts}
   dashboard_design_system: {path: ../../packages/design_system}
+  dashboard_connector_csv: {path: ../../connectors/csv}
+  dashboard_connector_excel: {path: ../../connectors/excel}
+  dashboard_connector_json: {path: ../../connectors/json}
+  dashboard_storage_engine: {path: ../../engines/storage_engine}
   dashboard_cache_engine: {path: ../../engines/cache_engine}
   dashboard_connector_sql_server: {path: ../../connectors/sql_server}
   dashboard_discovery_engine: {path: ../../engines/discovery_engine}

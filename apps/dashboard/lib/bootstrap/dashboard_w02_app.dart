@@ -1,0 +1,213 @@
+import 'dart:async';
+
+import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:flutter/material.dart';
+
+import '../features/catalog/catalog_selection_panel.dart';
+import 'sql_server_w02_composition.dart';
+
+/// Authenticated session owners supply fresh contexts and retain session
+/// ownership. The catalog route owns its preview lease.
+final class DashboardW02App extends StatelessWidget {
+  const DashboardW02App({
+    super.key, required this.runtime, required this.profileId,
+    required this.generation, required this.session, required this.newContext,
+  });
+  final SqlServerW02Runtime runtime;
+  final String profileId;
+  final SourceGenerationStamp generation;
+  final SessionRef session;
+  final OperationContext Function() newContext;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Dashboard',
+    home: _CatalogWorkspace(key: ValueKey(generation.projectId + ':' + session.value), app: this),
+  );
+}
+
+final class _CatalogWorkspace extends StatefulWidget {
+  const _CatalogWorkspace({super.key, required this.app});
+  final DashboardW02App app;
+  @override
+  State<_CatalogWorkspace> createState() => _CatalogWorkspaceState();
+}
+
+final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
+  List<CatalogDatabase> databases = const [];
+  String? database, table, error;
+  SchemaSnapshot? schema;
+  final columns = <ColumnId>{};
+  QueryBatch? preview;
+  QueryResultRef? ref;
+  OperationContext? previewContext;
+  StreamSubscription<QueryResultRevocation>? revocations;
+  bool busy = false;
+  int epoch = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(loadDatabases());
+  }
+
+  bool current(int version) => mounted && epoch == version;
+
+  void releasePreview() {
+    final old = ref;
+    final context = previewContext;
+    final subscription = revocations;
+    ref = null;
+    previewContext = null;
+    revocations = null;
+    preview = null;
+    if (subscription != null) unawaited(subscription.cancel());
+    if (old != null && context != null) {
+      unawaited(widget.app.runtime.catalogPreview.releasePreviewResult(old, context));
+    }
+  }
+
+  Future<void> loadDatabases() async {
+    final version = ++epoch;
+    releasePreview();
+    setState(() {
+      busy = true; error = null; database = null; table = null;
+      schema = null; columns.clear(); databases = const [];
+    });
+    try {
+      final app = widget.app;
+      final result = await app.runtime.catalogDiscovery.listDatabases(
+        profileId: app.profileId, generation: app.generation, session: app.session,
+        page: const PageRequest(limit: 100), context: app.newContext(),
+      );
+      if (!current(version)) return;
+      setState(() {
+        busy = false;
+        if (result is EngineSuccess<Page<CatalogDatabase>>) {
+          databases = result.value.items;
+        } else {
+          error = 'Database access is unavailable.';
+        }
+      });
+    } on Object {
+      if (current(version)) setState(() { busy = false; error = 'Database access is unavailable.'; });
+    }
+  }
+
+  Future<void> selectDatabase(String? id) async {
+    final version = ++epoch;
+    releasePreview();
+    setState(() {
+      database = id; table = null; schema = null; columns.clear();
+      error = null; busy = id != null;
+    });
+    if (id == null) return;
+    try {
+      final app = widget.app;
+      final result = await app.runtime.catalogDiscovery.schema(
+        profileId: app.profileId, generation: app.generation, session: app.session,
+        databaseId: id, page: const PageRequest(limit: 100), context: app.newContext(),
+      );
+      if (!current(version)) return;
+      setState(() {
+        busy = false;
+        if (result is EngineSuccess<SchemaSnapshot>) {
+          schema = result.value;
+        } else {
+          error = 'Schema access is unavailable.';
+        }
+      });
+    } on Object {
+      if (current(version)) setState(() { busy = false; error = 'Schema access is unavailable.'; });
+    }
+  }
+
+  void selectTable(String? id) {
+    ++epoch;
+    releasePreview();
+    setState(() { table = id; columns.clear(); error = null; busy = false; });
+  }
+
+  void selectColumn(ColumnId id, bool selected) {
+    ++epoch;
+    releasePreview();
+    setState(() {
+      if (selected) { columns.add(id); } else { columns.remove(id); }
+      error = null; busy = false;
+    });
+  }
+
+  Future<void> loadPreview() async {
+    final db = database, object = table, snapshot = schema;
+    if (db == null || object == null || snapshot == null || columns.isEmpty) return;
+    final version = ++epoch;
+    releasePreview();
+    final app = widget.app;
+    final context = app.newContext();
+    final projection = Projection(schemaVersion: 2,
+      columns: columns.toList(growable: false), schemaFingerprint: snapshot.fingerprint);
+    const page = PageRequest(limit: 100);
+    QueryResultRef? produced;
+    setState(() { busy = true; error = null; });
+    try {
+      await for (final result in app.runtime.catalogPreview.previewAuthorized(
+        profileId: app.profileId, generation: app.generation, session: app.session,
+        databaseId: db, tableId: object, projection: projection, page: page, context: context,
+      )) {
+        if (result is! EngineSuccess<QueryResultRef>) break;
+        produced = result.value;
+        if (!current(version)) break;
+        final resolved = await app.runtime.catalogPreview.resolvePreviewResult(
+          ref: produced, profileId: app.profileId, generation: app.generation,
+          session: app.session, databaseId: db, tableId: object,
+          projection: projection, page: page, context: context,
+        );
+        if (!current(version) || resolved is! EngineSuccess<ResultPageLease>) break;
+        ref = produced;
+        previewContext = context;
+        produced = null;
+        final owned = ref!;
+        revocations = app.runtime.catalogPreview.watchPreviewRevocations(owned, context).listen((_) {
+          if (mounted && identical(ref, owned)) {
+            releasePreview();
+            setState(() { error = 'Preview access was revoked.'; });
+          }
+        });
+        setState(() { preview = resolved.value.page.maskedBatchForErrorAwareProcessing; });
+        break;
+      }
+    } on Object {
+      if (current(version)) setState(() { error = 'Preview is unavailable.'; });
+    } finally {
+      if (produced != null) await app.runtime.catalogPreview.releasePreviewResult(produced, context);
+      if (current(version)) {
+        setState(() {
+          busy = false;
+          if (preview == null) error ??= 'Preview is unavailable.';
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    ++epoch;
+    releasePreview();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Data catalog'), actions: [
+      IconButton(onPressed: busy ? null : loadDatabases,
+        tooltip: 'Refresh databases', icon: const Icon(Icons.refresh)),
+    ]),
+    body: SingleChildScrollView(child: CatalogSelectionPanel(
+      databases: databases, selectedDatabaseId: database, schema: schema,
+      selectedObjectId: table, selectedColumns: columns, preview: preview,
+      previewAllowed: table != null && columns.isNotEmpty, busy: busy,
+      errorMessage: error, onDatabaseChanged: selectDatabase,
+      onObjectChanged: selectTable, onColumnChanged: selectColumn, onPreview: loadPreview,
+    )),
+  );
+}
