@@ -227,7 +227,12 @@ final class RelationalPlanValidator {
     }
     final aliases = <String>{};
     for (final aggregate in plan.aggregates) {
-      final checked = _aggregate(aggregate.fields, schema, root.tables);
+      final checked = _aggregate(
+        aggregate.fields,
+        schema,
+        root.tables,
+        root.columns,
+      );
       if (!aliases.add(checked['alias']! as String)) _fail();
     }
     for (final filter in plan.filters) {
@@ -236,6 +241,7 @@ final class RelationalPlanValidator {
         schema,
         params,
         root.tables,
+        availableColumns: root.columns,
         depth: 1,
         count: count,
       );
@@ -285,7 +291,7 @@ final class RelationalPlanValidator {
         final columns = _strings(value['columns']);
         if (columns.isEmpty || columns.toSet().length != columns.length)
           _fail();
-        for (final id in columns) _columnForScope(id, schema, input.tables);
+        if (!input.columns.containsAll(columns)) _fail();
         return _CheckedNode(
           {
             'op': op,
@@ -306,6 +312,7 @@ final class RelationalPlanValidator {
           schema,
           params,
           input.tables,
+          availableColumns: input.columns,
           depth: depth + 1,
           count: count,
         );
@@ -321,10 +328,13 @@ final class RelationalPlanValidator {
         final groups = _strings(value['groups']);
         final measures = _list(value['measures']);
         if (groups.toSet().length != groups.length || measures.isEmpty) _fail();
-        for (final id in groups) _columnForScope(id, schema, input.tables);
+        for (final id in groups) {
+          if (!input.columns.contains(id)) _fail();
+          _columnForScope(id, schema, input.tables);
+        }
         final aliases = <String>{};
         final checked = measures.map((m) {
-          final agg = _aggregate(_map(m), schema, input.tables);
+          final agg = _aggregate(_map(m), schema, input.tables, input.columns);
           final alias = agg['alias']! as String;
           if (groups.contains(alias) || !aliases.add(alias)) _fail();
           return agg;
@@ -398,7 +408,11 @@ final class RelationalPlanValidator {
             left.tables.contains(relation.rightTable) ||
             right.tables.contains(relation.leftTable) ||
             !left.tables.contains(relation.leftTable) ||
-            !right.tables.contains(relation.rightTable))
+            !right.tables.contains(relation.rightTable) ||
+            !left.columns.contains(relation.leftColumn) ||
+            !right.columns.contains(relation.rightColumn) ||
+            left.tables.intersection(right.tables).isNotEmpty ||
+            left.columns.intersection(right.columns).isNotEmpty)
           _fail();
         // Join equality is fixed by the trusted model relation; no caller keys.
         // Child limits do not bound join output because fanout can expand rows.
@@ -435,6 +449,7 @@ final class RelationalPlanValidator {
     QuerySchemaSnapshot schema,
     Map<String, TypedValue> params,
     Set<String> tables, {
+    required Set<String> availableColumns,
     required int depth,
     required void Function() count,
   }) {
@@ -456,6 +471,7 @@ final class RelationalPlanValidator {
               schema,
               params,
               tables,
+              availableColumns: availableColumns,
               depth: depth + 1,
               count: count,
             );
@@ -474,6 +490,7 @@ final class RelationalPlanValidator {
           schema,
           params,
           tables,
+          availableColumns: availableColumns,
           depth: depth + 1,
           count: count,
         ),
@@ -491,6 +508,7 @@ final class RelationalPlanValidator {
                 : {'op', 'columnId', 'parameter'}),
     );
     final id = _string(p['columnId']);
+    if (!availableColumns.contains(id)) _fail();
     final type = _columnForScope(id, schema, tables);
     if (unary) return {'op': op, 'columnId': id};
     if (op == 'in') {
@@ -522,6 +540,7 @@ final class RelationalPlanValidator {
     Map<String, Object?> a,
     QuerySchemaSnapshot schema,
     Set<String> tables,
+    Set<String> availableColumns,
   ) {
     final fn = a['fn'];
     if (fn is! String) _fail();
@@ -540,6 +559,7 @@ final class RelationalPlanValidator {
     if (alias.length > 128) _fail();
     if (fn == 'countRows') return {'fn': fn, 'alias': alias};
     final id = _string(a['columnId']);
+    if (!availableColumns.contains(id)) _fail();
     final type = _columnForScope(id, schema, tables);
     if ((fn == 'sum' || fn == 'average') && !_numeric(type)) _fail();
     if ((fn == 'min' || fn == 'max') && !_ordered(type)) _fail();
