@@ -230,21 +230,4 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
     }
     return <String>[for (final name in names) columns[name]!];
   }
-
-  String _derivedStepId(
-    String name,
-    String suffix,
-    Map<String, TransformInputRef> refs,
-    Set<String> reservedBindingNames,
-  ) {
-    final prefix = name.length > 200 ? name.substring(0, 200) : name;
-    var candidate = 'm_${prefix}_$suffix';
-    var sequence = 2;
-    while (refs.containsKey(candidate) ||
-        reservedBindingNames.contains(candidate)) {
-      candidate = 'm_${prefix}_${suffix}_$sequence';
-      sequence++;
-    }
-    return candidate;
-  }
 }

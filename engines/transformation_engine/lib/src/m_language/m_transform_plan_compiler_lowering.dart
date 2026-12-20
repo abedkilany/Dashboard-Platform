@@ -5,6 +5,7 @@ mixin _MTransformPlanLowering on _MTransformPlanValues {
     String stepId,
     MTableCall call,
     Map<String, TransformInputRef> refs,
+    Set<String> reservedBindingNames,
   ) {
     if (call.function == 'Combine') {
       if (call.args.length != 1 || call.args.single is! MList) {
@@ -355,18 +356,36 @@ mixin _MTransformPlanLowering on _MTransformPlanValues {
           );
         }
         final columns = _columnIds(_stringList(options[3]));
-        if (columns.length != 1) {
+        if (columns.length > 64) {
           return MTransformPlanCompiler._failure(
-            'm.compileReplaceValueSingleColumnOnly',
+            'm.compileReplaceValueColumnLimit',
             call.span,
           );
         }
-        return _step(stepId, 'replaceValue', {
-          'columnId': _text(columns.single),
-          'match': _scalar((options[0] as MLiteral)),
-          'replacement': _scalar((options[1] as MLiteral)),
-          'textComparison': _text('ordinal'),
-        }, inputRef);
+        final match = _scalar(options[0] as MLiteral);
+        final replacement = _scalar(options[1] as MLiteral);
+        final steps = <TransformStep>[];
+        var currentRef = inputRef;
+        for (var index = 0; index < columns.length; index++) {
+          final id = index == columns.length - 1
+              ? stepId
+              : _derivedStepId(
+                  stepId,
+                  'replace_$index',
+                  refs,
+                  reservedBindingNames,
+                );
+          steps.add(
+            _step(id, 'replaceValue', {
+              'columnId': _text(columns[index]),
+              'match': match,
+              'replacement': replacement,
+              'textComparison': _text('ordinal'),
+            }, currentRef),
+          );
+          currentRef = TransformInputRef(kind: TransformInputKind.step, id: id);
+        }
+        return steps;
       case 'Pivot':
         if (options.length < 3 ||
             options.length > 4 ||

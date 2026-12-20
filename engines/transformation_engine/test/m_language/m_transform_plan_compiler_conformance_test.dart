@@ -6,6 +6,37 @@ import 'package:test/test.dart';
 
 void main() {
   group('MTransformPlanCompiler conformance', () {
+    test('lowers multi-column replacements and prunes unused steps', () {
+      final parsed = MParser().parse('''
+        let Replaced = Table.ReplaceValue(Source, null, "", Replacer.ReplaceValue, {"first", "last"}),
+            Unused = Table.SelectColumns(Source, {"first"})
+        in Replaced
+      ''');
+      expect(parsed.isSuccess, isTrue);
+      final compiler = MTransformPlanCompiler(
+        columnIdsByName: {'first': 'first-id', 'last': 'last-id'},
+      );
+      final result = compiler.compile(parsed.query!, revision: 7);
+      expect(result.isSuccess, isTrue, reason: '${result.diagnostics}');
+      final steps = result.plan!.steps;
+      expect(steps.map((step) => step.operator), [
+        'replaceValue',
+        'replaceValue',
+      ]);
+      expect(steps.last.id, 'Replaced');
+      expect(steps.last.inputRefs.single.id, steps.first.id);
+      expect(
+        steps.map(
+          (step) =>
+              ((step.structuredArgs['columnId'] as ScalarTransformArgument)
+                          .value
+                      as TextValue)
+                  .value,
+        ),
+        ['first-id', 'last-id'],
+      );
+    });
+
     test('lowers the supported F018-F034 Table transformation corpus', () {
       const columns = {
         'amount': 'amount-id',

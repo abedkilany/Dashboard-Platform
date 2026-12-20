@@ -176,6 +176,13 @@ final class StructuredTransformationEngine
         }
       }
 
+      if (plan.steps.isEmpty && declaredInputs.length == 1) {
+        yield EngineResult<TransformErrorPage>.success(
+          declaredInputs.values.single,
+        );
+        return;
+      }
+
       final remainingUses = TransformPipelineRetention.referenceUseCounts(plan);
       final sourcePages = <String, TransformErrorPage>{
         for (final entry in declaredInputs.entries)

@@ -290,4 +290,20 @@ mixin _MTransformPlanValues {
 
   TransformArgument _textList(List<String> values) =>
       ListTransformArgument(values.map(_text));
+  String _derivedStepId(
+    String name,
+    String suffix,
+    Map<String, TransformInputRef> refs,
+    Set<String> reservedBindingNames,
+  ) {
+    final prefix = name.length > 200 ? name.substring(0, 200) : name;
+    var candidate = 'm_${prefix}_$suffix';
+    var sequence = 2;
+    while (refs.containsKey(candidate) ||
+        reservedBindingNames.contains(candidate)) {
+      candidate = 'm_${prefix}_${suffix}_$sequence';
+      sequence++;
+    }
+    return candidate;
+  }
 }
