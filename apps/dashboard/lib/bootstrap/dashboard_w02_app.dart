@@ -18,6 +18,7 @@ final class DashboardW02App extends StatelessWidget {
     required this.profileId,
     required this.generation,
     required this.session,
+    this.visualId,
     required this.newContext,
     this.localImport,
     this.loadVisual,
@@ -27,6 +28,7 @@ final class DashboardW02App extends StatelessWidget {
   final String profileId;
   final SourceGenerationStamp generation;
   final SessionRef session;
+  final VisualId? visualId;
   final OperationContext Function() newContext;
   final Widget? localImport;
   final LoadDashboardVisual? loadVisual;
@@ -328,7 +330,10 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
                         builder: (_) => DashboardVisualPage(
                           runtime: app.runtime,
                           operation: operation,
-                          load: () => loadVisual(
+                          newOperation: app.newContext,
+                          visualId: app.visualId,
+                          availableColumnIds: columns.toList(growable: false),
+                          load: (operation) => loadVisual(
                             app.runtime,
                             app.session,
                             app.generation,

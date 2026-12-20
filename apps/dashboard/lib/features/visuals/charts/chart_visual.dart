@@ -148,6 +148,29 @@ final class ChartVisual extends StatelessWidget {
             ),
           ),
         ),
+        ExpansionTile(
+          title: const Text('Data point details'),
+          children: <Widget>[
+            for (final entry in <(ChartVisualSeries, ChartVisualPoint)>[
+              for (final series in model.series)
+                for (final point in series.points) (series, point),
+            ].take(100))
+              Tooltip(
+                message: chartPointTooltipMessage(entry.$1, entry.$2),
+                child: ListTile(
+                  dense: true,
+                  title: Text(
+                    entry.$2.category,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    '${entry.$1.label}: ${entry.$2.displayValue ?? 'blank'}',
+                  ),
+                ),
+              ),
+          ],
+        ),
       ],
     );
   }
