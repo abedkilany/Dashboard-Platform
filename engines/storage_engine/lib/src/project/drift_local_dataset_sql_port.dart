@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import 'local_dataset_sql_port.dart';
+import 'project_local_dataset_store.dart';
 
 /// SQLite adapter over a dedicated GeneratedDatabase. Never pass the
 /// GeneratedDatabase used by DriftProjectDatabase here.
@@ -17,11 +18,15 @@ final class DriftLocalDatasetSqlPort implements LocalDatasetSqlPort {
 }
 
 final class _DriftLocalDatasetSqlTransaction
-    implements LocalDatasetSqlTransaction {
+    implements
+        LocalDatasetSqlTransaction,
+        LocalDatasetSchemaTransaction,
+        BoundedLocalDatasetRows {
   const _DriftLocalDatasetSqlTransaction(this.database);
   final GeneratedDatabase database;
   static const datasets = 'dashboard_local_datasets_v1';
   static const rows = 'dashboard_local_dataset_rows_v1';
+  static const schemas = 'dashboard_local_dataset_schema_v1';
 
   @override
   Future<void> ensureSchema() async {
@@ -40,6 +45,12 @@ final class _DriftLocalDatasetSqlTransaction
         row_index INTEGER NOT NULL CHECK (row_index >= 0),
         values_json TEXT NOT NULL,
         PRIMARY KEY (dataset_id, row_index)
+      )
+    ''');
+    await database.customStatement('''
+      CREATE TABLE IF NOT EXISTS $schemas (
+        dataset_id TEXT PRIMARY KEY NOT NULL,
+        columns_json TEXT NOT NULL
       )
     ''');
   }
@@ -138,9 +149,56 @@ final class _DriftLocalDatasetSqlTransaction
   }
 
   @override
+  Future<List<String>> readRowsWithinBytes(
+    String datasetId,
+    int offset,
+    int limit,
+    int maxBytes,
+  ) async {
+    final size = await database
+        .customSelect(
+          'SELECT COALESCE(SUM(length(CAST(values_json AS BLOB))), 0) AS bytes FROM ('
+          'SELECT values_json FROM $rows WHERE dataset_id = ? ORDER BY row_index LIMIT ? OFFSET ?)',
+          variables: [
+            Variable.withString(datasetId),
+            Variable.withInt(limit),
+            Variable.withInt(offset),
+          ],
+        )
+        .getSingle();
+    final bytes = size.data['bytes'];
+    if (bytes is! int || bytes > maxBytes) {
+      throw const LocalDatasetException('page_byte_limit');
+    }
+    return readRows(datasetId, offset, limit);
+  }
+
+  @override
+  Future<void> writeDatasetSchema(String datasetId, String columnsJson) =>
+      database.customStatement(
+        'INSERT INTO $schemas (dataset_id, columns_json) VALUES (?, ?)',
+        [datasetId, columnsJson],
+      );
+
+  @override
+  Future<String?> readDatasetSchema(String datasetId) async {
+    final row = await database
+        .customSelect(
+          'SELECT columns_json FROM $schemas WHERE dataset_id = ?',
+          variables: [Variable.withString(datasetId)],
+        )
+        .getSingleOrNull();
+    return row?.data['columns_json'] as String?;
+  }
+
+  @override
   Future<void> deleteDataset(String datasetId, String projectId) async {
     final record = await findDataset(datasetId, projectId);
     if (record == null) return;
+    await database.customStatement(
+      'DELETE FROM $schemas WHERE dataset_id = ?',
+      [datasetId],
+    );
     await database.customStatement('DELETE FROM $rows WHERE dataset_id = ?', [
       datasetId,
     ]);

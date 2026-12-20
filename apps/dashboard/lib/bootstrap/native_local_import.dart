@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:dashboard_query_engine/query_engine.dart'
+    show ImportedDatasetQuery;
 import 'package:dashboard_storage_engine/storage_engine.dart';
 import 'package:file_picker/file_picker.dart';
 
@@ -20,6 +23,7 @@ final class NativeLocalImport {
   Future<LocalDatasetRef?>? _active;
   OperationContext? _activeContext;
   bool _closed = false;
+  final _queries = <Completer<void>, CancellationToken>{};
 
   Future<LocalDatasetRef?> pickAndImport(
     LocalImportFormat format,
@@ -91,15 +95,78 @@ final class NativeLocalImport {
     );
   }
 
+  /// D03 queries the separately stored imported rows through the same current
+  /// read authority as the import service.
+  Future<EngineResult<QueryBatch>> query({
+    required LocalDatasetRef dataset,
+    required QueryPlan plan,
+    required int offset,
+    required int limit,
+    required OperationContext context,
+  }) async {
+    if (_closed || dataset.sourceId != sourceId || _queries.length >= 4)
+      return _queryDenied;
+    final completion = Completer<void>();
+    _queries[completion] = context.cancellation;
+    final store = SqliteLocalDatasetStore(
+      database: _database.port,
+      readInput: (_, _, _, _) =>
+          throw const LocalDatasetException('input_unavailable'),
+      authorize: authorize,
+    );
+    try {
+      final schema = await store.describe(dataset, context);
+      return await const ImportedDatasetQuery().execute(
+        plan: plan,
+        sourceId: dataset.sourceId,
+        tableId: dataset.id,
+        schema: schema,
+        offset: offset,
+        pageLimit: limit,
+        context: context,
+        readPage:
+            ({
+              required projection,
+              required offset,
+              required limit,
+              required context,
+            }) => store.readPage(
+              ref: dataset,
+              projection: projection,
+              offset: offset,
+              limit: limit,
+              context: context,
+            ),
+      );
+    } on Object {
+      return _queryDenied;
+    } finally {
+      _queries.remove(completion);
+      completion.complete();
+    }
+  }
+
+  static const _queryDenied = EngineResult<QueryBatch>.failure(
+    EngineFailure(
+      code: 'query.imported_source_unavailable',
+      message: 'The current imported source query is unavailable.',
+    ),
+  );
+
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
     _activeContext?.cancellation.cancel();
+    final queries = Map.of(_queries);
+    for (final token in queries.values) {
+      token.cancel();
+    }
     try {
       await _active;
     } on Exception {
       // The import caller receives the error. Close after its cleanup finishes.
     } finally {
+      await Future.wait(queries.keys.map((query) => query.future));
       await _database.close();
     }
   }

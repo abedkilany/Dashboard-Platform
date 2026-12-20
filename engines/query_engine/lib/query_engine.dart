@@ -8,6 +8,7 @@ export 'src/authorized_derived_result_evaluator.dart';
 export 'src/catalog_preview_plan_authorizer.dart';
 export 'src/current_query_authority_resolver.dart';
 export 'src/current_transform_pipeline_resolver.dart';
+export 'src/imported_dataset_query.dart';
 export 'src/project_query_plan_authorizer.dart';
 export 'src/provider_execute_frame_binder.dart';
 export 'src/provider_query_diagnostics.dart';

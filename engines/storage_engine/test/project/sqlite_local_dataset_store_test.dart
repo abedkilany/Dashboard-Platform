@@ -99,6 +99,46 @@ void main() {
     ]);
   });
 
+  test(
+    'exposes stable typed projection and supports old imports without metadata',
+    () async {
+      final db = _MemorySqlPort();
+      final store = SqliteLocalDatasetStore(
+        database: db,
+        readInput: input,
+        authorize: (_, _, _, _) async => true,
+      );
+      final ref = await store.importFile(
+        input: const InputRef('input'),
+        format: LocalImportFormat.json,
+        sourceId: 'source',
+        context: context(),
+      );
+      final schema = await store.describe(ref, context());
+      final amount = schema.singleWhere((column) => column.name == 'amount');
+      expect(amount.logicalType, 'integer');
+      final page = await store.readPage(
+        ref: ref,
+        projection: [amount.id],
+        offset: 1,
+        limit: 1,
+        context: context(),
+      );
+      expect((page.rows.single.single as IntegerValue).value, 3);
+      expect(page.partial, isFalse);
+      await expectLater(
+        store.readPage(
+          ref: ref,
+          projection: [amount.id],
+          offset: 0,
+          limit: 1,
+          context: context(project: 'unrelated'),
+        ),
+        throwsA(isA<LocalDatasetException>()),
+      );
+    },
+  );
+
   test('rolls back partial input and blocks revoked authorization', () async {
     var permit = true;
     final db = _MemorySqlPort();
