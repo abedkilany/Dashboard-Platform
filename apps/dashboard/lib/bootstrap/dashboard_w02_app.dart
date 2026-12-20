@@ -4,6 +4,7 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:material_ui/material_ui.dart' hide Page;
 
 import '../features/catalog/catalog_selection_panel.dart';
+import '../features/permissions/current_permission_dialog.dart';
 import 'sql_server_w02_composition.dart';
 
 /// Authenticated session owners supply fresh contexts and retain session
@@ -279,11 +280,41 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
     super.dispose();
   }
 
+  Future<void> _showPermissions() async {
+    final selected = switch ((database, table)) {
+      (_, final tableId?) => SecurityResource(kind: 'table', id: tableId),
+      (final databaseId?, null) => SecurityResource(
+        kind: 'database',
+        id: databaseId,
+      ),
+      _ => SecurityResource(
+        kind: 'source',
+        id: widget.app.generation.sourceId!,
+      ),
+    };
+    setState(releasePreview);
+    final app = widget.app;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => CurrentPermissionDialog(
+        resourceKind: selected.kind,
+        newContext: app.newContext,
+        readReport: (operation) =>
+            app.runtime.readPermissionReport(app.session, selected, operation),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('Data catalog'),
       actions: [
+        IconButton(
+          onPressed: busy ? null : _showPermissions,
+          tooltip: 'Inspect current permissions',
+          icon: const Icon(Icons.verified_user_outlined),
+        ),
         if (widget.app.localImport case final workspace?)
           IconButton(
             tooltip: 'Import local data',

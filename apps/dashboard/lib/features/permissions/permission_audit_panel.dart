@@ -230,6 +230,16 @@ bool _isSafeEvidence(PermissionEvidence item) =>
 bool _reportAuthorizes(PermissionReport report) =>
     report.revision > 0 &&
     report.required.isNotEmpty &&
-    report.evidence.isNotEmpty &&
     report.unknown.isEmpty &&
-    report.required.every((item) => item.state == PermissionState.granted);
+    report.required.every(
+      (item) =>
+          item.state == PermissionState.granted &&
+          report.evidence
+                  .where(
+                    (evidence) =>
+                        evidence.kind == 'grant:${item.operation}' &&
+                        _isSafeEvidence(evidence),
+                  )
+                  .length ==
+              1,
+    );

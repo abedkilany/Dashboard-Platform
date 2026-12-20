@@ -127,6 +127,37 @@ final class SqlServerW02Composition {
       },
       invalidator: permissionInvalidation,
     );
+    final permissionReports = PermissionPortAdapter(
+      connector: connector,
+      profiles: profiles,
+      policies: permissionPolicies,
+      generationForSession: readSessionGeneration,
+      invalidator: permissionInvalidation,
+    );
+
+    Future<EngineResult<PermissionReport>> readPermissionReport(
+      SessionRef session,
+      SecurityResource resource,
+      OperationContext context,
+    ) async {
+      final generation = await readSessionGeneration(session, context);
+      if (generation != null) {
+        final policy = await permissionPolicies.read(
+          profileId: generation.profileId,
+          resource: resource,
+          context: context,
+        );
+        if (policy?.generation == generation) {
+          return permissionReports.evaluate(session, policy!.scope, context);
+        }
+      }
+      return const EngineResult<PermissionReport>.failure(
+        EngineFailure(
+          code: 'permission.audit_unavailable',
+          message: 'The current permission report is unavailable.',
+        ),
+      );
+    }
 
     final catalogAccess = CatalogAccessGuard(
       profiles: profiles,
@@ -328,6 +359,7 @@ final class SqlServerW02Composition {
       connector: connector,
       sessions: sessions,
       permissions: permissions,
+      readPermissionReport: readPermissionReport,
       permissionInvalidation: permissionInvalidation,
       cache: cache,
       tlsConsentDecisions: tlsConsentDecisions,
@@ -395,6 +427,7 @@ final class SqlServerW02Runtime {
     required this.connector,
     required this.sessions,
     required this.permissions,
+    required this.readPermissionReport,
     required this.permissionInvalidation,
     required this.cache,
     required this.tlsConsentDecisions,
@@ -419,6 +452,12 @@ final class SqlServerW02Runtime {
   final SqlServerConnectionClient connector;
   final SqlServerSessionRegistry sessions;
   final PermissionAuthorizationAdapter permissions;
+  final Future<EngineResult<PermissionReport>> Function(
+    SessionRef session,
+    SecurityResource resource,
+    OperationContext context,
+  )
+  readPermissionReport;
   final PermissionStateInvalidator permissionInvalidation;
   final ScopedQueryCache cache;
   final OneAttemptSqlServerTlsConsentSource tlsConsentDecisions;
