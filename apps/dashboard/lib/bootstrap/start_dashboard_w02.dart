@@ -26,6 +26,8 @@ Future<void> startDashboardW02({
   required String? profileId,
   required OperationContext Function() newContext,
   LocalImportHost? localImport,
+  Future<SecretMaterial?> Function(OperationContext context)?
+  readLocalImportKey,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
   final context = newContext();
@@ -37,6 +39,27 @@ Future<void> startDashboardW02({
           appPrivateDirectory: appPrivateDataDirectory,
           authorize: localImport.authorize,
           sourceId: localImport.sourceId,
+          ownerContext: context,
+          readEncryptionKey: readLocalImportKey == null
+              ? null
+              : () async {
+                  final current = newContext();
+                  current.checkActive();
+                  if (current.projectId != context.projectId ||
+                      current.principalId != context.principalId ||
+                      current.roleId != context.roleId ||
+                      !current.sourceScope.contains(localImport.sourceId)) {
+                    return null;
+                  }
+                  final key = await readLocalImportKey(current);
+                  try {
+                    current.checkActive();
+                    return key;
+                  } on Object {
+                    key?.dispose();
+                    rethrow;
+                  }
+                },
         );
   final localWorkspace = importService == null
       ? null

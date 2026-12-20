@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -14,11 +15,28 @@ final class NativeLocalImport {
     required Directory appPrivateDirectory,
     required this.authorize,
     required this.sourceId,
-  }) : _database = NativeLocalDatasetDatabase(appPrivateDirectory);
+    required OperationContext ownerContext,
+    Future<SecretMaterial?> Function()? readEncryptionKey,
+  }) : _database = readEncryptionKey == null
+           ? NativeLocalDatasetDatabase.memory()
+           : NativeLocalDatasetDatabase.encrypted(
+               _projectDirectory(appPrivateDirectory, ownerContext.projectId),
+               readEncryptionKey,
+             ),
+       _inputLimit = readEncryptionKey == null
+           ? 32 * 1024 * 1024
+           : ProjectLocalDatasetStore.maxInputBytes,
+       _owner = (
+         ownerContext.projectId,
+         ownerContext.principalId,
+         ownerContext.roleId,
+       );
 
   final NativeLocalDatasetDatabase _database;
   final AuthorizeLocalDataset authorize;
   final String sourceId;
+  final int _inputLimit;
+  final (String?, String?, String?) _owner;
   final _random = Random.secure();
   Future<LocalDatasetRef?>? _active;
   OperationContext? _activeContext;
@@ -41,6 +59,7 @@ final class NativeLocalImport {
         principalId.isEmpty ||
         roleId == null ||
         roleId.isEmpty ||
+        !_owns(context) ||
         sourceId.isEmpty ||
         !context.sourceScope.contains(sourceId)) {
       throw const LocalDatasetException('scope_denied');
@@ -92,6 +111,7 @@ final class NativeLocalImport {
       format: format,
       sourceId: sourceId,
       context: context,
+      byteLimit: _inputLimit,
     );
   }
 
@@ -104,7 +124,10 @@ final class NativeLocalImport {
     required int limit,
     required OperationContext context,
   }) async {
-    if (_closed || dataset.sourceId != sourceId || _queries.length >= 4)
+    if (_closed ||
+        !_owns(context) ||
+        dataset.sourceId != sourceId ||
+        _queries.length >= 4)
       return _queryDenied;
     final completion = Completer<void>();
     _queries[completion] = context.cancellation;
@@ -152,6 +175,19 @@ final class NativeLocalImport {
       message: 'The current imported source query is unavailable.',
     ),
   );
+
+  bool _owns(OperationContext context) =>
+      (context.projectId, context.principalId, context.roleId) == _owner;
+
+  static Directory _projectDirectory(Directory base, String? projectId) {
+    if (projectId == null || projectId.isEmpty) {
+      throw const LocalDatasetException('scope_denied');
+    }
+    final bytes = utf8.encode(projectId);
+    if (bytes.length > 128) throw const LocalDatasetException('scope_denied');
+    final suffix = base64Url.encode(bytes);
+    return Directory.fromUri(base.absolute.uri.resolve('projects/$suffix/'));
+  }
 
   Future<void> close() async {
     if (_closed) return;

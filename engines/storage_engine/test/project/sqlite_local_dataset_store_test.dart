@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dashboard_storage_engine/storage_engine.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -97,6 +99,31 @@ void main() {
       {'name': 'first', 'amount': 2},
       {'name': 'second', 'amount': 3},
     ]);
+  });
+
+  test('refuses persistent dataset writes without a protected key', () async {
+    final directory = await Directory.systemTemp.createTemp('dataset-key-test');
+    addTearDown(() => directory.delete(recursive: true));
+    final database = NativeLocalDatasetDatabase.encrypted(
+      directory,
+      () async => null,
+    );
+    addTearDown(database.close);
+    final store = SqliteLocalDatasetStore(
+      database: database.port,
+      readInput: input,
+      authorize: (_, _, _, _) async => true,
+    );
+    await expectLater(
+      store.importFile(
+        input: const InputRef('input'),
+        format: LocalImportFormat.json,
+        sourceId: 'source',
+        context: context(),
+      ),
+      throwsA(isA<LocalDatasetException>()),
+    );
+    expect(await directory.list().toList(), isEmpty);
   });
 
   test(
