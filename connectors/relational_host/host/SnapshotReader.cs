@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using MySqlConnector;
 using Npgsql;
 using Oracle.ManagedDataAccess.Client;
@@ -10,13 +11,14 @@ namespace DashboardPlatform.Connectors.RelationalHost;
 
 internal static class SnapshotReader
 {
+    private static readonly Regex DecimalText = new(
+        @"\A-?[0-9]+(?:\.[0-9]+)?\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
     internal static async Task<object> ReadAsync(SnapshotRequest request, CancellationToken cancellation)
     {
         await using var connection = CreateConnection(request);
         await connection.OpenAsync(cancellation);
-        await using var transaction = connection is MySqlConnection mysql
-            ? await mysql.BeginTransactionAsync(IsolationLevel.RepeatableRead, true, cancellation)
-            : await connection.BeginTransactionAsync(cancellation);
+        await using var transaction = await BeginTransactionAsync(connection, cancellation);
         if (connection is not MySqlConnection)
         {
             await using var readOnly = CreateCommand(connection, transaction, request);
@@ -32,7 +34,7 @@ internal static class SnapshotReader
 
         var mysqlDialect = connection is MySqlConnection;
         var table = $"{Quote(request.Schema, mysqlDialect)}.{Quote(request.Table, mysqlDialect)}";
-        var selected = string.Join(", ", request.Columns.Select(name => Quote(name, mysqlDialect)));
+        var selected = string.Join(", ", projection.Select(column => ColumnExpression(column, connection)));
         var order = string.Join(", ", primaryKey.Select(name => Quote(name, mysqlDialect)));
         var count = request.Limit + 1;
         await using var command = CreateCommand(connection, transaction, request);
@@ -65,6 +67,30 @@ internal static class SnapshotReader
         }
         await transaction.RollbackAsync(cancellation);
         return new { columns = projection, rows, partial };
+    }
+
+    private static async Task<DbTransaction> BeginTransactionAsync(
+        DbConnection connection, CancellationToken cancellation)
+    {
+        return connection switch
+        {
+            MySqlConnection mysql => await mysql.BeginTransactionAsync(IsolationLevel.RepeatableRead, true, cancellation),
+            NpgsqlConnection postgres => await postgres.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellation),
+            _ => await connection.BeginTransactionAsync(cancellation),
+        };
+    }
+
+    private static string ColumnExpression(Column column, DbConnection connection)
+    {
+        var name = Quote(column.name, connection is MySqlConnection);
+        // Keep exact numeric precision by requesting the provider's canonical
+        // decimal text, bypassing the CLR decimal precision limit.
+        return (column.logicalType, connection) switch
+        {
+            ("decimal", NpgsqlConnection) => $"CAST({name} AS text)",
+            ("decimal", MySqlConnection) => $"CAST({name} AS CHAR)",
+            _ => name,
+        };
     }
 
     private static DbConnection CreateConnection(SnapshotRequest request)
@@ -141,7 +167,7 @@ internal static class SnapshotReader
             var name = reader.GetString(0);
             var providerType = reader.GetString(1);
             var width = reader.IsDBNull(2) ? 0 : Convert.ToInt64(reader.GetValue(2), CultureInfo.InvariantCulture);
-            var kind = LogicalType(providerType, width, oracle);
+            var kind = LogicalType(providerType, width, connection);
             if (kind != null)
                 result.Add(name, new Column(name, kind, reader.GetString(3) is "YES" or "Y"));
         }
@@ -202,15 +228,22 @@ internal static class SnapshotReader
         return quote + identifier.Replace(quote, quote + quote) + quote;
     }
 
-    private static string? LogicalType(string providerType, long width, bool oracle)
+    private static string? LogicalType(string providerType, long width, DbConnection connection)
     {
         var type = providerType.ToLowerInvariant();
-        if (type.StartsWith("timestamp", StringComparison.Ordinal)) return oracle ? null : "text";
+        if (connection is NpgsqlConnection)
+        {
+            if (type == "timestamp with time zone") return "datetime";
+            if (type == "time without time zone") return "time";
+        }
+        if (type.StartsWith("timestamp", StringComparison.Ordinal))
+            return connection is OracleConnection ? null : "text";
         return type switch
         {
             "smallint" or "integer" or "int" or "bigint" or "tinyint" or "mediumint" => "integer",
             "decimal" or "numeric" or "number" => "decimal",
             "boolean" or "bool" => "boolean",
+            "date" when connection is not OracleConnection => "date",
             "date" or "datetime" => "text",
             "varchar" or "varchar2" or "char" or "character" or "character varying" or "nvarchar2"
                 when width is > 0 and <= 4096 => "text",
@@ -229,6 +262,12 @@ internal static class SnapshotReader
             ("integer", ulong n) when n <= long.MaxValue => Scalar("integer", n.ToString(CultureInfo.InvariantCulture)),
             ("decimal", sbyte or byte or short or ushort or int or uint or long or ulong or decimal) =>
                 Scalar("decimal", Convert.ToDecimal(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)),
+            ("decimal", string number) when number.Length <= 512 && DecimalText.IsMatch(number) => Scalar("decimal", number),
+            ("date", DateOnly date) => Scalar("date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            ("date", DateTime date) => Scalar("date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+            ("datetime", DateTime instant) when instant.Kind == DateTimeKind.Utc =>
+                Scalar("datetime", instant.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture)),
+            ("time", TimeOnly time) => Scalar("time", time.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture)),
             ("text", DateTime date) => Scalar("text", date.ToString("O", CultureInfo.InvariantCulture)),
             ("text", DateTimeOffset instant) => Scalar("text", instant.ToString("O", CultureInfo.InvariantCulture)),
             ("text", DateOnly date) => Scalar("text", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),

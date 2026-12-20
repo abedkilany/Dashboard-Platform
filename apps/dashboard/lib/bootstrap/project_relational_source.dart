@@ -214,6 +214,9 @@ final class ProjectRelationalSource {
                   'decimal',
                   'text',
                   'boolean',
+                  'date',
+                  'datetime',
+                  'time',
                 }.contains(type)) {
           final identity = jsonEncode([
             generation.sourceId,
@@ -261,6 +264,9 @@ final class ProjectRelationalSource {
       DecimalValue() => column.logicalType == 'decimal',
       TextValue() => column.logicalType == 'text',
       BooleanValue() => column.logicalType == 'boolean',
+      DateOnlyValue() => column.logicalType == 'date',
+      DateTimeValue() => column.logicalType == 'datetime',
+      TimeOnlyValue() => column.logicalType == 'time',
       _ => false,
     };
     if (!matches) throw const FormatException('Provider cell kind mismatch.');

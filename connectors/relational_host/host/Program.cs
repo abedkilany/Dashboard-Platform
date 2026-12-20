@@ -71,7 +71,7 @@ internal static class Program
 
         // Keep the private pipe open until the caller tears down the process.
         // An exit notification must not race delivery of the final response.
-        await input.ReadAsync(new byte[1]);
+        await input.ReadAtLeastAsync(new byte[1], 1, throwIfEndOfStream: false);
     }
 
     private static string ReadRequestId(JsonElement root)
