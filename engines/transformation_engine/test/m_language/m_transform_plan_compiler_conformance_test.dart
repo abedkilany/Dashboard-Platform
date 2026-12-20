@@ -266,6 +266,33 @@ void main() {
       );
     });
 
+    test('covers remaining approved F018-F034 single-table forms', () {
+      const cases = <(String, String)>[
+        ('Table.SelectColumns(Source, {"amount"})', 'selectColumns'),
+        ('Table.RenameColumns(Source, {{"amount", "value"}})', 'renameColumns'),
+        ('Table.SelectRows(Source, each [amount] > 0)', 'filterRows'),
+        ('Table.Sort(Source, {{"amount", Order.Descending}})', 'sortRows'),
+        ('Table.SelectRowsWithErrors(Source)', 'selectRowsWithErrors'),
+        ('Table.Profile(Source)', 'profile'),
+      ];
+      final compiler = MTransformPlanCompiler(
+        columnIdsByName: const {'amount': 'amount-id'},
+        logicalTypesByName: const {'amount': 'decimal'},
+      );
+      for (final (expression, operator) in cases) {
+        final source = 'let Output = $expression in Output';
+        final parsed = MParser().parse(source);
+        expect(parsed.isSuccess, isTrue, reason: source);
+        final result = compiler.compile(parsed.query!, revision: 1);
+        expect(
+          result.isSuccess,
+          isTrue,
+          reason: '$source: ${result.diagnostics}',
+        );
+        expect(result.plan!.steps.single.operator, operator, reason: source);
+      }
+    });
+
     test('fails Group when source type binding cannot prove result semantics', () {
       const source =
           'let Output = Table.Group(Source, {"team"}, {{"Total", each List.Sum([amount]), Decimal.Type}}) in Output';
