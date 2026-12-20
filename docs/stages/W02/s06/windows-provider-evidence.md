@@ -42,3 +42,22 @@ Restore verified the dependency inputs. Windows publish output, install
 layout, executable signing, Visual C++ prerequisites, license notice
 assembly, and clean-machine launch still require a built Windows artifact and
 Part B validation. This session did not publish, build, or launch the host.
+
+## Relational snapshot host
+
+The separate Windows x64 snapshot host pins the same SDK and runtime. Its
+resolved dependency graph is stored in
+`connectors/relational_host/host/packages.lock.json`. Windows RID locked
+restore and package advisory listing succeeded. The advisory report returned
+no affected packages on 2026-12-20.
+
+| Package | Resolved version | Distribution evidence |
+| --- | --- | --- |
+| Npgsql | 11.0.0 | PostgreSQL License in NuGet metadata |
+| MySqlConnector | 3.0.0 | MIT in NuGet metadata. The host also uses this driver for MariaDB. |
+| Oracle.ManagedDataAccess.Core | 23.26.401 | Oracle terms in the package's `LICENSE.txt`. Review applicable redistribution terms and assemble notices before including this driver in a release. |
+
+Static analyzer commands for both native projects used
+`dotnet format analyzers <project> --no-restore --verify-no-changes --severity warn`.
+Package resolution and source analysis took place on Linux. Clean Windows
+distribution and connection behavior remain to be verified in Part B.
