@@ -6,6 +6,7 @@ export 'package:dashboard_contracts/dashboard_contracts.dart';
 
 export 'src/charts/chart_data_preparer.dart';
 export 'src/charts/chart_spec.dart';
+export 'src/advanced/offline_region_geometry.dart';
 export 'src/charts/prepared_chart.dart';
 export 'src/format/format_configuration.dart';
 export 'src/format/format_exception.dart';

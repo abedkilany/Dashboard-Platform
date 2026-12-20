@@ -1,4 +1,5 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_visualization_engine/visualization_engine.dart';
 import 'package:flutter/material.dart';
 
 import '../registry/authorized_visual_view.dart';
@@ -6,6 +7,7 @@ import 'advanced_decomposition_tree.dart';
 import 'advanced_visual_painter.dart';
 import 'advanced_visual_presentation_state.dart';
 import 'advanced_visual_tooltip.dart';
+import 'offline_region_map_painter.dart';
 
 /// Advanced visual renderer. The shared view gate revalidates D03 references
 /// before paint and blanks the visual on revocation or expiry.
@@ -169,6 +171,9 @@ final class _AdvancedVisualContent extends StatelessWidget {
         ? seriesLabel
         : '$seriesLabel, ${points.length} data points, ${presentation.state}.';
     final warning = presentation.warningSummary;
+    final regions = kind == 'map'
+        ? points.map((point) => point['region']).whereType<String>().toSet()
+        : const <String>{};
     return Semantics(
       container: true,
       label: accessibleLabel,
@@ -186,14 +191,24 @@ final class _AdvancedVisualContent extends StatelessWidget {
               ),
             ),
           if (kind == 'map')
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 4),
-              child: Text('Coordinate grid; no region geometry or map tiles.'),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                regions.isEmpty
+                    ? 'Coordinate grid'
+                    : OfflineRegionGeometry.attribution,
+              ),
             ),
           SizedBox(
             height: 280,
             child: CustomPaint(
-              painter: AdvancedVisualPainter(
+              painter: regions.isNotEmpty
+                  ? OfflineRegionMapPainter(
+                      regions: regions,
+                      fill: theme.colorScheme.primary,
+                      outline: theme.colorScheme.outline,
+                    )
+                  : AdvancedVisualPainter(
                 kind: kind,
                 points: points,
                 color: theme.colorScheme.primary,

@@ -3,6 +3,7 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'advanced_basic_visual_projector.dart';
 import 'advanced_visual_projection_types.dart';
 import 'decimal_amount.dart';
+import 'offline_region_geometry.dart';
 
 abstract final class AdvancedSpatialVisualProjector {
   static AdvancedProjectionResult scatter(
@@ -113,11 +114,9 @@ abstract final class AdvancedSpatialVisualProjector {
         'Map mode must be coordinates or regions.',
       );
     }
-    if (mapMode == 'regions' || roles.containsKey('region')) {
-      return const AdvancedProjectionFailure(
-        'offlineGeometryUnavailable',
-        'Region maps are blocked until verified offline geometry and attribution are available.',
-      );
+    if (mapMode == 'regions' ||
+        (mapMode == null && roles.containsKey('region'))) {
+      return _regionMap(batch, roles['region']!);
     }
     final points = <Map<String, Object?>>[];
     for (var i = 0; i < batch.rows.length; i++) {
@@ -160,4 +159,26 @@ abstract final class AdvancedSpatialVisualProjector {
     }
     return AdvancedProjectionSuccess(points);
   }
+
+  static AdvancedProjectionResult _regionMap(QueryBatch batch, int regionIndex) {
+    final points = <Map<String, Object?>>[];
+    for (var index = 0; index < batch.rows.length; index++) {
+      final value = batch.rows[index][regionIndex];
+      if (value is! TextValue ||
+          !OfflineRegionGeometry.contains(value.value)) {
+        return const AdvancedProjectionFailure(
+          'unknownGeography',
+          'Region must be a known Natural Earth ADM0_A3 identifier.',
+        );
+      }
+      points.add(<String, Object?>{
+        'category': value.value,
+        'displayValue': value.value,
+        'region': value.value,
+        'sourceRow': index,
+      });
+    }
+    return AdvancedProjectionSuccess(points);
+  }
+
 }
