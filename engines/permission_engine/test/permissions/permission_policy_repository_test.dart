@@ -12,39 +12,44 @@ void main() {
     operations: const <String>['catalog.read', 'preview.read'],
   );
 
-  test('persists/reopens scoped policy and preserves unrelated project data', () async {
-    final storage = PermissionTestStorage(
-      document: permissionTestProject(
-        revision: 4,
-        data: <String, Object?>{'dashboard': <String, Object?>{'name': 'Sales'}},
-      ),
-    );
-    final profiles = PermissionTestProfiles()
-      ..items['profile-1'] = permissionTestProfile();
-    final repository = PermissionPolicyRepository(storage, profiles);
+  test(
+    'persists/reopens scoped policy and preserves unrelated project data',
+    () async {
+      final storage = PermissionTestStorage(
+        document: permissionTestProject(
+          revision: 4,
+          data: <String, Object?>{
+            'dashboard': <String, Object?>{'name': 'Sales'},
+          },
+        ),
+      );
+      final profiles = PermissionTestProfiles()
+        ..items['profile-1'] = permissionTestProfile();
+      final repository = PermissionPolicyRepository(storage, profiles);
 
-    final saved = await repository.write(
-      profileId: 'profile-1',
-      generation: generation,
-      scope: scope,
-      expectedPolicyRevision: null,
-      context: permissionTestContext(),
-    );
-    final reopened = await repository.read(
-      profileId: 'profile-1',
-      resource: scope.resource,
-      context: permissionTestContext(),
-    );
+      final saved = await repository.write(
+        profileId: 'profile-1',
+        generation: generation,
+        scope: scope,
+        expectedPolicyRevision: null,
+        context: permissionTestContext(),
+      );
+      final reopened = await repository.read(
+        profileId: 'profile-1',
+        resource: scope.resource,
+        context: permissionTestContext(),
+      );
 
-    expect(saved.revision, 1);
-    expect(reopened?.revision, 1);
-    expect(reopened?.scope.operations, scope.operations);
-    expect(reopened?.generation, generation);
-    expect(storage.document?.data['dashboard'], <String, Object?>{
-      'name': 'Sales',
-    });
-    expect(storage.document?.revision, 5);
-  });
+      expect(saved.revision, 1);
+      expect(reopened?.revision, 1);
+      expect(reopened?.scope.operations, scope.operations);
+      expect(reopened?.generation, generation);
+      expect(storage.document?.data['dashboard'], <String, Object?>{
+        'name': 'Sales',
+      });
+      expect(storage.document?.revision, 5);
+    },
+  );
 
   test('rejects unknown policy schema and invalid scope', () async {
     final storage = PermissionTestStorage(

@@ -70,11 +70,9 @@ void main() {
       ],
     );
 
-    final result = foldTransformPlan(
-      plan,
-      <String, SchemaSnapshot>{'source-1': schema},
-      context,
-    );
+    final result = foldTransformPlan(plan, <String, SchemaSnapshot>{
+      'source-1': schema,
+    }, context);
     expect(result, isA<EngineSuccess<QueryPlan>>());
     final query = (result as EngineSuccess<QueryPlan>).value;
     expect(query.sourceScopes, <String>['source-1']);
@@ -103,34 +101,38 @@ void main() {
       ],
     );
 
-    final result = foldTransformPlan(
-      plan,
-      <String, SchemaSnapshot>{'source-1': schema},
-      context,
-    );
+    final result = foldTransformPlan(plan, <String, SchemaSnapshot>{
+      'source-1': schema,
+    }, context);
     expect(result, isA<EngineFailed<QueryPlan>>());
-    expect((result as EngineFailed<QueryPlan>).failure.code,
-        'folding.unsupportedSemantics');
+    expect(
+      (result as EngineFailed<QueryPlan>).failure.code,
+      'folding.unsupportedSemantics',
+    );
   });
 
   test('flattens repeated projections into one canonical project node', () {
     final steps = <TransformStep>[];
     for (var index = 0; index < 40; index++) {
-      steps.add(TransformStep.structured(
-        id: 'step-$index',
-        operator: 'selectColumns',
-        inputRefs: <TransformInputRef>[
-          TransformInputRef(
-            kind: index == 0 ? TransformInputKind.source : TransformInputKind.step,
-            id: index == 0 ? 'source-1' : 'step-${index - 1}',
-          ),
-        ],
-        structuredArgs: <String, TransformArgument>{
-          'columnIds': ListTransformArgument(<TransformArgument>[
-            const ScalarTransformArgument(TextValue('column-total')),
-          ]),
-        },
-      ));
+      steps.add(
+        TransformStep.structured(
+          id: 'step-$index',
+          operator: 'selectColumns',
+          inputRefs: <TransformInputRef>[
+            TransformInputRef(
+              kind: index == 0
+                  ? TransformInputKind.source
+                  : TransformInputKind.step,
+              id: index == 0 ? 'source-1' : 'step-${index - 1}',
+            ),
+          ],
+          structuredArgs: <String, TransformArgument>{
+            'columnIds': ListTransformArgument(<TransformArgument>[
+              const ScalarTransformArgument(TextValue('column-total')),
+            ]),
+          },
+        ),
+      );
     }
     final plan = TransformPlan(
       schemaVersion: 2,
@@ -139,11 +141,9 @@ void main() {
       steps: steps,
     );
 
-    final result = foldTransformPlan(
-      plan,
-      <String, SchemaSnapshot>{'source-1': schema},
-      context,
-    );
+    final result = foldTransformPlan(plan, <String, SchemaSnapshot>{
+      'source-1': schema,
+    }, context);
     expect(result, isA<EngineSuccess<QueryPlan>>());
     final query = (result as EngineSuccess<QueryPlan>).value;
     final project = query.ast.fields;
@@ -159,13 +159,14 @@ void main() {
       declaredInputs: const <String>['source-1', 'source-2'],
       steps: const <TransformStep>[],
     );
-    final result = foldTransformPlan(
-      plan,
-      <String, SchemaSnapshot>{'source-1': schema, 'source-2': schema},
-      context,
-    );
+    final result = foldTransformPlan(plan, <String, SchemaSnapshot>{
+      'source-1': schema,
+      'source-2': schema,
+    }, context);
     expect(result, isA<EngineFailed<QueryPlan>>());
-    expect((result as EngineFailed<QueryPlan>).failure.code,
-        'folding.unsupportedPlan');
+    expect(
+      (result as EngineFailed<QueryPlan>).failure.code,
+      'folding.unsupportedPlan',
+    );
   });
 }

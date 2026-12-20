@@ -12,11 +12,17 @@ void main() {
     final original = _plan(nested);
     final frozen = const QueryPlanSnapshot().freeze(original);
     nested['columns'] = <String>['column-forged'];
-    expect(const QueryPlanSnapshot().same(frozen, _plan({
-      'op': 'project',
-      'input': {'op': 'scan', 'tableId': 'table-1'},
-      'columns': ['column-1'],
-    })), isTrue);
+    expect(
+      const QueryPlanSnapshot().same(
+        frozen,
+        _plan({
+          'op': 'project',
+          'input': {'op': 'scan', 'tableId': 'table-1'},
+          'columns': ['column-1'],
+        }),
+      ),
+      isTrue,
+    );
   });
 }
 

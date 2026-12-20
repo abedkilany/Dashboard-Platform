@@ -119,26 +119,24 @@ void main() {
         <TypedValue>[const TextValue('Open')],
       ],
     );
-    QueryBatch replace(TextComparison comparison) =>
-        _value(
-          BasicAdvancedOperators.replaceValue(
-            input,
-            ReplaceValueSpec(
-              columnId: 'status',
-              match: const TextValue('open'),
-              replacement: const TextValue('Closed'),
-              textComparison: comparison,
-            ),
-            _context(),
-          ),
-        );
+    QueryBatch replace(TextComparison comparison) => _value(
+      BasicAdvancedOperators.replaceValue(
+        input,
+        ReplaceValueSpec(
+          columnId: 'status',
+          match: const TextValue('open'),
+          replacement: const TextValue('Closed'),
+          textComparison: comparison,
+        ),
+        _context(),
+      ),
+    );
     expect(
       replace(TextComparison.ordinal).rows.map((row) => row.single).toList(),
       <TypedValue>[const TextValue('OPEN'), const TextValue('Open')],
     );
     expect(
-      replace(TextComparison.caseInsensitive)
-          .rows
+      replace(TextComparison.caseInsensitive).rows
           .map((row) => row.single)
           .toList(),
       <TypedValue>[const TextValue('Closed'), const TextValue('Closed')],

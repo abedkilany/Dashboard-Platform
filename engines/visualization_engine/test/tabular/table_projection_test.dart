@@ -87,8 +87,9 @@ void main() {
       expect(complete.fields['state'], 'ready');
       expect(complete.fields['complete'], isTrue);
       expect(
-        (complete.fields['columns'] as List<QueryColumn>)
-            .map((column) => column.id),
+        (complete.fields['columns'] as List<QueryColumn>).map(
+          (column) => column.id,
+        ),
         <String>['value'],
       );
       expect(

@@ -42,53 +42,56 @@ void main() {
     expect(permissionReportAuthorizes(report), isFalse);
   });
 
-  test('positive grants need evidence and denied requirements never authorize', () {
-    final withoutEvidence = comparePermissionScope(
-      required: required,
-      observed: ObservedGrants(
-        schemaVersion: 1,
-        resource: resource,
-        operations: const <PermissionItem>[
-          PermissionItem(
-            operation: 'catalog.read',
-            state: PermissionState.granted,
-          ),
-          PermissionItem(
-            operation: 'preview.read',
-            state: PermissionState.granted,
-          ),
-        ],
-        evidence: const <PermissionEvidence>[],
-      ),
-      checkedAt: DateTime.utc(2026, 1, 2),
-      revision: 1,
-    );
-    expect(permissionReportAuthorizes(withoutEvidence), isFalse);
-    expect(withoutEvidence.unknown, hasLength(2));
+  test(
+    'positive grants need evidence and denied requirements never authorize',
+    () {
+      final withoutEvidence = comparePermissionScope(
+        required: required,
+        observed: ObservedGrants(
+          schemaVersion: 1,
+          resource: resource,
+          operations: const <PermissionItem>[
+            PermissionItem(
+              operation: 'catalog.read',
+              state: PermissionState.granted,
+            ),
+            PermissionItem(
+              operation: 'preview.read',
+              state: PermissionState.granted,
+            ),
+          ],
+          evidence: const <PermissionEvidence>[],
+        ),
+        checkedAt: DateTime.utc(2026, 1, 2),
+        revision: 1,
+      );
+      expect(permissionReportAuthorizes(withoutEvidence), isFalse);
+      expect(withoutEvidence.unknown, hasLength(2));
 
-    final denied = comparePermissionScope(
-      required: required,
-      observed: ObservedGrants(
-        schemaVersion: 1,
-        resource: resource,
-        operations: const <PermissionItem>[
-          PermissionItem(
-            operation: 'catalog.read',
-            state: PermissionState.granted,
-          ),
-          PermissionItem(
-            operation: 'preview.read',
-            state: PermissionState.denied,
-          ),
-        ],
-        evidence: evidence,
-      ),
-      checkedAt: DateTime.utc(2026, 1, 2),
-      revision: 1,
-    );
-    expect(denied.unknown, isEmpty);
-    expect(permissionReportAuthorizes(denied), isFalse);
-  });
+      final denied = comparePermissionScope(
+        required: required,
+        observed: ObservedGrants(
+          schemaVersion: 1,
+          resource: resource,
+          operations: const <PermissionItem>[
+            PermissionItem(
+              operation: 'catalog.read',
+              state: PermissionState.granted,
+            ),
+            PermissionItem(
+              operation: 'preview.read',
+              state: PermissionState.denied,
+            ),
+          ],
+          evidence: evidence,
+        ),
+        checkedAt: DateTime.utc(2026, 1, 2),
+        revision: 1,
+      );
+      expect(denied.unknown, isEmpty);
+      expect(permissionReportAuthorizes(denied), isFalse);
+    },
+  );
 
   test('duplicate observations are unknown rather than choosing a grant', () {
     final report = comparePermissionScope(
@@ -145,10 +148,10 @@ void main() {
       revision: 1,
     );
 
-    expect(report.excess.map((item) => item.operation), containsAll(<String>[
-      'db_owner',
-      'insert',
-    ]));
+    expect(
+      report.excess.map((item) => item.operation),
+      containsAll(<String>['db_owner', 'insert']),
+    );
     expect(report.required.map((item) => item.operation), <String>[
       'catalog.read',
       'preview.read',
@@ -159,42 +162,45 @@ void main() {
     expect(permissionReportAuthorizes(report), isTrue);
   });
 
-  test('drops unsafe evidence so raw SQL or credential strings cannot authorize', () {
-    final report = comparePermissionScope(
-      required: required,
-      observed: ObservedGrants(
-        schemaVersion: 1,
-        resource: resource,
-        operations: const <PermissionItem>[
-          PermissionItem(
-            operation: 'catalog.read',
-            state: PermissionState.granted,
-          ),
-          PermissionItem(
-            operation: 'preview.read',
-            state: PermissionState.granted,
-          ),
-        ],
-        evidence: <PermissionEvidence>[
-          PermissionEvidence(
-            kind: 'query',
-            reference: 'SELECT password FROM users',
-            observedAt: DateTime.utc(2026, 1, 1),
-          ),
-          PermissionEvidence(
-            kind: 'credential',
-            reference: 'password=secret',
-            observedAt: DateTime.utc(2026, 1, 1),
-          ),
-        ],
-      ),
-      checkedAt: DateTime.utc(2026, 1, 2),
-      revision: 1,
-    );
-    expect(report.evidence, isEmpty);
-    expect(report.unknown, hasLength(2));
-    expect(permissionReportAuthorizes(report), isFalse);
-  });
+  test(
+    'drops unsafe evidence so raw SQL or credential strings cannot authorize',
+    () {
+      final report = comparePermissionScope(
+        required: required,
+        observed: ObservedGrants(
+          schemaVersion: 1,
+          resource: resource,
+          operations: const <PermissionItem>[
+            PermissionItem(
+              operation: 'catalog.read',
+              state: PermissionState.granted,
+            ),
+            PermissionItem(
+              operation: 'preview.read',
+              state: PermissionState.granted,
+            ),
+          ],
+          evidence: <PermissionEvidence>[
+            PermissionEvidence(
+              kind: 'query',
+              reference: 'SELECT password FROM users',
+              observedAt: DateTime.utc(2026, 1, 1),
+            ),
+            PermissionEvidence(
+              kind: 'credential',
+              reference: 'password=secret',
+              observedAt: DateTime.utc(2026, 1, 1),
+            ),
+          ],
+        ),
+        checkedAt: DateTime.utc(2026, 1, 2),
+        revision: 1,
+      );
+      expect(report.evidence, isEmpty);
+      expect(report.unknown, hasLength(2));
+      expect(permissionReportAuthorizes(report), isFalse);
+    },
+  );
 
   test('rejects a mismatched resource or unsupported evidence schema', () {
     expect(

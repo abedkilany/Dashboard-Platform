@@ -350,11 +350,8 @@ void main() {
         QueryColumn(id: 'value', name: 'Value', logicalType: 'decimal'),
       ];
       final inputBindings = const <ColumnId>{'row', 'column', 'value'};
-      QueryBatch inputBatch(List<List<TypedValue>> rows) => QueryBatch(
-        columns: columns,
-        rows: rows,
-        partial: false,
-      );
+      QueryBatch inputBatch(List<List<TypedValue>> rows) =>
+          QueryBatch(columns: columns, rows: rows, partial: false);
       MatrixProjection project(QueryBatch queryBatch) =>
           MatrixProjection.fromBatch(
             batch: queryBatch,

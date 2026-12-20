@@ -5,15 +5,21 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 /// Helper-only result collection; it does not authorize or execute providers.
 final class BoundedQueryCollector {
-  const BoundedQueryCollector({this.defaultTimeout = const Duration(seconds: 30),
-    this.defaultRows = 1000, this.defaultBytes = 2 * 1024 * 1024,
-    this.cancelWait = const Duration(milliseconds: 250)});
+  const BoundedQueryCollector({
+    this.defaultTimeout = const Duration(seconds: 30),
+    this.defaultRows = 1000,
+    this.defaultBytes = 2 * 1024 * 1024,
+    this.cancelWait = const Duration(milliseconds: 250),
+  });
 
   final Duration defaultTimeout;
   final int defaultRows, defaultBytes;
   final Duration cancelWait;
 
-  Future<QueryBatch> collect(Stream<QueryBatch> batches, OperationContext context) async {
+  Future<QueryBatch> collect(
+    Stream<QueryBatch> batches,
+    OperationContext context,
+  ) async {
     final budget = context.budget;
     final maxRows = budget?.maxRows ?? defaultRows;
     final maxBytes = budget?.maxBytes ?? defaultBytes;
@@ -36,16 +42,21 @@ final class BoundedQueryCollector {
         context.checkActive();
         final batch = iterator.current;
         columns ??= batch.columns;
-        if (columns.length != batch.columns.length || !_sameColumns(columns, batch.columns)) {
+        if (columns.length != batch.columns.length ||
+            !_sameColumns(columns, batch.columns)) {
           throw const QueryBoundExceeded('Query batch schema changed.');
         }
         if (!schemaCounted) {
           schemaCounted = true;
           bytes = _schemaSize(batch.columns);
-          if (bytes > maxBytes) throw const QueryBoundExceeded('Query schema exceeded its byte budget.');
+          if (bytes > maxBytes)
+            throw const QueryBoundExceeded(
+              'Query schema exceeded its byte budget.',
+            );
         }
         for (final row in batch.rows) {
-          if (row.length != columns.length) throw const QueryBoundExceeded('Query row shape is invalid.');
+          if (row.length != columns.length)
+            throw const QueryBoundExceeded('Query row shape is invalid.');
           final rowBytes = _rowSize(row);
           if (rows.length + 1 > maxRows || bytes + rowBytes > maxBytes) {
             throw const QueryBoundExceeded('Query result exceeded its budget.');
@@ -54,10 +65,16 @@ final class BoundedQueryCollector {
           bytes += rowBytes;
         }
         for (final warning in batch.warnings) {
-          if (warning.length > 1024) throw const QueryBoundExceeded('Query warning exceeded its byte budget.');
+          if (warning.length > 1024)
+            throw const QueryBoundExceeded(
+              'Query warning exceeded its byte budget.',
+            );
           if (warnings.length < 64) {
             final warningBytes = utf8.encode(warning).length;
-            if (bytes + warningBytes > maxBytes) throw const QueryBoundExceeded('Query result exceeded its byte budget.');
+            if (bytes + warningBytes > maxBytes)
+              throw const QueryBoundExceeded(
+                'Query result exceeded its byte budget.',
+              );
             warnings.add(warning);
             bytes += warningBytes;
           }
@@ -69,10 +86,16 @@ final class BoundedQueryCollector {
       await _cancelWithinBound(iterator);
     }
     context.checkActive();
-    if (watch.elapsed > timeout) throw const QueryBoundExceeded('Query time budget exceeded.');
+    if (watch.elapsed > timeout)
+      throw const QueryBoundExceeded('Query time budget exceeded.');
     final resultColumns = columns ?? const <QueryColumn>[];
-    return QueryBatch(columns: resultColumns, rows: rows, continuation: continuation,
-      partial: partial, warnings: warnings);
+    return QueryBatch(
+      columns: resultColumns,
+      rows: rows,
+      continuation: continuation,
+      partial: partial,
+      warnings: warnings,
+    );
   }
 
   Future<void> _cancelWithinBound(StreamIterator<QueryBatch> iterator) async {
@@ -87,23 +110,40 @@ final class BoundedQueryCollector {
     }
   }
 
-  int _schemaSize(List<QueryColumn> columns) => columns.fold(0, (sum, column) =>
-      sum + 24 + utf8.encode(column.id).length + utf8.encode(column.name).length +
-      utf8.encode(column.logicalType).length);
+  int _schemaSize(List<QueryColumn> columns) => columns.fold(
+    0,
+    (sum, column) =>
+        sum +
+        24 +
+        utf8.encode(column.id).length +
+        utf8.encode(column.name).length +
+        utf8.encode(column.logicalType).length,
+  );
 
-  Future<bool> _moveNextWithinBounds(StreamIterator<QueryBatch> iterator,
-      OperationContext context, Stopwatch watch, Duration timeout) async {
+  Future<bool> _moveNextWithinBounds(
+    StreamIterator<QueryBatch> iterator,
+    OperationContext context,
+    Stopwatch watch,
+    Duration timeout,
+  ) async {
     context.checkActive();
     final queryRemaining = timeout - watch.elapsed;
     if (queryRemaining <= Duration.zero) {
       throw const QueryBoundExceeded('Query time budget exceeded.');
     }
-    final operationRemaining = context.deadlineUtc.difference(DateTime.now().toUtc());
+    final operationRemaining = context.deadlineUtc.difference(
+      DateTime.now().toUtc(),
+    );
     if (operationRemaining <= Duration.zero) context.checkActive();
-    final waitDuration = operationRemaining < queryRemaining ? operationRemaining : queryRemaining;
+    final waitDuration = operationRemaining < queryRemaining
+        ? operationRemaining
+        : queryRemaining;
     final operationDeadlineFirst = operationRemaining <= queryRemaining;
     final interrupted = Completer<void>();
-    void wake() { if (!interrupted.isCompleted) interrupted.complete(); }
+    void wake() {
+      if (!interrupted.isCompleted) interrupted.complete();
+    }
+
     context.cancellation.addListener(wake);
     final timer = Timer(waitDuration, wake);
     try {
@@ -124,8 +164,11 @@ final class BoundedQueryCollector {
   bool _sameColumns(List<QueryColumn> a, List<QueryColumn> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
-      if (a[i].id != b[i].id || a[i].name != b[i].name || a[i].logicalType != b[i].logicalType ||
-          a[i].nullable != b[i].nullable) return false;
+      if (a[i].id != b[i].id ||
+          a[i].name != b[i].name ||
+          a[i].logicalType != b[i].logicalType ||
+          a[i].nullable != b[i].nullable)
+        return false;
     }
     return true;
   }
@@ -139,7 +182,8 @@ final class BoundedQueryCollector {
         IntegerValue(:final value) => 16 + value.toString().length,
         DecimalValue(:final value) => 16 + utf8.encode(value).length,
         TextValue(:final value) => 16 + utf8.encode(value).length,
-        DateTimeValue(:final value) => 16 + utf8.encode(value.toIso8601String()).length,
+        DateTimeValue(:final value) =>
+          16 + utf8.encode(value.toIso8601String()).length,
         DateOnlyValue(:final value) => 16 + utf8.encode(value).length,
         TimeOnlyValue(:final value) => 16 + utf8.encode(value).length,
         BinaryValue(:final value) => 16 + value.length,
@@ -159,12 +203,17 @@ final class QueryBoundExceeded implements Exception {
 /// FIFO, cancellation-aware per-source concurrency admission helper.
 final class PerSourceConcurrencyLimiter {
   PerSourceConcurrencyLimiter({this.maxPerSource = 2}) {
-    if (maxPerSource < 1) throw ArgumentError.value(maxPerSource, 'maxPerSource');
+    if (maxPerSource < 1)
+      throw ArgumentError.value(maxPerSource, 'maxPerSource');
   }
   final int maxPerSource;
   final Map<String, _SourceQueue> _sources = {};
 
-  Future<T> run<T>(String sourceId, OperationContext context, Future<T> Function() action) async {
+  Future<T> run<T>(
+    String sourceId,
+    OperationContext context,
+    Future<T> Function() action,
+  ) async {
     if (sourceId.isEmpty) throw ArgumentError.value(sourceId, 'sourceId');
     final release = await _acquire(sourceId, context);
     try {
@@ -175,7 +224,10 @@ final class PerSourceConcurrencyLimiter {
     }
   }
 
-  Future<void Function()> _acquire(String sourceId, OperationContext context) async {
+  Future<void Function()> _acquire(
+    String sourceId,
+    OperationContext context,
+  ) async {
     context.checkActive();
     final state = _sources.putIfAbsent(sourceId, _SourceQueue.new);
     final capacity = _capacity(context);
@@ -190,6 +242,7 @@ final class PerSourceConcurrencyLimiter {
         waiter.completer.completeError(const OperationCancelled());
       }
     }
+
     context.cancellation.addListener(cancel);
     final remaining = context.deadlineUtc.difference(DateTime.now().toUtc());
     final timer = Timer(remaining.isNegative ? Duration.zero : remaining, () {
@@ -237,7 +290,8 @@ final class PerSourceConcurrencyLimiter {
 
   int _capacity(OperationContext context) {
     final requested = context.budget?.maxConcurrency ?? 2;
-    if (requested < 1) throw const QueryBoundExceeded('Invalid concurrency budget.');
+    if (requested < 1)
+      throw const QueryBoundExceeded('Invalid concurrency budget.');
     return requested < maxPerSource ? requested : maxPerSource;
   }
 }

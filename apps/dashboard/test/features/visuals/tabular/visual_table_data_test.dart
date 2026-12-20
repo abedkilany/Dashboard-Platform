@@ -17,9 +17,11 @@ VisualData _tableData({
     'columns': const <QueryColumn>[
       QueryColumn(id: 'amount', name: 'Amount', logicalType: 'decimal'),
     ],
-    'rows': rows ?? const <List<TypedValue>>[
-      <TypedValue>[DecimalValue('12.5')],
-    ],
+    'rows':
+        rows ??
+        const <List<TypedValue>>[
+          <TypedValue>[DecimalValue('12.5')],
+        ],
     'warnings': const <String>[],
     'wasCapped': state == 'partial',
     'sourcePageCount': 1,

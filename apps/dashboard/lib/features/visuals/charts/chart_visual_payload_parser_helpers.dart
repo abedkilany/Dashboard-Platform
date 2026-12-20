@@ -16,11 +16,13 @@ bool _sameCategoriesAndRows(
 
 ChartVisualSeries _parseSeries(Object? raw, String chartKind) {
   final fields = _map(raw);
-  _expectKeys(
-    fields,
-    const <String>{'id', 'label', 'renderKind', 'axis', 'points'},
-    'chart series',
-  );
+  _expectKeys(fields, const <String>{
+    'id',
+    'label',
+    'renderKind',
+    'axis',
+    'points',
+  }, 'chart series');
   final id = fields['id'];
   final label = fields['label'];
   final renderKind = fields['renderKind'];
@@ -62,11 +64,12 @@ ChartVisualSeries _parseSeries(Object? raw, String chartKind) {
 
 ChartVisualPoint _parsePoint(Object? raw) {
   final fields = _map(raw);
-  _expectKeys(
-    fields,
-    const <String>{'category', 'value', 'displayValue', 'sourceRow'},
-    'chart point',
-  );
+  _expectKeys(fields, const <String>{
+    'category',
+    'value',
+    'displayValue',
+    'sourceRow',
+  }, 'chart point');
   final category = fields['category'];
   final rawValue = fields['value'];
   final displayValue = fields['displayValue'];

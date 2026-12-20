@@ -4,18 +4,9 @@ import 'package:test/test.dart';
 void main() {
   group('chart geometry', () {
     test('normalizes opposite finite extremes without overflow', () {
-      expect(
-        chartUnitFraction(0, minimum: -1e308, maximum: 1e308),
-        0.5,
-      );
-      expect(
-        chartUnitFraction(1e308, minimum: -1e308, maximum: 1e308),
-        1.0,
-      );
-      expect(
-        interpolateChartNumber(-1e308, 1e308, 0.5),
-        0,
-      );
+      expect(chartUnitFraction(0, minimum: -1e308, maximum: 1e308), 0.5);
+      expect(chartUnitFraction(1e308, minimum: -1e308, maximum: 1e308), 1.0);
+      expect(interpolateChartNumber(-1e308, 1e308, 0.5), 0);
     });
 
     test('retains bounded coordinates for negative-only ranges', () {

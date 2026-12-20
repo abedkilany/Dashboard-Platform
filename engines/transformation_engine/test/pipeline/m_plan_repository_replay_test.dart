@@ -71,14 +71,16 @@ void main() {
             nullable: false,
           ),
         ],
-        rows: const [[TextValue('42')]],
+        rows: const [
+          [TextValue('42')],
+        ],
         partial: false,
       ),
       issues: const [],
     );
-    final direct = await engine
-        .evaluateStructuredWithErrors(plan, {'Source': input}, context)
-        .toList();
+    final direct = await engine.evaluateStructuredWithErrors(plan, {
+      'Source': input,
+    }, context).toList();
     final replayed = await engine
         .evaluatePersistedWithErrors(
           repository: repository,
@@ -102,92 +104,102 @@ void main() {
     expect(seenSteps, ['Selected', 'Selected']);
   });
 
-  test('M V2 save, reopen, and replay preserves successful selected rows', () async {
-    final parsed = MParser().parse(
-      'let Selected = Table.SelectColumns(Source, {"amount"}) in Selected',
-    );
-    final plan = MTransformPlanCompiler(
-      columnIdsByName: const {'amount': 'amount-id'},
-    ).compile(parsed.query!, revision: 0).plan!;
-    final repository = ProjectTransformPipelineRepository(
-      storage: ProjectReplayStorage(),
-    );
-    final context = planReplayContext();
-    final saved = await repository.savePipeline(
-      'm-success',
-      plan,
-      null,
-      0,
-      context,
-    );
-    expect(saved, isA<EngineSuccess<StoredTransformPipeline>>());
-    final reopened = await repository.loadPipeline('m-success', context);
-    expect(reopened, isA<EngineSuccess<StoredTransformPipeline>>());
-    final readback = (reopened as EngineSuccess<StoredTransformPipeline>).value;
-    expect(TransformPlanV2Codec.encode(readback.plan),
-        TransformPlanV2Codec.encode(plan));
+  test(
+    'M V2 save, reopen, and replay preserves successful selected rows',
+    () async {
+      final parsed = MParser().parse(
+        'let Selected = Table.SelectColumns(Source, {"amount"}) in Selected',
+      );
+      final plan = MTransformPlanCompiler(
+        columnIdsByName: const {'amount': 'amount-id'},
+      ).compile(parsed.query!, revision: 0).plan!;
+      final repository = ProjectTransformPipelineRepository(
+        storage: ProjectReplayStorage(),
+      );
+      final context = planReplayContext();
+      final saved = await repository.savePipeline(
+        'm-success',
+        plan,
+        null,
+        0,
+        context,
+      );
+      expect(saved, isA<EngineSuccess<StoredTransformPipeline>>());
+      final reopened = await repository.loadPipeline('m-success', context);
+      expect(reopened, isA<EngineSuccess<StoredTransformPipeline>>());
+      final readback =
+          (reopened as EngineSuccess<StoredTransformPipeline>).value;
+      expect(
+        TransformPlanV2Codec.encode(readback.plan),
+        TransformPlanV2Codec.encode(plan),
+      );
 
-    final input = TransformErrorPage(
-      batch: QueryBatch(
-        columns: const [
-          QueryColumn(
-            id: 'amount-id',
-            name: 'amount',
-            logicalType: 'integer',
-            nullable: false,
-          ),
-          QueryColumn(
-            id: 'other-id',
-            name: 'other',
-            logicalType: 'text',
-            nullable: true,
-          ),
-        ],
-        rows: const [
-          [IntegerValue(2), TextValue('x')],
-          [IntegerValue(5), TextValue('y')],
-        ],
-        warnings: const ['source.warning'],
-        partial: false,
-      ),
-      issues: const [],
-    );
-    final engine = StructuredTransformationEngine.withDefaultHandlers();
-    final direct = await engine
-        .evaluateStructuredWithErrors(plan, {'Source': input}, context)
-        .toList();
-    final replayed = await engine
-        .evaluatePersistedWithErrors(
-          repository: repository,
-          pipelineId: 'm-success',
-          expectedRevision: 0,
-          declaredInputs: {'Source': input},
-          context: context,
-        )
-        .toList();
+      final input = TransformErrorPage(
+        batch: QueryBatch(
+          columns: const [
+            QueryColumn(
+              id: 'amount-id',
+              name: 'amount',
+              logicalType: 'integer',
+              nullable: false,
+            ),
+            QueryColumn(
+              id: 'other-id',
+              name: 'other',
+              logicalType: 'text',
+              nullable: true,
+            ),
+          ],
+          rows: const [
+            [IntegerValue(2), TextValue('x')],
+            [IntegerValue(5), TextValue('y')],
+          ],
+          warnings: const ['source.warning'],
+          partial: false,
+        ),
+        issues: const [],
+      );
+      final engine = StructuredTransformationEngine.withDefaultHandlers();
+      final direct = await engine.evaluateStructuredWithErrors(plan, {
+        'Source': input,
+      }, context).toList();
+      final replayed = await engine
+          .evaluatePersistedWithErrors(
+            repository: repository,
+            pipelineId: 'm-success',
+            expectedRevision: 0,
+            declaredInputs: {'Source': input},
+            context: context,
+          )
+          .toList();
 
-    expect(direct.single, isA<EngineSuccess<TransformErrorPage>>());
-    expect(replayed.single, isA<EngineSuccess<TransformErrorPage>>());
-    final directPage = (direct.single as EngineSuccess<TransformErrorPage>).value;
-    final replayedPage =
-        (replayed.single as EngineSuccess<TransformErrorPage>).value;
-    expect(replayedPage.batch.columns.length, directPage.batch.columns.length);
-    expect(replayedPage.batch.columns.single.id, 'amount-id');
-    expect(
-      replayedPage.batch.columns.single.name,
-      directPage.batch.columns.single.name,
-    );
-    expect(
-      replayedPage.batch.columns.single.logicalType,
-      directPage.batch.columns.single.logicalType,
-    );
-    expect(
-      replayedPage.batch.columns.single.nullable,
-      directPage.batch.columns.single.nullable,
-    );
-    expect(replayedPage.batch.rows, directPage.batch.rows);
-    expect(replayedPage.batch.warnings, directPage.batch.warnings);
-    expect(replayedPage.batch.partial, directPage.batch.partial);
-    expect(replayedPage.issues, directPage.issues);
-  });
+      expect(direct.single, isA<EngineSuccess<TransformErrorPage>>());
+      expect(replayed.single, isA<EngineSuccess<TransformErrorPage>>());
+      final directPage =
+          (direct.single as EngineSuccess<TransformErrorPage>).value;
+      final replayedPage =
+          (replayed.single as EngineSuccess<TransformErrorPage>).value;
+      expect(
+        replayedPage.batch.columns.length,
+        directPage.batch.columns.length,
+      );
+      expect(replayedPage.batch.columns.single.id, 'amount-id');
+      expect(
+        replayedPage.batch.columns.single.name,
+        directPage.batch.columns.single.name,
+      );
+      expect(
+        replayedPage.batch.columns.single.logicalType,
+        directPage.batch.columns.single.logicalType,
+      );
+      expect(
+        replayedPage.batch.columns.single.nullable,
+        directPage.batch.columns.single.nullable,
+      );
+      expect(replayedPage.batch.rows, directPage.batch.rows);
+      expect(replayedPage.batch.warnings, directPage.batch.warnings);
+      expect(replayedPage.batch.partial, directPage.batch.partial);
+      expect(replayedPage.issues, directPage.issues);
+    },
+  );
 }

@@ -8,42 +8,45 @@ import '../../lib/src/basic/basic_validation.dart';
 import 'support.dart';
 
 void main() {
-  test('F023 converts strict booleans and offset datetimes, preserving null', () {
-    final input = batch(
-      columns: const <QueryColumn>[
-        QueryColumn(id: 'flag', name: 'Flag', logicalType: 'text'),
-        QueryColumn(id: 'stamp', name: 'Stamp', logicalType: 'text'),
-      ],
-      rows: const <List<TypedValue>>[
-        <TypedValue>[
-          TextValue('false'),
-          TextValue('2024-01-02T03:04:05+02:00'),
+  test(
+    'F023 converts strict booleans and offset datetimes, preserving null',
+    () {
+      final input = batch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'flag', name: 'Flag', logicalType: 'text'),
+          QueryColumn(id: 'stamp', name: 'Stamp', logicalType: 'text'),
         ],
-        <TypedValue>[NullValue(), NullValue()],
-      ],
-    );
-    final output = BasicTypeConversion.convert(
-      input: input,
-      conversions: const <BasicColumnConversion>[
-        BasicColumnConversion(columnId: 'flag', targetType: 'boolean'),
-        BasicColumnConversion(columnId: 'stamp', targetType: 'datetime'),
-      ],
-      context: context(),
-    );
-    expect(
-      output.rows[0][0],
-      isA<BooleanValue>().having((value) => value.value, 'value', false),
-    );
-    expect(
-      output.rows[0][1],
-      isA<DateTimeValue>().having(
-        (value) => value.value,
-        'value',
-        DateTime.utc(2024, 1, 2, 1, 4, 5),
-      ),
-    );
-    expect(output.rows[1], const <TypedValue>[NullValue(), NullValue()]);
-  });
+        rows: const <List<TypedValue>>[
+          <TypedValue>[
+            TextValue('false'),
+            TextValue('2024-01-02T03:04:05+02:00'),
+          ],
+          <TypedValue>[NullValue(), NullValue()],
+        ],
+      );
+      final output = BasicTypeConversion.convert(
+        input: input,
+        conversions: const <BasicColumnConversion>[
+          BasicColumnConversion(columnId: 'flag', targetType: 'boolean'),
+          BasicColumnConversion(columnId: 'stamp', targetType: 'datetime'),
+        ],
+        context: context(),
+      );
+      expect(
+        output.rows[0][0],
+        isA<BooleanValue>().having((value) => value.value, 'value', false),
+      );
+      expect(
+        output.rows[0][1],
+        isA<DateTimeValue>().having(
+          (value) => value.value,
+          'value',
+          DateTime.utc(2024, 1, 2, 1, 4, 5),
+        ),
+      );
+      expect(output.rows[1], const <TypedValue>[NullValue(), NullValue()]);
+    },
+  );
 
   test('F023 rejects malformed boolean literals without coercion', () {
     final input = batch(
@@ -85,7 +88,10 @@ void main() {
       conversions: conversions,
       context: context(),
     );
-    expect(output.columns.map((column) => column.logicalType), ['date', 'time']);
+    expect(output.columns.map((column) => column.logicalType), [
+      'date',
+      'time',
+    ]);
     expect(output.rows.single[0], DateOnlyValue('2024-01-02'));
     expect(output.rows.single[1], TimeOnlyValue('23:59:59.123456789'));
     expect(input.rows.single, const [
@@ -142,7 +148,9 @@ void main() {
       expect(
         () => BasicTypeConversion.convert(
           input: instant,
-          conversions: [BasicColumnConversion(columnId: 'instant', targetType: target)],
+          conversions: [
+            BasicColumnConversion(columnId: 'instant', targetType: target),
+          ],
           context: context(),
         ),
         throwsA(isA<BasicOperatorFailure>()),

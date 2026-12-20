@@ -78,12 +78,15 @@ ResultPageLease visualRegistryLease(
     pageOrdinal: pageOrdinal,
     requestedCursor: requestedCursor,
     page: ErrorAwareResultPage(
-      maskedBatch: batch ??
+      maskedBatch:
+          batch ??
           QueryBatch(
             columns: const <QueryColumn>[
               QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
             ],
-            rows: const <List<TypedValue>>[<TypedValue>[TextValue('North')]],
+            rows: const <List<TypedValue>>[
+              <TypedValue>[TextValue('North')],
+            ],
             partial: false,
           ),
       issues: issues,
@@ -98,7 +101,8 @@ TransformPlanIdentity createTransformIdentity() => TransformPlanIdentity(
   schemaVersion: 2,
 );
 
-final class FakeVisualRegistryResultsPort implements ErrorAwareQueryResultsPort {
+final class FakeVisualRegistryResultsPort
+    implements ErrorAwareQueryResultsPort {
   FakeVisualRegistryResultsPort(this.pages);
   final Map<String, ResultPageLease> pages;
   final Set<String> revoked = <String>{};

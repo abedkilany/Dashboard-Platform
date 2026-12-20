@@ -54,8 +54,14 @@ final class SourcePrivacyPolicyException implements Exception {
 /// revalidated at every materialization, cache, handoff, and view boundary.
 /// The private constructor prevents consumers from manufacturing a success.
 final class AuthorizedPrivacySet {
-  AuthorizedPrivacySet._(this.sources, this.projectId, this.principalId,
-      this.roleId, this.purposeId, this.audienceId);
+  AuthorizedPrivacySet._(
+    this.sources,
+    this.projectId,
+    this.principalId,
+    this.roleId,
+    this.purposeId,
+    this.audienceId,
+  );
 
   final List<SourcePrivacyStamp> sources;
   final String projectId;
@@ -84,8 +90,10 @@ final class SourcePrivacyPolicy {
     }
     final projectId = context.projectId;
     final principalId = context.principalId;
-    if (projectId == null || projectId.isEmpty ||
-        principalId == null || principalId.isEmpty) {
+    if (projectId == null ||
+        projectId.isEmpty ||
+        principalId == null ||
+        principalId.isEmpty) {
       throw const SourcePrivacyPolicyException(
         SourcePrivacyDecisionCode.scopeMismatch,
       );
@@ -113,7 +121,8 @@ final class SourcePrivacyPolicy {
       }
       final generation = prior.generation;
       final sourceId = generation.sourceId!;
-      if (generation.projectId != projectId || !sourceIds.add(sourceId) ||
+      if (generation.projectId != projectId ||
+          !sourceIds.add(sourceId) ||
           !context.sourceScope.contains(sourceId)) {
         throw const SourcePrivacyPolicyException(
           SourcePrivacyDecisionCode.scopeMismatch,
@@ -121,7 +130,8 @@ final class SourcePrivacyPolicy {
       }
       final current = await _authority.resolveCurrent(generation, context);
       context.checkActive();
-      if (current == null || current.generation != generation ||
+      if (current == null ||
+          current.generation != generation ||
           current.label == SourcePrivacyLabel.unknown ||
           current.label != prior.label ||
           current.policyRevision != prior.policyRevision ||
@@ -149,9 +159,11 @@ final class SourcePrivacyPolicy {
         SourcePrivacyDecisionCode.unknownOrCrossLabel,
       );
     }
-    if (refreshed.any((stamp) =>
-        stamp.purposeId != first.purposeId ||
-        stamp.audienceId != first.audienceId)) {
+    if (refreshed.any(
+      (stamp) =>
+          stamp.purposeId != first.purposeId ||
+          stamp.audienceId != first.audienceId,
+    )) {
       throw const SourcePrivacyPolicyException(
         SourcePrivacyDecisionCode.purposeOrAudienceMismatch,
       );
@@ -159,7 +171,10 @@ final class SourcePrivacyPolicy {
 
     for (final stamp in refreshed) {
       context.checkActive();
-      final decision = await _authority.authorizeMaterialization(stamp, context);
+      final decision = await _authority.authorizeMaterialization(
+        stamp,
+        context,
+      );
       context.checkActive();
       if (decision.policyRevision != stamp.policyRevision ||
           decision.evidenceId.isEmpty ||
@@ -176,7 +191,10 @@ final class SourcePrivacyPolicy {
     // label/purpose change during authorization cannot produce a success.
     for (final prior in refreshed) {
       context.checkActive();
-      final current = await _authority.resolveCurrent(prior.generation, context);
+      final current = await _authority.resolveCurrent(
+        prior.generation,
+        context,
+      );
       context.checkActive();
       if (current == null || !_sameEvidence(current, prior)) {
         throw const SourcePrivacyPolicyException(

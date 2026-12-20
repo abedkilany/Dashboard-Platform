@@ -1,10 +1,7 @@
 import 'package:dashboard_transformation_engine/src/m_language/m_parser.dart';
 import 'package:dashboard_transformation_engine/src/m_language/m_transform_plan_compiler.dart';
 
-const leftColumns = {
-  'id': 'left-id',
-  'label': 'left-label-id',
-};
+const leftColumns = {'id': 'left-id', 'label': 'left-label-id'};
 const rightColumns = {
   'rid': 'right-id',
   'value': 'right-value-id',

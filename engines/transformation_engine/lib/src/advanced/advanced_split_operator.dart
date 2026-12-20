@@ -139,10 +139,7 @@ abstract final class SplitAdvancedOperator {
   /// whether overflow exists. When a remainder output is configured, it
   /// reconstructs that suffix directly from the source text instead of
   /// allocating an unbounded list of every split part.
-  static List<String> _boundedSplitParts(
-    String text,
-    SplitColumnSpec spec,
-  ) {
+  static List<String> _boundedSplitParts(String text, SplitColumnSpec spec) {
     final parts = <String>[];
     var cursor = 0;
     for (var index = 0; index <= spec.outputs.length; index++) {
@@ -171,9 +168,6 @@ abstract final class SplitAdvancedOperator {
       if (delimiterIndex < 0) return parts;
       cursor = delimiterIndex + spec.delimiter.length;
     }
-    return <String>[
-      ...parts.take(remainderIndex),
-      text.substring(cursor),
-    ];
+    return <String>[...parts.take(remainderIndex), text.substring(cursor)];
   }
 }

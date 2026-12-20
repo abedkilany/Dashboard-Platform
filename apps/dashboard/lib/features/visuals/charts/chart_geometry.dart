@@ -8,9 +8,7 @@ double chartUnitFraction(
   required double maximum,
 }) {
   if (minimum == maximum) return 0.5;
-  final scale = minimum.abs() > maximum.abs()
-      ? minimum.abs()
-      : maximum.abs();
+  final scale = minimum.abs() > maximum.abs() ? minimum.abs() : maximum.abs();
   if (scale == 0) return 0.5;
   final scaledMinimum = minimum / scale;
   final scaledMaximum = maximum / scale;
@@ -23,5 +21,4 @@ double interpolateChartNumber(
   double minimum,
   double maximum,
   double fraction,
-) =>
-    minimum * (1 - fraction) + maximum * fraction;
+) => minimum * (1 - fraction) + maximum * fraction;

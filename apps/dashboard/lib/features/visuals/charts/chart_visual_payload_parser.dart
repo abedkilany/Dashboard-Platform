@@ -10,18 +10,14 @@ ChartVisualModel parseChartVisualData(VisualSpec spec, VisualData data) {
       data.fields['chartSchema'] != 1) {
     throw const FormatException('unsupported chart schema');
   }
-  _expectKeys(
-    data.fields,
-    const <String>{
-      'chartSchema',
-      'kind',
-      'state',
-      'series',
-      'options',
-      'warnings',
-    },
-    'chart envelope',
-  );
+  _expectKeys(data.fields, const <String>{
+    'chartSchema',
+    'kind',
+    'state',
+    'series',
+    'options',
+    'warnings',
+  }, 'chart envelope');
   final kind = data.fields['kind'];
   final state = data.fields['state'];
   if (kind is! String ||
@@ -76,17 +72,13 @@ ChartVisualModel parseChartVisualData(VisualSpec spec, VisualData data) {
     }
   }
   final options = _map(data.fields['options']);
-  _expectKeys(
-    options,
-    const <String>{
-      'primaryRange',
-      'secondaryRange',
-      'gaugeMinimum',
-      'gaugeMaximum',
-      'gaugeTarget',
-    },
-    'chart options',
-  );
+  _expectKeys(options, const <String>{
+    'primaryRange',
+    'secondaryRange',
+    'gaugeMinimum',
+    'gaugeMaximum',
+    'gaugeTarget',
+  }, 'chart options');
   final primaryRange = _parseRange(options['primaryRange']);
   final secondaryRange = _parseRange(options['secondaryRange']);
   final minimum = _optionalFinite(options['gaugeMinimum']);

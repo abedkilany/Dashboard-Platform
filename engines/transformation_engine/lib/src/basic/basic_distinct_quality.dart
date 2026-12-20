@@ -235,8 +235,7 @@ abstract final class BasicDistinctQuality {
     final scale = parts.fold<int>(0, (s, p) => p.$2 > s ? p.$2 : s);
     final sum = parts.fold<BigInt>(
       BigInt.zero,
-      (total, part) => total +
-          part.$1 * BigInt.from(10).pow(scale - part.$2),
+      (total, part) => total + part.$1 * BigInt.from(10).pow(scale - part.$2),
     );
     const outputScale = 18;
     final numerator = sum * BigInt.from(10).pow(outputScale);
@@ -250,8 +249,11 @@ abstract final class BasicDistinctQuality {
     final negative = quotient.isNegative;
     final digits = quotient.abs().toString().padLeft(outputScale + 1, '0');
     final whole = digits.substring(0, digits.length - outputScale);
-    final fraction = digits.substring(digits.length - outputScale).replaceFirst(RegExp(r'0+$'), '');
-    final text = '${negative ? '-' : ''}$whole${fraction.isEmpty ? '' : '.$fraction'}';
+    final fraction = digits
+        .substring(digits.length - outputScale)
+        .replaceFirst(RegExp(r'0+$'), '');
+    final text =
+        '${negative ? '-' : ''}$whole${fraction.isEmpty ? '' : '.$fraction'}';
     return DecimalValue(text);
   }
 

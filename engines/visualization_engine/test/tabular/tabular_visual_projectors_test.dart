@@ -7,22 +7,21 @@ VisualSpec _spec(
   List<VisualBinding> bindings, {
   Map<String, Object?> style = const <String, Object?>{},
   Map<String, Object?> format = const <String, Object?>{},
-}) =>
-    VisualSpec(
-      id: 'visual',
-      type: type,
-      bindings: bindings,
-      format: FormatSpec(
-        schemaVersion: 1,
-        fields: <String, Object?>{'kind': 'number', ...format},
-      ),
-      style: VisualStyle(schemaVersion: 1, fields: style),
-      interaction: VisualInteraction(
-        schemaVersion: 1,
-        fields: const <String, Object?>{},
-      ),
-      revision: 1,
-    );
+}) => VisualSpec(
+  id: 'visual',
+  type: type,
+  bindings: bindings,
+  format: FormatSpec(
+    schemaVersion: 1,
+    fields: <String, Object?>{'kind': 'number', ...format},
+  ),
+  style: VisualStyle(schemaVersion: 1, fields: style),
+  interaction: VisualInteraction(
+    schemaVersion: 1,
+    fields: const <String, Object?>{},
+  ),
+  revision: 1,
+);
 
 void main() {
   test('table projector emits only bound renderer data', () {
@@ -48,8 +47,9 @@ void main() {
     expect(visual.fields['kind'], 'table');
     expect(visual.fields['state'], 'ready');
     expect(
-      (visual.fields['columns'] as List<QueryColumn>)
-          .map((column) => column.id),
+      (visual.fields['columns'] as List<QueryColumn>).map(
+        (column) => column.id,
+      ),
       <String>['shown'],
     );
     expect(visual.fields['rows'], <List<TypedValue>>[

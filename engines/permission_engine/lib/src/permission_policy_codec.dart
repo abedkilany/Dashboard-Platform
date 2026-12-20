@@ -32,14 +32,16 @@ List<Map<String, Object?>> _readPolicyItems(Map<String, Object?> data) {
         'permission.policy_record_invalid',
       );
     }
-    items.add(raw.map((key, value) {
-      if (key is! String) {
-        throw const PermissionPolicyStorageException(
-          'permission.policy_record_invalid',
-        );
-      }
-      return MapEntry<String, Object?>(key, value);
-    }));
+    items.add(
+      raw.map((key, value) {
+        if (key is! String) {
+          throw const PermissionPolicyStorageException(
+            'permission.policy_record_invalid',
+          );
+        }
+        return MapEntry<String, Object?>(key, value);
+      }),
+    );
   }
   return items;
 }
@@ -62,14 +64,16 @@ StoredPermissionPolicy _decodePolicy(
         'permission.policy_record_invalid',
       );
     }
-    final operations = (item['operations']! as List<Object?>).map((value) {
-      if (value is! String) {
-        throw const PermissionPolicyStorageException(
-          'permission.policy_record_invalid',
-        );
-      }
-      return value;
-    }).toList(growable: false);
+    final operations = (item['operations']! as List<Object?>)
+        .map((value) {
+          if (value is! String) {
+            throw const PermissionPolicyStorageException(
+              'permission.policy_record_invalid',
+            );
+          }
+          return value;
+        })
+        .toList(growable: false);
     final generation = SourceGenerationStamp(
       projectId: projectId,
       profileId: item['profileId']! as String,
@@ -131,8 +135,10 @@ void _validatePolicy(
       scope.resource.kind.trim().isEmpty ||
       scope.resource.id.trim().isEmpty ||
       scope.operations.isEmpty ||
-      scope.operations.any((operation) =>
-          !RegExp(r'^[a-z][a-z0-9_.:-]{0,63}$').hasMatch(operation)) ||
+      scope.operations.any(
+        (operation) =>
+            !RegExp(r'^[a-z][a-z0-9_.:-]{0,63}$').hasMatch(operation),
+      ) ||
       scope.operations.toSet().length != scope.operations.length) {
     throw const PermissionPolicyStorageException('permission.policy_invalid');
   }

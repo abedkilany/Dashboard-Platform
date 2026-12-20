@@ -95,11 +95,15 @@ final class QueryPlanSnapshot {
     DecimalValue(:final value) => {'kind': 'decimal', 'value': value},
     TextValue(:final value) => {'kind': 'text', 'value': value},
     DateTimeValue(:final value) => {
-      'kind': 'datetime', 'value': value.toUtc().toIso8601String(),
+      'kind': 'datetime',
+      'value': value.toUtc().toIso8601String(),
     },
     DateOnlyValue(:final value) => {'kind': 'date', 'value': value},
     TimeOnlyValue(:final value) => {'kind': 'time', 'value': value},
-    BinaryValue(:final value) => {'kind': 'binary', 'value': base64Encode(value)},
+    BinaryValue(:final value) => {
+      'kind': 'binary',
+      'value': base64Encode(value),
+    },
   };
 
   String _canonical(Object? value) {
@@ -111,6 +115,7 @@ final class QueryPlanSnapshot {
       if (item is Iterable) return item.map(normalize).toList();
       return item;
     }
+
     return jsonEncode(normalize(value));
   }
 }
@@ -127,18 +132,23 @@ final class QueryPlanBindingChecks {
     final schema = binding.authority.schema;
     if (page.queryPlanIdentity?.planId != identity.planId ||
         page.queryPlanIdentity?.revision != identity.revision ||
-        page.queryPlanIdentity?.schemaFingerprint != identity.schemaFingerprint ||
+        page.queryPlanIdentity?.schemaFingerprint !=
+            identity.schemaFingerprint ||
         page.intent != ResultReadIntent.query ||
-        page.transformPlanIdentity != null || page.parentResults.isNotEmpty ||
+        page.transformPlanIdentity != null ||
+        page.parentResults.isNotEmpty ||
         page.projectId != context.projectId ||
-        page.principalId != context.principalId || page.roleId != context.roleId ||
+        page.principalId != context.principalId ||
+        page.roleId != context.roleId ||
         page.modelRevision != context.modelRevision ||
         identity.revision != binding.plan.revision ||
         identity.schemaFingerprint != schema.fingerprint ||
         page.authorizedColumnIds.length != binding.plan.projection.length ||
         !page.authorizedColumnIds.containsAll(binding.plan.projection) ||
-        page.schemas.length != 1 || context.sourceScope.length != 1 ||
-        context.sourceScope.single != binding.generation.sourceId) return false;
+        page.schemas.length != 1 ||
+        context.sourceScope.length != 1 ||
+        context.sourceScope.single != binding.generation.sourceId)
+      return false;
     final provenance = page.schemas.single;
     final privacy = binding.authority.privacy;
     return provenance.session.value == binding.session.value &&
@@ -154,16 +164,27 @@ final class QueryPlanBindingChecks {
         provenance.privacy.audienceId == privacy.audienceId &&
         provenance.privacy.evidenceId == privacy.evidenceId &&
         provenance.grants.length == binding.authority.grants.length &&
-        List<bool>.generate(provenance.grants.length, (i) =>
-          provenance.grants[i].value == binding.authority.grants[i].ref.value)
-            .every((same) => same);
+        List<bool>.generate(
+          provenance.grants.length,
+          (i) =>
+              provenance.grants[i].value ==
+              binding.authority.grants[i].ref.value,
+        ).every((same) => same);
   }
 
   bool sameStrings(List<String> left, List<String> right) =>
       left.length == right.length &&
-      List<bool>.generate(left.length, (i) => left[i] == right[i]).every((v) => v);
+      List<bool>.generate(
+        left.length,
+        (i) => left[i] == right[i],
+      ).every((v) => v);
 
-  bool planInScope(QueryPlan plan, List<String> scope, String principal, String? role) =>
+  bool planInScope(
+    QueryPlan plan,
+    List<String> scope,
+    String principal,
+    String? role,
+  ) =>
       plan.sourceScopes.isNotEmpty &&
       plan.sourceScopes.toSet().length == plan.sourceScopes.length &&
       sameStrings(plan.sourceScopes, scope) &&
@@ -172,17 +193,25 @@ final class QueryPlanBindingChecks {
 
   bool singleTableScanProject(QueryPlan plan, String tableId) {
     final root = plan.ast.fields;
-    if (root.length != 3 || root['op'] != 'project' || root['columns'] is! List) {
+    if (root.length != 3 ||
+        root['op'] != 'project' ||
+        root['columns'] is! List) {
       return false;
     }
     final input = root['input'];
-    return input is Map<String, Object?> && input.length == 2 &&
-        input['op'] == 'scan' && input['tableId'] == tableId &&
-        sameStrings((root['columns'] as List).whereType<String>().toList(), plan.projection);
+    return input is Map<String, Object?> &&
+        input.length == 2 &&
+        input['op'] == 'scan' &&
+        input['tableId'] == tableId &&
+        sameStrings(
+          (root['columns'] as List).whereType<String>().toList(),
+          plan.projection,
+        );
   }
 
   bool sameAuthority(CurrentQueryAuthority left, CurrentQueryAuthority right) =>
-      left.session.value == right.session.value && left.generation == right.generation &&
+      left.session.value == right.session.value &&
+      left.generation == right.generation &&
       left.schema.sourceId == right.schema.sourceId &&
       left.schema.databaseId == right.schema.databaseId &&
       left.schema.revision == right.schema.revision &&
@@ -195,27 +224,45 @@ final class QueryPlanBindingChecks {
       left.privacy.purposeId == right.privacy.purposeId &&
       left.privacy.audienceId == right.privacy.audienceId &&
       left.grants.length == right.grants.length &&
-      List<bool>.generate(left.grants.length, (i) =>
-        left.grants[i].ref.value == right.grants[i].ref.value &&
-        left.grants[i].grantRevision == right.grants[i].grantRevision &&
-        left.grants[i].policyRevision == right.grants[i].policyRevision &&
-        left.grants[i].expiresAt == right.grants[i].expiresAt).every((v) => v);
+      List<bool>.generate(
+        left.grants.length,
+        (i) =>
+            left.grants[i].ref.value == right.grants[i].ref.value &&
+            left.grants[i].grantRevision == right.grants[i].grantRevision &&
+            left.grants[i].policyRevision == right.grants[i].policyRevision &&
+            left.grants[i].expiresAt == right.grants[i].expiresAt,
+      ).every((v) => v);
 
-  List<RequiredScope> queryReadScopes(SourceGenerationStamp generation,
-      String databaseId, List<TableId> tables) => [
-    RequiredScope(schemaVersion: 1,
-      resource: SecurityResource(kind: ReadPermissionOperations.sourceResource,
-          id: generation.sourceId!),
-      operations: const [ReadPermissionOperations.catalogRead]),
-    RequiredScope(schemaVersion: 1,
-      resource: SecurityResource(kind: ReadPermissionOperations.databaseResource,
-          id: databaseId),
-      operations: const [ReadPermissionOperations.catalogRead]),
+  List<RequiredScope> queryReadScopes(
+    SourceGenerationStamp generation,
+    String databaseId,
+    List<TableId> tables,
+  ) => [
+    RequiredScope(
+      schemaVersion: 1,
+      resource: SecurityResource(
+        kind: ReadPermissionOperations.sourceResource,
+        id: generation.sourceId!,
+      ),
+      operations: const [ReadPermissionOperations.catalogRead],
+    ),
+    RequiredScope(
+      schemaVersion: 1,
+      resource: SecurityResource(
+        kind: ReadPermissionOperations.databaseResource,
+        id: databaseId,
+      ),
+      operations: const [ReadPermissionOperations.catalogRead],
+    ),
     for (final table in tables)
-      RequiredScope(schemaVersion: 1,
-        resource: SecurityResource(kind: ReadPermissionOperations.tableResource,
-            id: table),
-        operations: const [ReadPermissionOperations.queryRead]),
+      RequiredScope(
+        schemaVersion: 1,
+        resource: SecurityResource(
+          kind: ReadPermissionOperations.tableResource,
+          id: table,
+        ),
+        operations: const [ReadPermissionOperations.queryRead],
+      ),
   ];
 
   bool matchesPlanContext({
@@ -225,8 +272,11 @@ final class QueryPlanBindingChecks {
     required int modelRevision,
     required List<String> sourceScope,
     required OperationContext context,
-  }) => context.projectId == projectId && context.principalId == principalId &&
-      context.roleId == roleId && context.modelRevision == modelRevision &&
+  }) =>
+      context.projectId == projectId &&
+      context.principalId == principalId &&
+      context.roleId == roleId &&
+      context.modelRevision == modelRevision &&
       sameStrings(context.sourceScope, sourceScope);
 }
 
@@ -271,9 +321,14 @@ final class RegisteredQueryPlanEntry {
 
   RegisteredQueryPlanEntry copyWith({RegisteredQueryPlanBinding? binding}) =>
       RegisteredQueryPlanEntry(
-        plan: plan, planIdentity: planIdentity, projectId: projectId,
-        principalId: principalId, roleId: roleId, modelRevision: modelRevision,
-        sourceScope: sourceScope, expiresAt: expiresAt,
+        plan: plan,
+        planIdentity: planIdentity,
+        projectId: projectId,
+        principalId: principalId,
+        roleId: roleId,
+        modelRevision: modelRevision,
+        sourceScope: sourceScope,
+        expiresAt: expiresAt,
         binding: binding ?? this.binding,
       );
 

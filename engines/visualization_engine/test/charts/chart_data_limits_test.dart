@@ -7,8 +7,7 @@ import 'package:test/test.dart';
 QueryBatch _batch({
   required List<QueryColumn> columns,
   required List<List<TypedValue>> rows,
-}) =>
-    QueryBatch(columns: columns, rows: rows, partial: false);
+}) => QueryBatch(columns: columns, rows: rows, partial: false);
 
 void main() {
   const preparer = ChartDataPreparer();

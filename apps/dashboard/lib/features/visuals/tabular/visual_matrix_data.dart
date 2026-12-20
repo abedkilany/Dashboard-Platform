@@ -94,9 +94,12 @@ final class MatrixViewData {
     final aggregation = fields['aggregation'];
     if (grandTotal is! TypedValue ||
         aggregation is! String ||
-        !const <String>{'sum', 'count', 'minimum', 'maximum'}.contains(
-          aggregation,
-        )) {
+        !const <String>{
+          'sum',
+          'count',
+          'minimum',
+          'maximum',
+        }.contains(aggregation)) {
       throw const FormatException('Matrix total or aggregation is invalid.');
     }
     if ((fields['state'] == 'ready' &&

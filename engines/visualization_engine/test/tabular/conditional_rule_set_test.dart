@@ -181,43 +181,43 @@ void main() {
       );
     });
 
-    test('rejects decimal cell values and thresholds beyond the wire bound', () {
-      final tooWide = List<String>.filled(513, '9').join();
-      expect(
-        () => ConditionalRuleSet.fromPayload(
+    test(
+      'rejects decimal cell values and thresholds beyond the wire bound',
+      () {
+        final tooWide = List<String>.filled(513, '9').join();
+        expect(
+          () => ConditionalRuleSet.fromPayload(
+            payload(<Object?>[
+              rule(
+                id: 'too-wide',
+                columnId: 'amount',
+                priority: 0,
+                operator: 'equal',
+                threshold: <String, Object?>{
+                  'type': 'decimal',
+                  'value': tooWide,
+                },
+              ),
+            ]),
+          ),
+          throwsA(isA<ConditionalRuleException>()),
+        );
+        final rules = ConditionalRuleSet.fromPayload(
           payload(<Object?>[
             rule(
-              id: 'too-wide',
+              id: 'bounded',
               columnId: 'amount',
               priority: 0,
               operator: 'equal',
-              threshold: <String, Object?>{
-                'type': 'decimal',
-                'value': tooWide,
-              },
+              threshold: <String, Object?>{'type': 'integer', 'value': 1},
             ),
           ]),
-        ),
-        throwsA(isA<ConditionalRuleException>()),
-      );
-      final rules = ConditionalRuleSet.fromPayload(
-        payload(<Object?>[
-          rule(
-            id: 'bounded',
-            columnId: 'amount',
-            priority: 0,
-            operator: 'equal',
-            threshold: <String, Object?>{
-              'type': 'integer',
-              'value': 1,
-            },
-          ),
-        ]),
-      );
-      expect(
-        () => rules.styleFor('amount', DecimalValue(tooWide)),
-        throwsA(isA<ConditionalRuleException>()),
-      );
-    });
+        );
+        expect(
+          () => rules.styleFor('amount', DecimalValue(tooWide)),
+          throwsA(isA<ConditionalRuleException>()),
+        );
+      },
+    );
   });
 }

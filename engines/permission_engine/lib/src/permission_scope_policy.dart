@@ -84,7 +84,10 @@ bool permissionReportAuthorizes(PermissionReport report) =>
 /// Risk classification for excess grants. This is warning metadata only and
 /// never expands the application's allowed operation set.
 bool isRiskyExcessOperation(String operation) {
-  final normalized = operation.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  final normalized = operation.toLowerCase().replaceAll(
+    RegExp(r'[^a-z0-9]'),
+    '',
+  );
   return const <String>{
     'write',
     'insert',
@@ -129,11 +132,10 @@ List<PermissionEvidence> _safeEvidence(List<PermissionEvidence> source) {
   return List<PermissionEvidence>.unmodifiable(safe);
 }
 
-bool _containsSensitiveMaterial(String value) =>
-    RegExp(
-      r'''(password|passwd|pwd|secret|token|access[_ -]?key|connection[_ -]?string)\s*[:=]|\b(select|insert|update|delete|alter|drop)\b|['"]''',
-      caseSensitive: false,
-    ).hasMatch(value);
+bool _containsSensitiveMaterial(String value) => RegExp(
+  r'''(password|passwd|pwd|secret|token|access[_ -]?key|connection[_ -]?string)\s*[:=]|\b(select|insert|update|delete|alter|drop)\b|['"]''',
+  caseSensitive: false,
+).hasMatch(value);
 
 void _validateScope(RequiredScope scope) {
   if (scope.schemaVersion != 1 ||

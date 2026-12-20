@@ -4,11 +4,19 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'query_cache_authority_revalidator.dart';
 
-export 'query_cache_authority_revalidator.dart' show QueryCacheScope, CurrentQueryCacheAuthority, ResolveCurrentQueryCacheAuthority;
+export 'query_cache_authority_revalidator.dart'
+    show
+        QueryCacheScope,
+        CurrentQueryCacheAuthority,
+        ResolveCurrentQueryCacheAuthority;
 
 final class ScopedCacheEntry {
-  const ScopedCacheEntry({required this.scope, required this.batch,
-    required this.expiresAtUtc, required this.byteSize});
+  const ScopedCacheEntry({
+    required this.scope,
+    required this.batch,
+    required this.expiresAtUtc,
+    required this.byteSize,
+  });
   final QueryCacheScope scope;
   final QueryBatch batch;
   final DateTime expiresAtUtc;
@@ -17,10 +25,16 @@ final class ScopedCacheEntry {
 
 /// Bounded volatile cache. Authorization is supplied and rechecked by caller.
 final class ScopedQueryCache {
-  ScopedQueryCache({this.maxEntries = 128, this.maxBytes = 128 * 1024 * 1024,
-    this.ttl = const Duration(minutes: 5), this.authorization,
-    this.resolveCurrentAuthority}) {
-    if (maxEntries < 1 || maxBytes < 1 || ttl <= Duration.zero ||
+  ScopedQueryCache({
+    this.maxEntries = 128,
+    this.maxBytes = 128 * 1024 * 1024,
+    this.ttl = const Duration(minutes: 5),
+    this.authorization,
+    this.resolveCurrentAuthority,
+  }) {
+    if (maxEntries < 1 ||
+        maxBytes < 1 ||
+        ttl <= Duration.zero ||
         ttl > const Duration(minutes: 5)) {
       throw ArgumentError('Cache bounds must be positive.');
     }
@@ -32,8 +46,10 @@ final class ScopedQueryCache {
   final PermissionAuthorizationPort? authorization;
   final ResolveCurrentQueryCacheAuthority? resolveCurrentAuthority;
   late final CurrentQueryCacheAuthorityVerifier _authorityVerifier =
-      CurrentQueryCacheAuthorityVerifier(authorization: authorization,
-        resolveCurrentAuthority: resolveCurrentAuthority);
+      CurrentQueryCacheAuthorityVerifier(
+        authorization: authorization,
+        resolveCurrentAuthority: resolveCurrentAuthority,
+      );
   final Map<String, ScopedCacheEntry> _entries = {};
   int _bytes = 0;
   int get bytesUsed => _bytes;
@@ -56,14 +72,18 @@ final class ScopedQueryCache {
       throw StateError('Incomplete result pages cannot be cached.');
     }
     final byteSize = _measure(batch);
-    if (batch.rows.length > 1000 || byteSize > 2 * 1024 * 1024 ||
+    if (batch.rows.length > 1000 ||
+        byteSize > 2 * 1024 * 1024 ||
         byteSize > maxBytes) {
       throw StateError('Query result exceeds the configured cache byte cap.');
     }
     final now = (nowUtc ?? DateTime.now()).toUtc();
     _remove(scope.identity);
     _entries[scope.identity] = ScopedCacheEntry(
-      scope: scope, batch: batch, expiresAtUtc: now.add(ttl), byteSize: byteSize,
+      scope: scope,
+      batch: batch,
+      expiresAtUtc: now.add(ttl),
+      byteSize: byteSize,
     );
     _bytes += byteSize;
     while (_entries.length > maxEntries || _bytes > maxBytes) {
@@ -72,16 +92,26 @@ final class ScopedQueryCache {
   }
 
   void invalidateProfile(String projectId, String profileId) {
-    _removeWhere((entry) => entry.scope.projectId == projectId &&
-      entry.scope.profileId == profileId);
+    _removeWhere(
+      (entry) =>
+          entry.scope.projectId == projectId &&
+          entry.scope.profileId == profileId,
+    );
   }
 
   void invalidatePrincipal(String projectId, String principalId) {
-    _removeWhere((entry) => entry.scope.projectId == projectId &&
-      entry.scope.principalId == principalId);
+    _removeWhere(
+      (entry) =>
+          entry.scope.projectId == projectId &&
+          entry.scope.principalId == principalId,
+    );
   }
 
-  void clear() { _entries.clear(); _bytes = 0; }
+  void clear() {
+    _entries.clear();
+    _bytes = 0;
+  }
+
   int get length => _entries.length;
 
   /// Every cache hit resolves exact D02 table grants immediately before
@@ -113,13 +143,17 @@ final class ScopedQueryCache {
   }
 
   int _measure(QueryBatch batch) {
-    if (batch.columns.isEmpty || batch.columns.length > 256 ||
+    if (batch.columns.isEmpty ||
+        batch.columns.length > 256 ||
         batch.rows.length > 1000) {
       throw StateError('Cannot cache a result with an invalid bounded shape.');
     }
     var bytes = 64;
     for (final column in batch.columns) {
-      bytes += 32 + utf8.encode(column.id).length + utf8.encode(column.name).length +
+      bytes +=
+          32 +
+          utf8.encode(column.id).length +
+          utf8.encode(column.name).length +
           utf8.encode(column.logicalType).length;
     }
     for (final row in batch.rows) {
@@ -134,7 +168,8 @@ final class ScopedQueryCache {
           IntegerValue(:final value) => 16 + value.toString().length,
           DecimalValue(:final value) => 16 + utf8.encode(value).length,
           TextValue(:final value) => 16 + utf8.encode(value).length,
-          DateTimeValue(:final value) => 16 + value.toUtc().toIso8601String().length,
+          DateTimeValue(:final value) =>
+            16 + value.toUtc().toIso8601String().length,
           DateOnlyValue(:final value) => 16 + value.length,
           TimeOnlyValue(:final value) => 16 + value.length,
           BinaryValue(:final value) => 16 + value.length,

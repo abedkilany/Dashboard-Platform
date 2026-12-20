@@ -76,13 +76,20 @@ void main() {
       ],
     );
 
-    final fixture = AdvancedVisualFixtureProjector.prepare(spec, input)
-        as EngineSuccess<VisualData>;
-    final prepared = AdvancedVisualProjector.prepareAuthorizedBatch(spec, input)
-        as EngineSuccess<VisualData>;
+    final fixture = AdvancedVisualFixtureProjector.prepare(
+      spec,
+      input,
+    ) as EngineSuccess<VisualData>;
+    final prepared = AdvancedVisualProjector.prepareAuthorizedBatch(
+      spec,
+      input,
+    ) as EngineSuccess<VisualData>;
 
     expect(fixture.value.fields['state'], 'fixture');
     expect(prepared.value.fields['state'], 'ready');
-    expect(prepared.value.fields['customVisual'], spec.style.fields['customVisual']);
+    expect(
+      prepared.value.fields['customVisual'],
+      spec.style.fields['customVisual'],
+    );
   });
 }

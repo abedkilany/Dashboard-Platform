@@ -42,9 +42,7 @@ final class ErrorAwareTransformationAdapter
         maxIssueRecords: maxIssueRecords,
       );
       context.checkActive();
-      return EngineResult<QualityReportResult>.success(
-        _qualityResult(report),
-      );
+      return EngineResult<QualityReportResult>.success(_qualityResult(report));
     } on BasicOperatorFailure catch (failure) {
       return _qualityFailure('transform.${failure.code}');
     } on OperationCancelled {

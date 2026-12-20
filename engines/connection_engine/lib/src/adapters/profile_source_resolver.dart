@@ -56,7 +56,9 @@ final class ProfileSourceResolver {
     }
     if (profileIds.toSet().length != profileIds.length ||
         profileIds.any((id) => id.isEmpty)) {
-      throw const SourceProfileResolutionException('duplicate_or_invalid_profile_id');
+      throw const SourceProfileResolutionException(
+        'duplicate_or_invalid_profile_id',
+      );
     }
     final resolved = <ResolvedSourceProfile>[];
     for (final id in profileIds) {
@@ -70,8 +72,11 @@ final class ProfileSourceResolver {
         throw const SourceProfileResolutionException('profile_scope_mismatch');
       }
       if (!isValidProfileIncarnationId(profile.incarnationId) ||
-          profile.revision < 1 || profile.providerId.isEmpty) {
-        throw const SourceProfileResolutionException('profile_identity_invalid');
+          profile.revision < 1 ||
+          profile.providerId.isEmpty) {
+        throw const SourceProfileResolutionException(
+          'profile_identity_invalid',
+        );
       }
       if (!_supportedProviders.contains(profile.providerId)) {
         throw const SourceProfileResolutionException('provider_unsupported');
@@ -82,16 +87,20 @@ final class ProfileSourceResolver {
         throw const SourceProfileResolutionException('credential_required');
       }
       if (credential != null && credential.providerId != profile.providerId) {
-        throw const SourceProfileResolutionException('credential_provider_mismatch');
+        throw const SourceProfileResolutionException(
+          'credential_provider_mismatch',
+        );
       }
-      resolved.add(ResolvedSourceProfile(
-        projectId: projectId,
-        profileId: profile.id,
-        providerId: profile.providerId,
-        incarnationId: profile.incarnationId,
-        profileRevision: profile.revision,
-        credential: credential,
-      ));
+      resolved.add(
+        ResolvedSourceProfile(
+          projectId: projectId,
+          profileId: profile.id,
+          providerId: profile.providerId,
+          incarnationId: profile.incarnationId,
+          profileRevision: profile.revision,
+          credential: credential,
+        ),
+      );
     }
     return List<ResolvedSourceProfile>.unmodifiable(resolved);
   }
@@ -116,7 +125,9 @@ final class ProfileSourceResolver {
         current.revision != expected.profileRevision ||
         current.credential?.id != expected.credential?.id ||
         current.credential?.providerId != expected.credential?.providerId) {
-      throw const SourceProfileResolutionException('profile_generation_changed');
+      throw const SourceProfileResolutionException(
+        'profile_generation_changed',
+      );
     }
   }
 }

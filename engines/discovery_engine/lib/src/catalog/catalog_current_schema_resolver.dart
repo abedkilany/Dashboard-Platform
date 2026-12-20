@@ -2,8 +2,8 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'catalog_access_guard.dart';
 
-typedef CatalogSchemaPageReader = Future<EngineResult<SchemaSnapshot>>
-    Function({
+typedef CatalogSchemaPageReader =
+    Future<EngineResult<SchemaSnapshot>> Function({
       required String profileId,
       required SourceGenerationStamp generation,
       required SessionRef session,
@@ -110,9 +110,7 @@ final class CatalogCurrentSchemaResolver {
           if (!requested.contains(table.id)) continue;
           if (table.objectKind == SchemaObjectKind.unknown ||
               found.containsKey(table.id)) {
-            return _access.rejected<SchemaSnapshot>(
-              'catalog.response.invalid',
-            );
+            return _access.rejected<SchemaSnapshot>('catalog.response.invalid');
           }
           found[table.id] = table;
         }

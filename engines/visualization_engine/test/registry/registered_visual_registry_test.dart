@@ -26,7 +26,9 @@ void main() {
       modelRevision: 4,
     );
     resultRef = QueryResultRef('0123456789abcdef0123456789abcdef');
-    results = testSupport.FakeVisualRegistryResultsPort(<String, ResultPageLease>{});
+    results = testSupport.FakeVisualRegistryResultsPort(
+      <String, ResultPageLease>{},
+    );
     currentSpecs = <String, VisualSpec>{spec.id: spec};
     registry = RegisteredVisualRegistry(
       resultsPort: results,
@@ -55,49 +57,66 @@ void main() {
     expect(results.resolveCalls, 0);
   });
 
-  test('table registration preserves only the safe masked issue record', () async {
-    results.pages[resultRef.value] = testSupport.visualRegistryLease(
-      resultRef,
-      batch: QueryBatch(
-        columns: const <QueryColumn>[QueryColumn(id: 'label', name: 'Label', logicalType: 'text')],
-        rows: const <List<TypedValue>>[<TypedValue>[NullValue()]],
-        partial: false,
-      ),
-      issues: const <ResultCellIssue>[
-        ResultCellIssue(rowIndex: 0, columnId: 'label', code: 'conversion.invalid'),
-      ],
-    );
+  test(
+    'table registration preserves only the safe masked issue record',
+    () async {
+      results.pages[resultRef.value] = testSupport.visualRegistryLease(
+        resultRef,
+        batch: QueryBatch(
+          columns: const <QueryColumn>[
+            QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
+          ],
+          rows: const <List<TypedValue>>[
+            <TypedValue>[NullValue()],
+          ],
+          partial: false,
+        ),
+        issues: const <ResultCellIssue>[
+          ResultCellIssue(
+            rowIndex: 0,
+            columnId: 'label',
+            code: 'conversion.invalid',
+          ),
+        ],
+      );
 
-    final registered = await registry.prepareRegistered(
-      spec,
-      Stream<QueryResultRef>.value(resultRef),
-      context,
-    );
-    expect(registered, isA<EngineSuccess<RegisteredVisualRef>>());
-    final ref = (registered as EngineSuccess<RegisteredVisualRef>).value;
-    final resolved = await registry.resolveCurrentVisual(ref, context);
-    expect(resolved, isA<EngineSuccess<RegisteredVisualLease>>());
-    final data = (resolved as EngineSuccess<RegisteredVisualLease>).value.data;
-    expect(data.fields['kind'], 'table');
-    expect(data.fields['issues'], hasLength(1));
-    final issue = (data.fields['issues']! as List).single as Map;
-    expect(issue['code'], 'conversion.invalid');
-    expect(issue.containsKey('providerMessage'), isFalse);
-  });
+      final registered = await registry.prepareRegistered(
+        spec,
+        Stream<QueryResultRef>.value(resultRef),
+        context,
+      );
+      expect(registered, isA<EngineSuccess<RegisteredVisualRef>>());
+      final ref = (registered as EngineSuccess<RegisteredVisualRef>).value;
+      final resolved = await registry.resolveCurrentVisual(ref, context);
+      expect(resolved, isA<EngineSuccess<RegisteredVisualLease>>());
+      final data =
+          (resolved as EngineSuccess<RegisteredVisualLease>).value.data;
+      expect(data.fields['kind'], 'table');
+      expect(data.fields['issues'], hasLength(1));
+      final issue = (data.fields['issues']! as List).single as Map;
+      expect(issue['code'], 'conversion.invalid');
+      expect(issue.containsKey('providerMessage'), isFalse);
+    },
+  );
 
-  test('immediately invalidates visuals on an input result revocation', () async {
-    results.pages[resultRef.value] = testSupport.visualRegistryLease(resultRef);
-    final registered = await registry.prepareRegistered(
-      spec,
-      Stream<QueryResultRef>.value(resultRef),
-      context,
-    );
-    final ref = (registered as EngineSuccess<RegisteredVisualRef>).value;
-    results.revoke(resultRef);
-    final resolved = await registry.resolveCurrentVisual(ref, context);
-    expect(resolved, isA<EngineFailed<RegisteredVisualLease>>());
-    expect(results.releasedOwnershipCount, 1);
-  });
+  test(
+    'immediately invalidates visuals on an input result revocation',
+    () async {
+      results.pages[resultRef.value] = testSupport.visualRegistryLease(
+        resultRef,
+      );
+      final registered = await registry.prepareRegistered(
+        spec,
+        Stream<QueryResultRef>.value(resultRef),
+        context,
+      );
+      final ref = (registered as EngineSuccess<RegisteredVisualRef>).value;
+      results.revoke(resultRef);
+      final resolved = await registry.resolveCurrentVisual(ref, context);
+      expect(resolved, isA<EngineFailed<RegisteredVisualLease>>());
+      expect(results.releasedOwnershipCount, 1);
+    },
+  );
 
   test('releasing a visual releases its consumer ownership only', () async {
     results.pages[resultRef.value] = testSupport.visualRegistryLease(resultRef);
@@ -123,7 +142,9 @@ void main() {
         columns: const <QueryColumn>[
           QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
         ],
-        rows: const <List<TypedValue>>[<TypedValue>[TextValue('North')]],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('North')],
+        ],
         continuation: 'opaque-next-page-cursor-001',
         partial: true,
       ),
@@ -135,7 +156,9 @@ void main() {
         columns: const <QueryColumn>[
           QueryColumn(id: 'label', name: 'Label', logicalType: 'text'),
         ],
-        rows: const <List<TypedValue>>[<TypedValue>[TextValue('South')]],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('South')],
+        ],
         partial: false,
       ),
       executionId: 'execution-identity-00000001',
@@ -170,6 +193,4 @@ void main() {
       containsAll(<String>{'column', 'line', 'combo', 'map'}),
     );
   });
-
-
 }

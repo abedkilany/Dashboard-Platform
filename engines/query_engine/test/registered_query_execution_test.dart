@@ -10,24 +10,28 @@ void main() {
   test('executes one bound page and publishes an R2 reference', () async {
     final fixture = await _Fixture.create();
     final results = fixture.results();
-    final issued = await results.executeWithProvenance(
-      fixture.authorized, fixture.context,
-    ).first;
+    final issued = await results
+        .executeWithProvenance(fixture.authorized, fixture.context)
+        .first;
     expect(issued, isA<EngineSuccess<QueryResultRef>>());
     final ref = (issued as EngineSuccess<QueryResultRef>).value;
     final page = await results.resolveCurrentResultPage(ref, fixture.context);
     expect(page, isA<EngineSuccess<ResultPageLease>>());
-    expect((page as EngineSuccess<ResultPageLease>).value.page
-        .requireCleanBatch().rows, hasLength(1));
+    expect(
+      (page as EngineSuccess<ResultPageLease>).value.page
+          .requireCleanBatch()
+          .rows,
+      hasLength(1),
+    );
   });
 
   test('follows provider cursors into one ordered page lease chain', () async {
     final fixture = await _Fixture.create();
     fixture.multiplePages = true;
     final results = fixture.results();
-    final issued = await results.executeWithProvenance(
-      fixture.authorized, fixture.context,
-    ).toList();
+    final issued = await results
+        .executeWithProvenance(fixture.authorized, fixture.context)
+        .toList();
     expect(issued, hasLength(2));
     expect(issued, everyElement(isA<EngineSuccess<QueryResultRef>>()));
     final refs = issued
@@ -36,75 +40,96 @@ void main() {
         .toList();
     final pages = <ResultPageLease>[];
     for (final ref in refs) {
-      final resolved = await results.resolveCurrentResultPage(ref, fixture.context);
+      final resolved = await results.resolveCurrentResultPage(
+        ref,
+        fixture.context,
+      );
       expect(resolved, isA<EngineSuccess<ResultPageLease>>());
       pages.add((resolved as EngineSuccess<ResultPageLease>).value);
     }
     expect(pages[0].pageOrdinal, 0);
     expect(pages[1].pageOrdinal, 1);
     expect(pages[0].executionId, pages[1].executionId);
-    expect(pages[0].page.maskedBatchForErrorAwareProcessing.continuation,
-        pages[1].requestedCursor);
+    expect(
+      pages[0].page.maskedBatchForErrorAwareProcessing.continuation,
+      pages[1].requestedCursor,
+    );
     expect(fixture.providerRequestIds.toSet(), hasLength(2));
     expect(fixture.providerTimeouts.toSet(), hasLength(1));
-    expect(pages.map((page) => page.requestId).toSet(),
-        <String>{fixture.context.requestId});
+    expect(pages.map((page) => page.requestId).toSet(), <String>{
+      fixture.context.requestId,
+    });
   });
 
-  test('rejects authority changed while the provider page is in flight', () async {
-    final fixture = await _Fixture.create();
-    fixture.changePrivacyDuringProviderCall = true;
-    final result = await fixture.results().executeWithProvenance(
-      fixture.authorized, fixture.context,
-    ).first;
-    expect(result, isA<EngineFailed<QueryResultRef>>());
-    expect((result as EngineFailed<QueryResultRef>).failure.code,
-        'query.current_authority_changed');
-  });
+  test(
+    'rejects authority changed while the provider page is in flight',
+    () async {
+      final fixture = await _Fixture.create();
+      fixture.changePrivacyDuringProviderCall = true;
+      final result = await fixture
+          .results()
+          .executeWithProvenance(fixture.authorized, fixture.context)
+          .first;
+      expect(result, isA<EngineFailed<QueryResultRef>>());
+      expect(
+        (result as EngineFailed<QueryResultRef>).failure.code,
+        'query.current_authority_changed',
+      );
+    },
+  );
 
-  test('session invalidation revokes result leases and their plan binding', () async {
-    final fixture = await _Fixture.create();
-    final results = fixture.results();
-    final issuedResult = await results.executeWithProvenance(
-      fixture.authorized, fixture.context,
-    ).first;
-    expect(issuedResult, isA<EngineSuccess<QueryResultRef>>());
-    final issued = issuedResult as EngineSuccess<QueryResultRef>;
-    fixture.planRegistry.invalidateSession(fixture.session, fixture.generation);
-    final invalidated = results.invalidateSession(
-      session: fixture.session,
-      generation: fixture.generation,
-      context: fixture.context,
-    );
-    expect(invalidated, 1);
-    final resolved = await results.resolveCurrentResultPage(
-      issued.value, fixture.context,
-    );
-    expect(resolved, isA<EngineFailed<ResultPageLease>>());
-  });
+  test(
+    'session invalidation revokes result leases and their plan binding',
+    () async {
+      final fixture = await _Fixture.create();
+      final results = fixture.results();
+      final issuedResult = await results
+          .executeWithProvenance(fixture.authorized, fixture.context)
+          .first;
+      expect(issuedResult, isA<EngineSuccess<QueryResultRef>>());
+      final issued = issuedResult as EngineSuccess<QueryResultRef>;
+      fixture.planRegistry.invalidateSession(
+        fixture.session,
+        fixture.generation,
+      );
+      final invalidated = results.invalidateSession(
+        session: fixture.session,
+        generation: fixture.generation,
+        context: fixture.context,
+      );
+      expect(invalidated, 1);
+      final resolved = await results.resolveCurrentResultPage(
+        issued.value,
+        fixture.context,
+      );
+      expect(resolved, isA<EngineFailed<ResultPageLease>>());
+    },
+  );
 }
 
 final class _Fixture {
   _Fixture._(this.context);
 
   static Future<_Fixture> create() async {
-    final fixture = _Fixture._(OperationContext(
-      correlationId: 'query-parent-request',
-      requestId: 'query-parent-request',
-      cancellation: CancellationToken(),
-      deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
-      projectId: 'project-1',
-      principalId: 'principal-1',
-      roleId: 'role-1',
-      sourceScope: const ['source-1'],
-      modelRevision: 8,
-      budget: const ExecutionBudget(
-        maxRows: 25,
-        maxBytes: 256 * 1024,
-        timeout: Duration(seconds: 30),
-        maxConcurrency: 1,
+    final fixture = _Fixture._(
+      OperationContext(
+        correlationId: 'query-parent-request',
+        requestId: 'query-parent-request',
+        cancellation: CancellationToken(),
+        deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+        projectId: 'project-1',
+        principalId: 'principal-1',
+        roleId: 'role-1',
+        sourceScope: const ['source-1'],
+        modelRevision: 8,
+        budget: const ExecutionBudget(
+          maxRows: 25,
+          maxBytes: 256 * 1024,
+          timeout: Duration(seconds: 30),
+          maxConcurrency: 1,
+        ),
       ),
-    ));
+    );
     final initial = await fixture.authorityResolver.authorizeAndResolve(
       session: fixture.session,
       generation: fixture.generation,
@@ -149,8 +174,10 @@ final class _Fixture {
         objectKind: SchemaObjectKind.table,
         columns: [
           SchemaColumn(
-            id: 'column-1', physicalName: 'Id',
-            logicalType: 'integer', nullable: false,
+            id: 'column-1',
+            physicalName: 'Id',
+            logicalType: 'integer',
+            nullable: false,
           ),
         ],
       ),
@@ -163,18 +190,24 @@ final class _Fixture {
   );
   final plan = QueryPlan(
     sourceScopes: const ['source-1'],
-    ast: RelationalQueryAst(schemaVersion: 2, fields: const {
-      'op': 'project',
-      'columns': ['column-1'],
-      'input': {'op': 'scan', 'tableId': 'table-1'},
-    }),
+    ast: RelationalQueryAst(
+      schemaVersion: 2,
+      fields: const {
+        'op': 'project',
+        'columns': ['column-1'],
+        'input': {'op': 'scan', 'tableId': 'table-1'},
+      },
+    ),
     parameterValues: const [],
     projection: const ['column-1'],
     filters: const [],
     aggregates: const [],
     order: const [],
     limit: 4,
-    securityScope: const SecurityScope(principalId: 'principal-1', roleId: 'role-1'),
+    securityScope: const SecurityScope(
+      principalId: 'principal-1',
+      roleId: 'role-1',
+    ),
     revision: 8,
   );
   final scopes = <RequiredScope>[
@@ -206,31 +239,39 @@ final class _Fixture {
     authorize: (plan, context) async => EngineResult.success(plan),
   );
 
-  CurrentQueryAuthorityResolver get authorityResolver => CurrentQueryAuthorityResolver(
-    resolveGeneration: (session, context) async => EngineResult.success(generation),
-    resolveSchema: (session, generation, databaseId, tableIds, context) async =>
-        EngineResult.success(schema),
-    authorization: authorization,
-    resolvePrivacy: (generation, context) async => EngineResult.success(
-      SourcePrivacyStamp(
-        generation: generation,
-        label: SourcePrivacyLabel.internal,
-        policyRevision: 1,
-        labelRevision: 1,
-        purposeId: 'query',
-        audienceId: 'analyst',
-        evidenceId: privacyChanged ? 'changed' : 'stable',
-      ),
-    ),
-  );
+  CurrentQueryAuthorityResolver get authorityResolver =>
+      CurrentQueryAuthorityResolver(
+        resolveGeneration: (session, context) async =>
+            EngineResult.success(generation),
+        resolveSchema: (
+          session,
+          generation,
+          databaseId,
+          tableIds,
+          context,
+        ) async => EngineResult.success(schema),
+        authorization: authorization,
+        resolvePrivacy: (generation, context) async => EngineResult.success(
+          SourcePrivacyStamp(
+            generation: generation,
+            label: SourcePrivacyLabel.internal,
+            policyRevision: 1,
+            labelRevision: 1,
+            purposeId: 'query',
+            audienceId: 'analyst',
+            evidenceId: privacyChanged ? 'changed' : 'stable',
+          ),
+        ),
+      );
 
   RegisteredQueryResults results() {
-    final binder = ProviderExecuteFrameBinder(resolveBinding: (plan, context) =>
-      planRegistry.resolveExecutionBinding(
+    final binder = ProviderExecuteFrameBinder(
+      resolveBinding: (plan, context) => planRegistry.resolveExecutionBinding(
         authorized: plan,
         authorityResolver: authorityResolver,
         context: context,
-      ));
+      ),
+    );
     final execution = RegisteredQueryExecution(
       planRegistry: planRegistry,
       authorityResolver: authorityResolver,
@@ -242,15 +283,21 @@ final class _Fixture {
           // The current privacy resolver changes after frame creation.
           privacyChanged = true;
         }
-        yield EngineResult.success(QueryBatch(
-          columns: [QueryColumn(id: 'column-1', name: 'Id', logicalType: 'integer')],
-          rows: [[IntegerValue(page.cursor == null ? 1 : 2)]],
-          continuation: multiplePages && page.cursor == null
-              ? 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
-              : null,
-          partial: multiplePages && page.cursor == null,
-          warnings: const <String>[],
-        ));
+        yield EngineResult.success(
+          QueryBatch(
+            columns: [
+              QueryColumn(id: 'column-1', name: 'Id', logicalType: 'integer'),
+            ],
+            rows: [
+              [IntegerValue(page.cursor == null ? 1 : 2)],
+            ],
+            continuation: multiplePages && page.cursor == null
+                ? 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+                : null,
+            partial: multiplePages && page.cursor == null,
+            warnings: const <String>[],
+          ),
+        );
       },
     );
     return RegisteredQueryResults(execution: execution);
@@ -264,7 +311,9 @@ final class _Authorization implements PermissionAuthorizationPort {
 
   @override
   Future<EngineResult<PermissionGrantRef>> authorizeRead(
-    SessionRef session, RequiredScope scope, OperationContext context,
+    SessionRef session,
+    RequiredScope scope,
+    OperationContext context,
   ) async {
     final ref = PermissionGrantRef('query-grant-reference-${_next++}');
     _scopes[ref.value] = scope;
@@ -273,22 +322,29 @@ final class _Authorization implements PermissionAuthorizationPort {
 
   @override
   Future<EngineResult<PermissionGrantSnapshot>> resolveCurrentGrant(
-    PermissionGrantRef grant, OperationContext context,
+    PermissionGrantRef grant,
+    OperationContext context,
   ) async {
     final existing = _snapshots[grant.value];
     if (existing != null) return EngineResult.success(existing);
     final scope = _scopes[grant.value];
-    if (scope == null) return EngineResult.failure(const EngineFailure(
-      code: 'test.grant_missing', message: 'Test grant missing.',
-    ));
+    if (scope == null)
+      return EngineResult.failure(
+        const EngineFailure(
+          code: 'test.grant_missing',
+          message: 'Test grant missing.',
+        ),
+      );
     final now = DateTime.now().toUtc();
     final value = PermissionGrantSnapshot(
       ref: grant,
       session: const SessionRef('session-1'),
       generation: const SourceGenerationStamp(
-        projectId: 'project-1', profileId: 'profile-1',
+        projectId: 'project-1',
+        profileId: 'profile-1',
         incarnationId: '0123456789abcdef0123456789abcdef',
-        profileRevision: 1, sourceId: 'source-1',
+        profileRevision: 1,
+        sourceId: 'source-1',
       ),
       principalId: 'principal-1',
       roleId: 'role-1',

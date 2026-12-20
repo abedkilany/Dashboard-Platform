@@ -89,7 +89,10 @@ void main() {
     );
     final result = AdvancedVisualFixtureProjector.prepare(
       spec,
-      batch(<QueryColumn>[column('x', 'decimal'), column('y', 'decimal')], rows),
+      batch(<QueryColumn>[
+        column('x', 'decimal'),
+        column('y', 'decimal'),
+      ], rows),
     );
     final data = (result as EngineSuccess<VisualData>).value;
     final warnings = data.fields['warnings']! as List<String>;
@@ -106,7 +109,10 @@ void main() {
         VisualBinding(role: 'y', columnId: 'y'),
       ],
     );
-    final columns = <QueryColumn>[column('x', 'decimal'), column('y', 'decimal')];
+    final columns = <QueryColumn>[
+      column('x', 'decimal'),
+      column('y', 'decimal'),
+    ];
     const omittedCoordinates = <List<TypedValue>>[
       <TypedValue>[NullValue(), NullValue()],
     ];
@@ -117,7 +123,8 @@ void main() {
     ) as EngineSuccess<VisualData>;
     final completePoints =
         (complete.value.fields['series']! as List<Map<String, Object?>>)
-            .single['points']! as List<Map<String, Object?>>;
+                .single['points']!
+            as List<Map<String, Object?>>;
     expect(complete.value.fields['state'], 'empty');
     expect(completePoints, isEmpty);
     expect(
@@ -130,10 +137,7 @@ void main() {
       batch(columns, omittedCoordinates, partial: true),
     ) as EngineSuccess<VisualData>;
     expect(partial.value.fields['state'], 'partial');
-    expect(
-      partial.value.fields['warnings'],
-      contains(contains('incomplete')),
-    );
+    expect(partial.value.fields['warnings'], contains(contains('incomplete')));
 
     final continued = AdvancedVisualProjector.prepareAuthorizedBatch(
       spec,

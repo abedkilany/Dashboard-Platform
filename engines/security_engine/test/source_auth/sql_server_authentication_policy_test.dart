@@ -30,8 +30,10 @@ void main() {
         requireSavedCredential: true,
       );
       expect(result, isA<SqlServerAuthAllowed>());
-      expect((result as SqlServerAuthAllowed).mode,
-          SqlServerAuthenticationMode.sqlPassword);
+      expect(
+        (result as SqlServerAuthAllowed).mode,
+        SqlServerAuthenticationMode.sqlPassword,
+      );
     });
 
     test('rejects a credential reference from another provider', () {
@@ -50,15 +52,19 @@ void main() {
         requireSavedCredential: true,
       );
       expect(result, isA<SqlServerAuthDenied>());
-      expect((result as SqlServerAuthDenied).code,
-          'credential_reference_mismatch');
+      expect(
+        (result as SqlServerAuthDenied).code,
+        'credential_reference_mismatch',
+      );
     });
 
     test('rejects integrated auth when the host lacks that capability', () {
       final result = policy.validate(
-        _profile(parameters: const {
-          'authMode': TextParameterValue('windowsIntegrated'),
-        }),
+        _profile(
+          parameters: const {
+            'authMode': TextParameterValue('windowsIntegrated'),
+          },
+        ),
         const SqlServerAuthCapability(
           modes: {SqlServerAuthenticationMode.windowsIntegrated},
           windowsIntegratedAvailable: false,
@@ -66,8 +72,10 @@ void main() {
         requireSavedCredential: false,
       );
       expect(result, isA<SqlServerAuthDenied>());
-      expect((result as SqlServerAuthDenied).code,
-          'integrated_auth_unavailable');
+      expect(
+        (result as SqlServerAuthDenied).code,
+        'integrated_auth_unavailable',
+      );
     });
   });
 }

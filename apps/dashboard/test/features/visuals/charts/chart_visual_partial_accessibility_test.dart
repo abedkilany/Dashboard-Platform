@@ -36,40 +36,47 @@ void main() {
   test('chart output remains the frozen V1 shape without selection fields', () {
     final data = fixtures.chartVisualData();
 
-    expect(
-      data.fields.keys.toSet(),
-      <String>{'chartSchema', 'kind', 'state', 'series', 'options', 'warnings'},
-    );
+    expect(data.fields.keys.toSet(), <String>{
+      'chartSchema',
+      'kind',
+      'state',
+      'series',
+      'options',
+      'warnings',
+    });
     expect(data.schemaVersion, 1);
   });
 
-  test('accessible chart summary names visible points and the bounded remainder', () {
-    final points = <Object?>[
-      for (var index = 0; index < 21; index++)
-        fixtures.chartVisualPoint(
-          category: 'C$index',
-          sourceRow: index,
-          value: index.toDouble(),
-          displayValue: index.toString(),
-        ),
-    ];
-    final model = parseChartVisualData(
-      fixtures.chartVisualSpec(),
-      fixtures.chartVisualData(
-        series: <Object?>[
-          fixtures.chartVisualSeries(
-            id: 'value',
-            renderKind: 'line',
-            points: points,
+  test(
+    'accessible chart summary names visible points and the bounded remainder',
+    () {
+      final points = <Object?>[
+        for (var index = 0; index < 21; index++)
+          fixtures.chartVisualPoint(
+            category: 'C$index',
+            sourceRow: index,
+            value: index.toDouble(),
+            displayValue: index.toString(),
           ),
-        ],
-      ),
-    );
+      ];
+      final model = parseChartVisualData(
+        fixtures.chartVisualSpec(),
+        fixtures.chartVisualData(
+          series: <Object?>[
+            fixtures.chartVisualSeries(
+              id: 'value',
+              renderKind: 'line',
+              points: points,
+            ),
+          ],
+        ),
+      );
 
-    expect(model.accessibleSummary, contains('value: C0: 0'));
-    expect(model.accessibleSummary, contains('C19: 19'));
-    expect(model.accessibleSummary, contains('1 additional points'));
-  });
+      expect(model.accessibleSummary, contains('value: C0: 0'));
+      expect(model.accessibleSummary, contains('C19: 19'));
+      expect(model.accessibleSummary, contains('1 additional points'));
+    },
+  );
 
   test('gauge accessibility summary exposes min, max and target', () {
     final model = parseChartVisualData(

@@ -6,7 +6,9 @@ void main() {
   test('snapshots ordered page chains for a declared input', () {
     final result = RegisteredQueryDerivation.snapshotInputs(
       identity: TransformPlanIdentity(
-        pipelineId: 'pipeline-1', revision: 2, schemaVersion: 2,
+        pipelineId: 'pipeline-1',
+        revision: 2,
+        schemaVersion: 2,
       ),
       plan: _plan(),
       declaredInputs: <String, List<QueryResultRef>>{
@@ -18,7 +20,8 @@ void main() {
     );
 
     expect(result, isA<EngineSuccess<Map<String, List<QueryResultRef>>>>());
-    final inputs = (result as EngineSuccess<Map<String, List<QueryResultRef>>>).value;
+    final inputs =
+        (result as EngineSuccess<Map<String, List<QueryResultRef>>>).value;
     expect(inputs['source-1']!.map((ref) => ref.value), <String>[
       'opaque_result_reference_page_001',
       'opaque_result_reference_page_002',

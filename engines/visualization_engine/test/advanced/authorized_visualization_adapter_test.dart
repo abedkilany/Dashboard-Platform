@@ -45,35 +45,33 @@ void main() {
     expect(authority.revalidateCalls, 0);
   });
 
-  test('preserves partial state and withholds publication after revocation', () async {
-    final lease = _lease(
-      ref,
-      partial: true,
-      continuation: 'next-page',
-    );
-    final authority = _FakeResultsPort(
-      <String, QueryResultLease>{ref.value: lease},
-      revokeOnRevalidation: true,
-    );
-    final adapter = AuthorizedVisualizationAdapter.withAdvancedVisuals(
-      resultsPort: authority,
-    );
+  test(
+    'preserves partial state and withholds publication after revocation',
+    () async {
+      final lease = _lease(ref, partial: true, continuation: 'next-page');
+      final authority = _FakeResultsPort(<String, QueryResultLease>{
+        ref.value: lease,
+      }, revokeOnRevalidation: true);
+      final adapter = AuthorizedVisualizationAdapter.withAdvancedVisuals(
+        resultsPort: authority,
+      );
 
-    final result = await adapter.prepareAuthorized(
-      spec,
-      Stream<QueryResultRef>.value(ref),
-      context,
-    );
+      final result = await adapter.prepareAuthorized(
+        spec,
+        Stream<QueryResultRef>.value(ref),
+        context,
+      );
 
-    expect(result, isA<EngineFailed<AuthorizedVisualData>>());
-    expect(authority.revalidateCalls, 1);
-  });
+      expect(result, isA<EngineFailed<AuthorizedVisualData>>());
+      expect(authority.revalidateCalls, 1);
+    },
+  );
 
   test('rejects expired leases and unauthorized visual bindings', () async {
     final expired = _lease(ref, expiresAt: DateTime.now().toUtc());
-    final expiredAuthority = _FakeResultsPort(
-      <String, QueryResultLease>{ref.value: expired},
-    );
+    final expiredAuthority = _FakeResultsPort(<String, QueryResultLease>{
+      ref.value: expired,
+    });
     final adapter = AuthorizedVisualizationAdapter.withAdvancedVisuals(
       resultsPort: expiredAuthority,
     );
@@ -86,17 +84,16 @@ void main() {
     expect(expiredAuthority.revalidateCalls, 0);
 
     final restrictedRef = QueryResultRef('fedcba9876543210');
-    final restrictedAuthority = _FakeResultsPort(
-      <String, QueryResultLease>{
-        restrictedRef.value: _lease(
-          restrictedRef,
-          authorizedColumnIds: const <String>{'category'},
-        ),
-      },
-    );
-    final restrictedAdapter = AuthorizedVisualizationAdapter.withAdvancedVisuals(
-      resultsPort: restrictedAuthority,
-    );
+    final restrictedAuthority = _FakeResultsPort(<String, QueryResultLease>{
+      restrictedRef.value: _lease(
+        restrictedRef,
+        authorizedColumnIds: const <String>{'category'},
+      ),
+    });
+    final restrictedAdapter =
+        AuthorizedVisualizationAdapter.withAdvancedVisuals(
+          resultsPort: restrictedAuthority,
+        );
     final restrictedResult = await restrictedAdapter.prepareAuthorized(
       spec,
       Stream<QueryResultRef>.value(restrictedRef),
@@ -158,7 +155,8 @@ QueryResultLease _lease(
       continuation: continuation,
     ),
     measuredBytes: 64,
-    expiresAt: expiresAt ?? DateTime.now().toUtc().add(const Duration(seconds: 5)),
+    expiresAt:
+        expiresAt ?? DateTime.now().toUtc().add(const Duration(seconds: 5)),
   );
 }
 
@@ -174,8 +172,7 @@ final class _FakeResultsPort implements AuthorizedQueryResultsPort {
   Stream<EngineResult<QueryResultRef>> executeWithProvenance(
     AuthorizedPlan plan,
     OperationContext context,
-  ) =>
-      const Stream<EngineResult<QueryResultRef>>.empty();
+  ) => const Stream<EngineResult<QueryResultRef>>.empty();
 
   @override
   Future<EngineResult<QueryResultLease>> resolveCurrentResult(
@@ -214,6 +211,5 @@ final class _FakeResultsPort implements AuthorizedQueryResultsPort {
   Future<EngineResult<void>> releaseResult(
     QueryResultRef ref,
     OperationContext context,
-  ) async =>
-      const EngineResult<void>.success(null);
+  ) async => const EngineResult<void>.success(null);
 }

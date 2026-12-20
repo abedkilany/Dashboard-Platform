@@ -17,15 +17,16 @@ typedef IssueCatalogPreview = Future<EngineResult<AuthorizedPlan>> Function({
   required OperationContext context,
 });
 
-typedef AuthorizeCatalogPreview = Future<EngineResult<AuthorizedPlan>> Function({
-  required SessionRef session,
-  required SourceGenerationStamp generation,
-  required DatabaseId databaseId,
-  required TableId tableId,
-  required Projection projection,
-  required PageRequest page,
-  required OperationContext context,
-});
+typedef AuthorizeCatalogPreview =
+    Future<EngineResult<AuthorizedPlan>> Function({
+      required SessionRef session,
+      required SourceGenerationStamp generation,
+      required DatabaseId databaseId,
+      required TableId tableId,
+      required Projection projection,
+      required PageRequest page,
+      required OperationContext context,
+    });
 
 /// B02's fail-closed catalog preview binder. It resolves source/database/table
 /// catalog and preview grants independently, validates an exact complete schema
@@ -56,13 +57,20 @@ final class CatalogPreviewPlanAuthorizer {
       final sourceId = generation.sourceId;
       final principalId = context.principalId;
       final pageLimit = page.limit;
-      if (sourceId == null || sourceId.isEmpty ||
+      if (sourceId == null ||
+          sourceId.isEmpty ||
           generation.projectId != context.projectId ||
-          context.sourceScope.length != 1 || context.sourceScope.single != sourceId ||
-          principalId == null || principalId.isEmpty ||
-          context.modelRevision == null || context.modelRevision! < 0 ||
-          pageLimit < 1 || pageLimit > 1000 || page.cursor != null ||
-          projection.schemaVersion != 2 || projection.columns.isEmpty ||
+          context.sourceScope.length != 1 ||
+          context.sourceScope.single != sourceId ||
+          principalId == null ||
+          principalId.isEmpty ||
+          context.modelRevision == null ||
+          context.modelRevision! < 0 ||
+          pageLimit < 1 ||
+          pageLimit > 1000 ||
+          page.cursor != null ||
+          projection.schemaVersion != 2 ||
+          projection.columns.isEmpty ||
           projection.columns.length > 256 ||
           projection.columns.toSet().length != projection.columns.length) {
         return _denied('preview.request_invalid');
@@ -101,11 +109,14 @@ final class CatalogPreviewPlanAuthorizer {
       final authority = resolved.value;
       final schema = authority.schema;
       if (authority.session.value != session.value ||
-          authority.generation != generation || schema.sourceId != sourceId ||
-          schema.databaseId != databaseId || schema.schemaVersion != 2 ||
+          authority.generation != generation ||
+          schema.sourceId != sourceId ||
+          schema.databaseId != databaseId ||
+          schema.schemaVersion != 2 ||
           schema.fingerprint != projection.schemaFingerprint ||
           schema.visibility == SchemaVisibility.unknown ||
-          schema.nextCursor != null || schema.tables.length != 1 ||
+          schema.nextCursor != null ||
+          schema.tables.length != 1 ||
           schema.tables.single.id != tableId ||
           schema.tables.single.objectKind != SchemaObjectKind.table) {
         return _denied('preview.schema_unavailable');
@@ -119,7 +130,8 @@ final class CatalogPreviewPlanAuthorizer {
         return _denied('preview.projection_invalid');
       }
       final budget = context.budget;
-      if (budget != null && (budget.maxRows < 1 || pageLimit > budget.maxRows)) {
+      if (budget != null &&
+          (budget.maxRows < 1 || pageLimit > budget.maxRows)) {
         return _denied('preview.budget_exceeded');
       }
 
@@ -165,8 +177,10 @@ final class CatalogPreviewPlanAuthorizer {
   }
 
   EngineResult<AuthorizedPlan> _denied(String code) =>
-      EngineResult<AuthorizedPlan>.failure(EngineFailure(
-        code: code,
-        message: 'Catalog preview authorization is unavailable.',
-      ));
+      EngineResult<AuthorizedPlan>.failure(
+        EngineFailure(
+          code: code,
+          message: 'Catalog preview authorization is unavailable.',
+        ),
+      );
 }

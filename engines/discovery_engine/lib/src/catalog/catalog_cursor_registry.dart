@@ -31,8 +31,9 @@ final class CatalogCursorBinding {
         generation.profileRevision < 1 ||
         (generation.sourceId?.isEmpty ?? true) ||
         this.resources.isEmpty ||
-        this.resources.any((resource) =>
-            resource.kind.isEmpty || resource.id.isEmpty) ||
+        this.resources.any(
+          (resource) => resource.kind.isEmpty || resource.id.isEmpty,
+        ) ||
         operation.isEmpty ||
         purpose.isEmpty ||
         pageLimit < 1 ||

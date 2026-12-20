@@ -3,17 +3,25 @@ import 'package:dashboard_query_engine/src/current_transform_pipeline_resolver.d
 import 'package:test/test.dart';
 
 void main() {
-  test('returns only the repository stored V2 plan with current identity', () async {
-    final stored = _stored();
-    final resolver = RepositoryCurrentTransformPipelineResolver(
-      repository: _Repository(stored),
-    );
-    final result = await resolver.resolve(
-      'pipeline-1', expectedRevision: 4, context: _context(),
-    );
-    expect(result, isA<EngineSuccess<StoredTransformPipeline>>());
-    expect((result as EngineSuccess<StoredTransformPipeline>).value, same(stored));
-  });
+  test(
+    'returns only the repository stored V2 plan with current identity',
+    () async {
+      final stored = _stored();
+      final resolver = RepositoryCurrentTransformPipelineResolver(
+        repository: _Repository(stored),
+      );
+      final result = await resolver.resolve(
+        'pipeline-1',
+        expectedRevision: 4,
+        context: _context(),
+      );
+      expect(result, isA<EngineSuccess<StoredTransformPipeline>>());
+      expect(
+        (result as EngineSuccess<StoredTransformPipeline>).value,
+        same(stored),
+      );
+    },
+  );
 
   test('denies wrong project, key, schema, or revision', () async {
     final stored = _stored();
@@ -26,7 +34,9 @@ void main() {
       ('pipeline-1', 4, _context(projectId: 'other-project')),
     ]) {
       final result = await resolver.resolve(
-        input.$1, expectedRevision: input.$2, context: input.$3,
+        input.$1,
+        expectedRevision: input.$2,
+        context: input.$3,
       );
       expect(result, isA<EngineFailed<StoredTransformPipeline>>());
     }
@@ -43,8 +53,12 @@ StoredTransformPipeline _stored() => StoredTransformPipeline(
     declaredInputs: const ['source-1'],
     steps: [
       TransformStep.structured(
-        id: 'step-1', operator: 'select', structuredArgs: const {},
-        inputRefs: const [TransformInputRef(kind: TransformInputKind.source, id: 'source-1')],
+        id: 'step-1',
+        operator: 'select',
+        structuredArgs: const {},
+        inputRefs: const [
+          TransformInputRef(kind: TransformInputKind.source, id: 'source-1'),
+        ],
       ),
     ],
   ),
@@ -66,12 +80,16 @@ final class _Repository implements TransformPipelineRepositoryPort {
 
   @override
   Future<EngineResult<StoredTransformPipeline>> loadPipeline(
-    String pipelineId, OperationContext context,
+    String pipelineId,
+    OperationContext context,
   ) async => EngineResult.success(stored);
 
   @override
   Future<EngineResult<StoredTransformPipeline>> savePipeline(
-    String pipelineId, TransformPlan plan, int? expectedPipelineRevision,
-    int expectedProjectRevision, OperationContext context,
+    String pipelineId,
+    TransformPlan plan,
+    int? expectedPipelineRevision,
+    int expectedProjectRevision,
+    OperationContext context,
   ) async => EngineResult.success(stored);
 }

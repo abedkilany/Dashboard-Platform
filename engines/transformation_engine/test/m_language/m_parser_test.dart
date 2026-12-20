@@ -111,10 +111,7 @@ in
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'syntax.expectedToken');
-      expect(
-        result.diagnostics.single.span.startOffset,
-        source.indexOf('('),
-      );
+      expect(result.diagnostics.single.span.startOffset, source.indexOf('('));
       expect(result.diagnostics.single.span.line, 1);
       expect(result.diagnostics.single.span.column, greaterThan(1));
     });

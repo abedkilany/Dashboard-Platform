@@ -9,11 +9,7 @@ double advancedVisualUnitFraction(
 }) {
   if (!value.isFinite || !minimum.isFinite || !maximum.isFinite) return .5;
   if (minimum == maximum) return .5;
-  final fraction = chartUnitFraction(
-    value,
-    minimum: minimum,
-    maximum: maximum,
-  );
+  final fraction = chartUnitFraction(value, minimum: minimum, maximum: maximum);
   if (!fraction.isFinite) return .5;
   return fraction.clamp(0.0, 1.0).toDouble();
 }

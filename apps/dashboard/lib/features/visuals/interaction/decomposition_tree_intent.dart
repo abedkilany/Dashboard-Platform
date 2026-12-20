@@ -15,9 +15,12 @@ abstract final class VisualSelectionIntent {
     final nodeKey = fields['nodeKey'];
     if (visualId.isEmpty ||
         intent.schemaVersion != 1 ||
-        fields.keys.toSet().difference(
-          const <String>{'intent', 'visualId', 'nodeKey', 'filters'},
-        ).isNotEmpty ||
+        fields.keys.toSet().difference(const <String>{
+          'intent',
+          'visualId',
+          'nodeKey',
+          'filters',
+        }).isNotEmpty ||
         fields.length != 4 ||
         fields['intent'] != 'visualSelection' ||
         fields['visualId'] != visualId ||
@@ -33,9 +36,11 @@ abstract final class VisualSelectionIntent {
     final columns = <String>{};
     for (final filter in filters) {
       if (filter is! Map ||
-          filter.keys.toSet().difference(
-            const <String>{'columnId', 'operator', 'value'},
-          ).isNotEmpty ||
+          filter.keys.toSet().difference(const <String>{
+            'columnId',
+            'operator',
+            'value',
+          }).isNotEmpty ||
           filter.length != 3 ||
           filter['columnId'] is! String ||
           (filter['columnId'] as String).isEmpty ||

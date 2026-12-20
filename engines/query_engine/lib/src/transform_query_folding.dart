@@ -19,30 +19,34 @@ final class _TransformQueryFolding {
   ) {
     try {
       context.checkActive();
-      if (plan.schemaVersion != 2 || plan.steps.length > 64 ||
-          plan.declaredInputs.length != 1 || declaredInputSchemas.length != 1) {
+      if (plan.schemaVersion != 2 ||
+          plan.steps.length > 64 ||
+          plan.declaredInputs.length != 1 ||
+          declaredInputSchemas.length != 1) {
         return _failure('folding.unsupportedPlan');
       }
       final sourceId = plan.declaredInputs.single;
       final schema = declaredInputSchemas[sourceId];
-      if (schema == null || schema.sourceId != sourceId ||
-          context.sourceScope.length != 1 || context.sourceScope.single != sourceId ||
-          schema.schemaVersion != 2 || schema.fingerprint.isEmpty ||
-          schema.tables.length != 1 || schema.nextCursor != null) {
+      if (schema == null ||
+          schema.sourceId != sourceId ||
+          context.sourceScope.length != 1 ||
+          context.sourceScope.single != sourceId ||
+          schema.schemaVersion != 2 ||
+          schema.fingerprint.isEmpty ||
+          schema.tables.length != 1 ||
+          schema.nextCursor != null) {
         return _failure('folding.schemaUnavailable');
       }
       final table = schema.tables.single;
       final columns = table.columns;
-      if (columns.isEmpty || columns.length > 256 ||
+      if (columns.isEmpty ||
+          columns.length > 256 ||
           columns.map((column) => column.id).toSet().length != columns.length) {
         return _failure('folding.schemaUnavailable');
       }
 
       var projection = columns.map((column) => column.id).toList();
-      final scan = <String, Object?>{
-        'op': 'scan',
-        'tableId': table.id,
-      };
+      final scan = <String, Object?>{'op': 'scan', 'tableId': table.id};
       final knownSteps = <String>{};
       var currentInputId = sourceId;
       var cumulativeProjectionWork = 0;
@@ -52,7 +56,8 @@ final class _TransformQueryFolding {
           return _failure('folding.unsupportedSemantics');
         }
         final input = step.inputRefs.single;
-        final inputIsCurrent = input.id == currentInputId &&
+        final inputIsCurrent =
+            input.id == currentInputId &&
             (input.kind == TransformInputKind.source
                 ? knownSteps.isEmpty
                 : knownSteps.contains(input.id));
@@ -65,15 +70,21 @@ final class _TransformQueryFolding {
             step.structuredArgs['columnIds'] is! ListTransformArgument) {
           return _failure('folding.unsupportedSemantics');
         }
-        final rawColumns = (step.structuredArgs['columnIds']!
-                as ListTransformArgument).values;
-        if (rawColumns.isEmpty || rawColumns.length > 256 ||
-            rawColumns.any((value) => value is! ScalarTransformArgument ||
-                value.value is! TextValue)) {
+        final rawColumns =
+            (step.structuredArgs['columnIds']! as ListTransformArgument).values;
+        if (rawColumns.isEmpty ||
+            rawColumns.length > 256 ||
+            rawColumns.any(
+              (value) =>
+                  value is! ScalarTransformArgument ||
+                  value.value is! TextValue,
+            )) {
           return _failure('folding.invalidArguments');
         }
-        final selected = rawColumns.cast<ScalarTransformArgument>()
-            .map((value) => (value.value as TextValue).value).toList();
+        final selected = rawColumns
+            .cast<ScalarTransformArgument>()
+            .map((value) => (value.value as TextValue).value)
+            .toList();
         cumulativeProjectionWork += selected.length;
         if (selected.toSet().length != selected.length ||
             selected.any((id) => !projection.contains(id)) ||
@@ -86,15 +97,18 @@ final class _TransformQueryFolding {
       }
 
       final principalId = context.principalId;
-      if (principalId == null || principalId.isEmpty ||
-          context.modelRevision == null || context.modelRevision! < 0) {
+      if (principalId == null ||
+          principalId.isEmpty ||
+          context.modelRevision == null ||
+          context.modelRevision! < 0) {
         return _failure('folding.securityContextRequired');
       }
       final requestedRows = context.budget?.maxRows ?? 1000;
       if (requestedRows < 1 || requestedRows > 1000) {
         return _failure('folding.invalidBudget');
       }
-      final isIdentityProjection = projection.length == columns.length &&
+      final isIdentityProjection =
+          projection.length == columns.length &&
           projection.indexed.every((entry) => entry.$2 == columns[entry.$1].id);
       final Map<String, Object?> ast = isIdentityProjection
           ? scan
@@ -104,21 +118,23 @@ final class _TransformQueryFolding {
               'columns': projection,
             };
       context.checkActive();
-      return EngineResult<QueryPlan>.success(QueryPlan(
-        sourceScopes: <String>[sourceId],
-        ast: RelationalQueryAst(schemaVersion: 2, fields: ast),
-        parameterValues: const <QueryParameter>[],
-        projection: projection,
-        filters: const <QueryPredicate>[],
-        aggregates: const <QueryAggregate>[],
-        order: const <QuerySort>[],
-        limit: requestedRows,
-        securityScope: SecurityScope(
-          principalId: principalId,
-          roleId: context.roleId,
+      return EngineResult<QueryPlan>.success(
+        QueryPlan(
+          sourceScopes: <String>[sourceId],
+          ast: RelationalQueryAst(schemaVersion: 2, fields: ast),
+          parameterValues: const <QueryParameter>[],
+          projection: projection,
+          filters: const <QueryPredicate>[],
+          aggregates: const <QueryAggregate>[],
+          order: const <QuerySort>[],
+          limit: requestedRows,
+          securityScope: SecurityScope(
+            principalId: principalId,
+            roleId: context.roleId,
+          ),
+          revision: context.modelRevision!,
         ),
-        revision: context.modelRevision!,
-      ));
+      );
     } on OperationDeadlineExceeded {
       return _failure('folding.deadlineExceeded');
     } on OperationCancelled {
@@ -128,7 +144,11 @@ final class _TransformQueryFolding {
     }
   }
 
-  EngineResult<QueryPlan> _failure(String code) => EngineResult<QueryPlan>.failure(
-    EngineFailure(code: code, message: 'Transformation cannot be folded safely.'),
-  );
+  EngineResult<QueryPlan> _failure(String code) =>
+      EngineResult<QueryPlan>.failure(
+        EngineFailure(
+          code: code,
+          message: 'Transformation cannot be folded safely.',
+        ),
+      );
 }

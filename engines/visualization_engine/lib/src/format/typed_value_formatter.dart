@@ -73,16 +73,15 @@ final class TypedValueFormatter {
     // Keep the sign ahead of a prefixed currency symbol. Concatenating the
     // symbol directly with a signed amount yields the misleading "$-12".
     final isNegative = formattedAmount.startsWith('-');
-    final amount = isNegative
-        ? formattedAmount.substring(1)
-        : formattedAmount;
+    final amount = isNegative ? formattedAmount.substring(1) : formattedAmount;
     final token = config.currencyDisplay == CurrencyDisplay.code
         ? code
         : currencySymbol(code);
     final separator = config.currencyDisplay == CurrencyDisplay.code
         ? '\u00a0'
         : '';
-    final suffixCurrency = config.locale.tag == 'de-DE' ||
+    final suffixCurrency =
+        config.locale.tag == 'de-DE' ||
         config.locale.tag == 'fr-FR' ||
         config.locale.tag == 'ar-EG';
     if (suffixCurrency) {
