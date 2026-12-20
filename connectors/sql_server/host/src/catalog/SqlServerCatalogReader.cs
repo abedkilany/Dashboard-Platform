@@ -123,7 +123,7 @@ internal static class SqlServerCatalogReader
         }
     }
 
-    internal static string LogicalType(string name) => name.ToLowerInvariant() switch
+    internal static string LogicalType(string name) => name.Trim().ToLowerInvariant() switch
     {
         "bit" => "boolean",
         "tinyint" or "smallint" or "int" or "bigint" => "integer",
