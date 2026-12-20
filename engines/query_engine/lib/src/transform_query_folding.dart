@@ -44,9 +44,16 @@ final class _TransformQueryFolding {
           columns.map((column) => column.id).toSet().length != columns.length) {
         return _failure('folding.schemaUnavailable');
       }
+      final columnsById = <String, SchemaColumn>{
+        for (final column in columns) column.id: column,
+      };
 
       var projection = columns.map((column) => column.id).toList();
-      final scan = <String, Object?>{'op': 'scan', 'tableId': table.id};
+      Map<String, Object?> relation = <String, Object?>{
+        'op': 'scan',
+        'tableId': table.id,
+      };
+      final parameters = <QueryParameter>[];
       final knownSteps = <String>{};
       var currentInputId = sourceId;
       var cumulativeProjectionWork = 0;
@@ -65,33 +72,68 @@ final class _TransformQueryFolding {
           return _failure('folding.unsupportedSemantics');
         }
 
-        if (step.operator != 'selectColumns' ||
-            step.structuredArgs.length != 1 ||
-            step.structuredArgs['columnIds'] is! ListTransformArgument) {
+        if (step.operator == 'selectColumns') {
+          if (step.structuredArgs.length != 1 ||
+              step.structuredArgs['columnIds'] is! ListTransformArgument) {
+            return _failure('folding.invalidArguments');
+          }
+          final rawColumns =
+              (step.structuredArgs['columnIds']! as ListTransformArgument)
+                  .values;
+          if (rawColumns.isEmpty ||
+              rawColumns.length > 256 ||
+              rawColumns.any(
+                (value) =>
+                    value is! ScalarTransformArgument ||
+                    value.value is! TextValue,
+              )) {
+            return _failure('folding.invalidArguments');
+          }
+          final selected = rawColumns
+              .cast<ScalarTransformArgument>()
+              .map((value) => (value.value as TextValue).value)
+              .toList();
+          final currentProjection = projection;
+          cumulativeProjectionWork += selected.length;
+          if (selected.toSet().length != selected.length ||
+              selected.any((id) => !projection.contains(id)) ||
+              cumulativeProjectionWork > 1000) {
+            return _failure('folding.invalidProjection');
+          }
+          projection = selected;
+          if (selected.length != currentProjection.length ||
+              !selected.indexed.every(
+                (entry) => entry.$2 == currentProjection[entry.$1],
+              )) {
+            relation = <String, Object?>{
+              'op': 'project',
+              'input': relation,
+              'columns': List<String>.unmodifiable(selected),
+            };
+          }
+        } else if (step.operator == 'filterRows') {
+          if (step.structuredArgs.length != 1 ||
+              step.structuredArgs['predicate'] is! RecordTransformArgument) {
+            return _failure('folding.invalidArguments');
+          }
+          final predicate =
+              step.structuredArgs['predicate']! as RecordTransformArgument;
+          final folded = _integerPredicate(
+            predicate,
+            availableColumnTypes: <String, String>{
+              for (final id in projection) id: columnsById[id]!.logicalType,
+            },
+            parameters: parameters,
+          );
+          if (folded == null) return _failure('folding.unsupportedSemantics');
+          relation = <String, Object?>{
+            'op': 'filter',
+            'input': relation,
+            'predicate': folded,
+          };
+        } else {
           return _failure('folding.unsupportedSemantics');
         }
-        final rawColumns =
-            (step.structuredArgs['columnIds']! as ListTransformArgument).values;
-        if (rawColumns.isEmpty ||
-            rawColumns.length > 256 ||
-            rawColumns.any(
-              (value) =>
-                  value is! ScalarTransformArgument ||
-                  value.value is! TextValue,
-            )) {
-          return _failure('folding.invalidArguments');
-        }
-        final selected = rawColumns
-            .cast<ScalarTransformArgument>()
-            .map((value) => (value.value as TextValue).value)
-            .toList();
-        cumulativeProjectionWork += selected.length;
-        if (selected.toSet().length != selected.length ||
-            selected.any((id) => !projection.contains(id)) ||
-            cumulativeProjectionWork > 1000) {
-          return _failure('folding.invalidProjection');
-        }
-        projection = selected;
         knownSteps.add(step.id);
         currentInputId = step.id;
       }
@@ -107,22 +149,12 @@ final class _TransformQueryFolding {
       if (requestedRows < 1 || requestedRows > 1000) {
         return _failure('folding.invalidBudget');
       }
-      final isIdentityProjection =
-          projection.length == columns.length &&
-          projection.indexed.every((entry) => entry.$2 == columns[entry.$1].id);
-      final Map<String, Object?> ast = isIdentityProjection
-          ? scan
-          : <String, Object?>{
-              'op': 'project',
-              'input': scan,
-              'columns': projection,
-            };
       context.checkActive();
       return EngineResult<QueryPlan>.success(
         QueryPlan(
           sourceScopes: <String>[sourceId],
-          ast: RelationalQueryAst(schemaVersion: 2, fields: ast),
-          parameterValues: const <QueryParameter>[],
+          ast: RelationalQueryAst(schemaVersion: 2, fields: relation),
+          parameterValues: parameters,
           projection: projection,
           filters: const <QueryPredicate>[],
           aggregates: const <QueryAggregate>[],
@@ -142,6 +174,42 @@ final class _TransformQueryFolding {
     } on ArgumentError {
       return _failure('folding.invalidPlan');
     }
+  }
+
+  Map<String, Object?>? _integerPredicate(
+    RecordTransformArgument predicate, {
+    required Map<String, String> availableColumnTypes,
+    required List<QueryParameter> parameters,
+  }) {
+    final fields = predicate.fields;
+    final opValue = fields['op'];
+    final columnValue = fields['columnId'];
+    if (opValue is! ScalarTransformArgument ||
+        opValue.value is! TextValue ||
+        columnValue is! ScalarTransformArgument ||
+        columnValue.value is! TextValue) {
+      return null;
+    }
+    final op = (opValue.value as TextValue).value;
+    final columnId = (columnValue.value as TextValue).value;
+    final logicalType = availableColumnTypes[columnId];
+    if (logicalType == null) return null;
+    if ((op == 'isNull' || op == 'isNotNull') && fields.length == 2) {
+      return <String, Object?>{'op': op, 'columnId': columnId};
+    }
+    if (!const {'eq', 'ne', 'lt', 'lte', 'gt', 'gte'}.contains(op) ||
+        fields.length != 3 ||
+        logicalType != 'integer') {
+      return null;
+    }
+    final rawValue = fields['value'];
+    if (rawValue is! ScalarTransformArgument ||
+        rawValue.value is! IntegerValue) {
+      return null;
+    }
+    final name = 'fold.${parameters.length}';
+    parameters.add(QueryParameter(name: name, value: rawValue.value));
+    return <String, Object?>{'op': op, 'columnId': columnId, 'parameter': name};
   }
 
   EngineResult<QueryPlan> _failure(String code) =>
