@@ -26,6 +26,7 @@
         "apps/dashboard/lib/bootstrap/start_dashboard_w02.dart",
         "apps/dashboard/lib/bootstrap/sql_server_w02_composition.dart",
         "apps/dashboard/lib/bootstrap/authenticated_w02_host.dart",
+        "apps/dashboard/pubspec.yaml",
         "apps/dashboard/test/s08_host_test.dart"
       ]
     }
