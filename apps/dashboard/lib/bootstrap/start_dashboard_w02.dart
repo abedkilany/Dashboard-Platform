@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dashboard_connector_sql_server/sql_server.dart';
+import 'package:dashboard_permission_engine/permission_engine.dart';
 import 'package:dashboard_security_engine/security_engine.dart';
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +12,12 @@ import 'local_import_registration.dart';
 import 'local_import_workspace.dart';
 import 'project_visual_loader.dart';
 import 'sql_server_w02_composition.dart';
+
+typedef RequestSqlServerTlsConsent =
+    Future<SqlServerTlsExceptionConsent?> Function(
+      ConnectionProfile profile,
+      OperationContext context,
+    );
 
 typedef ResolveVisualResultsForSession = Future<List<QueryResultRef>?> Function(
   SqlServerW02Runtime runtime,
@@ -35,11 +43,14 @@ Future<void> startDashboardW02({
   required ConnectionProfilePort profiles,
   required CredentialVaultPort vault,
   required AuthorizePrivacyPolicyWrite authorizePrivacyWrite,
+  AuthorizeProjectPermissionPolicyWrite? authorizePermissionPolicyWrite,
   required AuthorizeVisualSpecAccess authorizeVisualAccess,
+  RequestSqlServerTlsConsent? requestSqlServerTlsConsent,
   required String hostExecutablePath,
   required Directory appPrivateDataDirectory,
   required String? profileId,
   required OperationContext Function() newContext,
+  Future<void> Function()? closeOwnedHostResources,
   LocalImportRegistration? localImport,
   VisualId? visualId,
   ResolveVisualResultsForSession? resolveVisualResults,
@@ -94,7 +105,13 @@ Future<void> startDashboardW02({
       checkCurrentContext();
       runApp(
         _W02ResourceOwner(
-          close: importService!.close,
+          close: () async {
+            try {
+              await importService!.close();
+            } finally {
+              await closeOwnedHostResources?.call();
+            }
+          },
           child: MaterialApp(
             title: 'Dashboard',
             home: Scaffold(
@@ -112,6 +129,8 @@ Future<void> startDashboardW02({
       storage: storage,
       profiles: profiles,
       authorizePrivacyWrite: authorizePrivacyWrite,
+      authorizePermissionPolicyWrite:
+          authorizePermissionPolicyWrite ?? _denyPermissionPolicyWrite,
       authorizeVisualAccess: authorizeVisualAccess,
       hostExecutablePath: hostExecutablePath,
       appPrivateDataDirectory: appPrivateDataDirectory,
@@ -120,6 +139,14 @@ Future<void> startDashboardW02({
     checkCurrentContext();
     if (profile == null || profile.projectId != context.projectId) {
       throw StateError('Current connection profile is unavailable.');
+    }
+    if (requestSqlServerTlsConsent != null) {
+      final consent = await requestSqlServerTlsConsent(profile, context);
+      checkCurrentContext();
+      if (consent != null &&
+          !runtime.tlsConsentDecisions.approve(profile, consent, context)) {
+        throw StateError('Certificate consent is unavailable.');
+      }
     }
     final credential = profile.credential;
     if (credential != null) secret = await vault.read(credential, context);
@@ -170,7 +197,11 @@ Future<void> startDashboardW02({
           try {
             await _closeSql(runtime, ownedSession, newContext);
           } finally {
-            await importService?.close();
+            try {
+              await importService?.close();
+            } finally {
+              await closeOwnedHostResources?.call();
+            }
           }
         },
         child: DashboardW02App(
@@ -178,6 +209,7 @@ Future<void> startDashboardW02({
           session: ownedSession,
           generation: generation,
           profileId: profileId,
+          visualId: visualId,
           newContext: newContext,
           localImport: localWorkspace,
           loadVisual: loadVisual,
@@ -192,11 +224,22 @@ Future<void> startDashboardW02({
       try {
         if (session != null) await _closeSql(sql!, session, newContext);
       } finally {
-        await importService?.close();
+        try {
+          await importService?.close();
+        } finally {
+          await closeOwnedHostResources?.call();
+        }
       }
     }
   }
 }
+
+Future<bool> _denyPermissionPolicyWrite({
+  required String profileId,
+  required SourceGenerationStamp generation,
+  required RequiredScope scope,
+  required OperationContext context,
+}) async => false;
 
 Future<void> _closeSql(
   SqlServerW02Runtime runtime,

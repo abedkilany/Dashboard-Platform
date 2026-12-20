@@ -1,13 +1,16 @@
 import 'dart:io';
 
+import 'package:dashboard_connection_engine/connection_engine.dart';
 import 'package:dashboard_connector_sql_server/sql_server.dart'
     show sqlServerProviderId;
+import 'package:dashboard_permission_engine/permission_engine.dart';
 import 'package:dashboard_platform_foundation/platform_foundation.dart';
 import 'package:dashboard_security_engine/security_engine.dart';
 import 'package:dashboard_storage_engine/storage_engine.dart'
     show AuthorizeLocalDataset;
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
 
+import 'host/durable_project_store.dart';
 import 'local_import_registration.dart';
 import 'start_dashboard_w02.dart';
 
@@ -25,7 +28,9 @@ final class AuthenticatedW02Host {
     CredentialOwnerResolver? credentialOwners,
     SourceInvalidationPort? sourceInvalidator,
     required this.authorizePrivacyWrite,
+    AuthorizeProjectPermissionPolicyWrite? this.authorizePermissionPolicyWrite,
     required this.authorizeVisualAccess,
+    this.requestSqlServerTlsConsent,
     required this.newContext,
     required this.hostExecutablePath,
     required this.appPrivateDataDirectory,
@@ -34,13 +39,16 @@ final class AuthenticatedW02Host {
     this.visualId,
     this.resolveAuthorizedVisualResults,
     this.resolveTransformInputs,
+    this.closeOwnedHostResources,
   }) : vault = _resolveVault(vault, credentialOwners, sourceInvalidator);
 
   final StoragePort storage;
   final ConnectionProfilePort profiles;
   final CredentialVaultPort vault;
   final AuthorizePrivacyPolicyWrite authorizePrivacyWrite;
+  final AuthorizeProjectPermissionPolicyWrite? authorizePermissionPolicyWrite;
   final AuthorizeVisualSpecAccess authorizeVisualAccess;
+  final RequestSqlServerTlsConsent? requestSqlServerTlsConsent;
   final OperationContext Function() newContext;
   final String hostExecutablePath;
   final Directory appPrivateDataDirectory;
@@ -49,16 +57,85 @@ final class AuthenticatedW02Host {
   final VisualId? visualId;
   final ResolveVisualResultsForSession? resolveAuthorizedVisualResults;
   final ResolveTransformInputsForSession? resolveTransformInputs;
+  final Future<void> Function()? closeOwnedHostResources;
+
+  /// Opens durable metadata before constructing an authenticated app host.
+  /// Identity and policy decisions still come from the caller's session bridge.
+  static Future<AuthenticatedW02Host> openWithDurableProjectStore({
+    required Directory appPrivateDataDirectory,
+    required SourceInvalidationPort sourceInvalidator,
+    required AuthorizePrivacyPolicyWrite authorizePrivacyWrite,
+    required AuthorizeProjectPermissionPolicyWrite
+    authorizePermissionPolicyWrite,
+    required AuthorizeVisualSpecAccess authorizeVisualAccess,
+    RequestSqlServerTlsConsent? requestSqlServerTlsConsent,
+    required OperationContext Function() newContext,
+    required String hostExecutablePath,
+    required String? profileId,
+    String? localImportSourceId,
+    AuthorizeLocalDataset? authorizeLocalImport,
+    VisualId? visualId,
+    ResolveVisualResultsForSession? resolveAuthorizedVisualResults,
+    ResolveTransformInputsForSession? resolveTransformInputs,
+  }) async {
+    final store = await DurableProjectStore.open(
+      appPrivateDataDirectory: appPrivateDataDirectory,
+    );
+    try {
+      final protectedStore = createSecureSecretStore();
+      if ((localImportSourceId == null) != (authorizeLocalImport == null)) {
+        throw ArgumentError(
+          'A local source ID and authorizer must be supplied together.',
+        );
+      }
+      return AuthenticatedW02Host(
+        storage: store.storage,
+        profiles: store.profiles,
+        vault: CredentialVaultAdapter(
+          store: protectedStore,
+          providerId: sqlServerProviderId,
+          ownerResolver: ConnectionProfileCredentialOwnerResolver(
+            store.profiles,
+          ),
+          invalidator: sourceInvalidator,
+        ),
+        authorizePrivacyWrite: authorizePrivacyWrite,
+        authorizePermissionPolicyWrite: authorizePermissionPolicyWrite,
+        authorizeVisualAccess: authorizeVisualAccess,
+        requestSqlServerTlsConsent: requestSqlServerTlsConsent,
+        newContext: newContext,
+        hostExecutablePath: hostExecutablePath,
+        appPrivateDataDirectory: appPrivateDataDirectory,
+        profileId: profileId,
+        localImport: localImportSourceId == null
+            ? null
+            : LocalImportRegistration(
+                sourceId: localImportSourceId,
+                authorize: authorizeLocalImport!,
+                protectedKeyStore: protectedStore,
+              ),
+        visualId: visualId,
+        resolveAuthorizedVisualResults: resolveAuthorizedVisualResults,
+        resolveTransformInputs: resolveTransformInputs,
+        closeOwnedHostResources: store.close,
+      );
+    } on Object {
+      await store.close();
+      rethrow;
+    }
+  }
 
   /// Builds protected stores from the platform factory for SQL credentials
   /// and, when configured, the encrypted local import key.
   factory AuthenticatedW02Host.withPlatformServices({
     required StoragePort storage,
     required ConnectionProfilePort profiles,
-    required CredentialOwnerResolver credentialOwners,
     required SourceInvalidationPort sourceInvalidator,
     required AuthorizePrivacyPolicyWrite authorizePrivacyWrite,
+    required AuthorizeProjectPermissionPolicyWrite
+    authorizePermissionPolicyWrite,
     required AuthorizeVisualSpecAccess authorizeVisualAccess,
+    RequestSqlServerTlsConsent? requestSqlServerTlsConsent,
     required OperationContext Function() newContext,
     required String hostExecutablePath,
     required Directory appPrivateDataDirectory,
@@ -68,6 +145,7 @@ final class AuthenticatedW02Host {
     VisualId? visualId,
     ResolveVisualResultsForSession? resolveAuthorizedVisualResults,
     ResolveTransformInputsForSession? resolveTransformInputs,
+    Future<void> Function()? closeOwnedHostResources,
   }) {
     final protectedStore = createSecureSecretStore();
     if ((localImportSourceId == null) != (authorizeLocalImport == null)) {
@@ -81,11 +159,13 @@ final class AuthenticatedW02Host {
       vault: CredentialVaultAdapter(
         store: protectedStore,
         providerId: sqlServerProviderId,
-        ownerResolver: credentialOwners,
+        ownerResolver: ConnectionProfileCredentialOwnerResolver(profiles),
         invalidator: sourceInvalidator,
       ),
       authorizePrivacyWrite: authorizePrivacyWrite,
+      authorizePermissionPolicyWrite: authorizePermissionPolicyWrite,
       authorizeVisualAccess: authorizeVisualAccess,
+      requestSqlServerTlsConsent: requestSqlServerTlsConsent,
       newContext: newContext,
       hostExecutablePath: hostExecutablePath,
       appPrivateDataDirectory: appPrivateDataDirectory,
@@ -100,6 +180,7 @@ final class AuthenticatedW02Host {
       visualId: visualId,
       resolveAuthorizedVisualResults: resolveAuthorizedVisualResults,
       resolveTransformInputs: resolveTransformInputs,
+      closeOwnedHostResources: closeOwnedHostResources,
     );
   }
 
@@ -124,27 +205,42 @@ final class AuthenticatedW02Host {
 
   /// Starts the W02 app after validating a current authenticated identity.
   Future<void> start() async {
-    if ((visualId == null) != (resolveAuthorizedVisualResults == null)) {
-      throw StateError(
-        'Visual ID and authorized result resolver must be paired.',
-      );
+    var resourcesClosed = false;
+    Future<void> closeResourcesOnce() async {
+      if (resourcesClosed) return;
+      resourcesClosed = true;
+      await closeOwnedHostResources?.call();
     }
-    final owner = captureContext();
-    await startDashboardW02(
-      storage: storage,
-      profiles: profiles,
-      vault: vault,
-      authorizePrivacyWrite: _authorizePrivacyWrite,
-      authorizeVisualAccess: _authorizeVisualAccess,
-      hostExecutablePath: hostExecutablePath,
-      appPrivateDataDirectory: appPrivateDataDirectory,
-      profileId: profileId,
-      newContext: () => _captureContinuity(owner),
-      localImport: localImport,
-      visualId: visualId,
-      resolveVisualResults: resolveAuthorizedVisualResults,
-      resolveTransformInputs: resolveTransformInputs,
-    );
+
+    try {
+      if ((visualId == null) != (resolveAuthorizedVisualResults == null)) {
+        throw StateError(
+          'Visual ID and authorized result resolver must be paired.',
+        );
+      }
+      final owner = captureContext();
+      await startDashboardW02(
+        storage: storage,
+        profiles: profiles,
+        vault: vault,
+        authorizePrivacyWrite: _authorizePrivacyWrite,
+        authorizePermissionPolicyWrite: _authorizePermissionPolicyWrite,
+        authorizeVisualAccess: _authorizeVisualAccess,
+        requestSqlServerTlsConsent: requestSqlServerTlsConsent,
+        hostExecutablePath: hostExecutablePath,
+        appPrivateDataDirectory: appPrivateDataDirectory,
+        profileId: profileId,
+        newContext: () => _captureContinuity(owner),
+        localImport: localImport,
+        visualId: visualId,
+        resolveVisualResults: resolveAuthorizedVisualResults,
+        resolveTransformInputs: resolveTransformInputs,
+        closeOwnedHostResources: closeResourcesOnce,
+      );
+    } on Object {
+      await closeResourcesOnce();
+      rethrow;
+    }
   }
 
   /// Captures the authenticated identity and rejects incomplete host sessions.
@@ -183,6 +279,34 @@ final class AuthenticatedW02Host {
     }
     try {
       final granted = await authorizePrivacyWrite(generation, context);
+      return granted && _current(context);
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<bool> _authorizePermissionPolicyWrite({
+    required String profileId,
+    required SourceGenerationStamp generation,
+    required RequiredScope scope,
+    required OperationContext context,
+  }) async {
+    final authorizeWrite = authorizePermissionPolicyWrite;
+    if (authorizeWrite == null ||
+        !_current(context) ||
+        generation.projectId != context.projectId ||
+        generation.profileId != profileId ||
+        generation.sourceId == null ||
+        !context.sourceScope.contains(generation.sourceId)) {
+      return false;
+    }
+    try {
+      final granted = await authorizeWrite(
+        profileId: profileId,
+        generation: generation,
+        scope: scope,
+        context: context,
+      );
       return granted && _current(context);
     } on Object {
       return false;
