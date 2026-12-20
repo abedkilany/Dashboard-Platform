@@ -1,5 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_storage_engine/storage_engine.dart';
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -26,6 +28,49 @@ void main() {
     ]);
     await expectLater(store.readRows(ref, context(project: 'other')).toList(),
         throwsA(isA<LocalDatasetException>()));
+  });
+
+  test('Drift binds imported rows and cleans up a cancelled handoff', () async {
+    final db = _DatasetDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    var authorizeCalls = 0;
+    final store = SqliteLocalDatasetStore(
+      database: DriftLocalDatasetSqlPort(db),
+      readInput: input,
+      authorize: (operation, _, _, context) async {
+        if (operation == LocalDatasetOperation.importData && ++authorizeCalls == 3) {
+          context.cancellation.cancel();
+        }
+        return true;
+      },
+    );
+    await expectLater(
+      store.importFile(
+        input: const InputRef('input'),
+        format: LocalImportFormat.json,
+        sourceId: 'source',
+        context: context(),
+      ),
+      throwsA(isA<OperationCancelled>()),
+    );
+    expect(
+      await db.customSelect('SELECT * FROM dashboard_local_datasets_v1').get(),
+      isEmpty,
+    );
+    expect(
+      await db.customSelect('SELECT * FROM dashboard_local_dataset_rows_v1').get(),
+      isEmpty,
+    );
+    final ref = await store.importFile(
+      input: const InputRef('input'),
+      format: LocalImportFormat.json,
+      sourceId: 'source',
+      context: context(),
+    );
+    expect(await store.readRows(ref, context()).toList(), [
+      {'name': 'first', 'amount': 2},
+      {'name': 'second', 'amount': 3},
+    ]);
   });
 
   test('rolls back partial input and blocks revoked authorization', () async {
@@ -97,4 +142,17 @@ final class _MemoryTx implements LocalDatasetSqlTransaction {
   Future<void> deleteDataset(String id, String projectId) async {
     if (records[id]?.projectId == projectId) { records.remove(id); rows.remove(id); }
   }
+}
+
+final class _DatasetDatabase extends GeneratedDatabase {
+  _DatasetDatabase(QueryExecutor executor) : super(executor);
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  Iterable<TableInfo<Table, dynamic>> get allTables => const [];
+
+  @override
+  List<DatabaseSchemaEntity> get allSchemaEntities => const [];
 }

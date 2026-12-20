@@ -70,6 +70,8 @@ final class SqliteLocalDatasetStore {
     }
     var count = 0;
     var total = 0;
+    var committed = false;
+    var handedOff = false;
     try {
       await database.transaction((tx) async {
         await tx.ensureSchema();
@@ -108,13 +110,11 @@ final class SqliteLocalDatasetStore {
         }
         await tx.setRowCount(id, project, count);
       });
+      committed = true;
       if (!await _allowed(LocalDatasetOperation.importData, sourceId, input.value, context)) {
-        await database.transaction((tx) async {
-          await tx.ensureSchema();
-          await tx.deleteDataset(id, project);
-        });
         throw const LocalDatasetException('authorization_denied');
       }
+      handedOff = true;
       return LocalDatasetRef(id: id, sourceId: sourceId, rows: count);
     } on OperationCancelled {
       rethrow;
@@ -124,6 +124,14 @@ final class SqliteLocalDatasetStore {
       rethrow;
     } on Object {
       throw const LocalDatasetException('import_failed');
+    } finally {
+      if (committed && !handedOff) {
+        try {
+          await database.transaction((tx) => tx.deleteDataset(id, project));
+        } on Object {
+          throw const LocalDatasetException('cleanup_failed');
+        }
+      }
     }
   }
 

@@ -44,22 +44,21 @@ final class _DriftLocalDatasetSqlTransaction implements LocalDatasetSqlTransacti
   Future<void> insertDataset(LocalDatasetSqlRecord record) => database.customStatement(
     'INSERT INTO $datasets (dataset_id, project_id, source_id, row_count, created_at_utc) '
     'VALUES (?, ?, ?, ?, ?)',
-    [Variable.withString(record.id), Variable.withString(record.projectId),
-      Variable.withString(record.sourceId), Variable.withInt(record.rowCount),
-      Variable.withString(record.createdAtUtc.toUtc().toIso8601String())],
+    [record.id, record.projectId, record.sourceId, record.rowCount,
+      record.createdAtUtc.toUtc().toIso8601String()],
   );
 
   @override
   Future<void> insertRow(String datasetId, int index, String json) => database.customStatement(
     'INSERT INTO $rows (dataset_id, row_index, values_json) VALUES (?, ?, ?)',
-    [Variable.withString(datasetId), Variable.withInt(index), Variable.withString(json)],
+    [datasetId, index, json],
   );
 
   @override
   Future<void> setRowCount(String datasetId, String projectId, int rowCount) =>
       database.customStatement('UPDATE $datasets SET row_count = ? '
         'WHERE dataset_id = ? AND project_id = ?',
-        [Variable.withInt(rowCount), Variable.withString(datasetId), Variable.withString(projectId)]);
+        [rowCount, datasetId, projectId]);
 
   @override
   Future<LocalDatasetSqlRecord?> findDataset(String datasetId, String projectId) async {
@@ -103,8 +102,8 @@ final class _DriftLocalDatasetSqlTransaction implements LocalDatasetSqlTransacti
     final record = await findDataset(datasetId, projectId);
     if (record == null) return;
     await database.customStatement('DELETE FROM $rows WHERE dataset_id = ?',
-      [Variable.withString(datasetId)]);
+      [datasetId]);
     await database.customStatement('DELETE FROM $datasets WHERE dataset_id = ? AND project_id = ?',
-      [Variable.withString(datasetId), Variable.withString(projectId)]);
+      [datasetId, projectId]);
   }
 }
