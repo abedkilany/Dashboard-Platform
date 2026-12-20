@@ -2,17 +2,31 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dashboard_security_engine/security_engine.dart';
-import 'package:dashboard_storage_engine/storage_engine.dart';
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'dashboard_visual_page.dart';
 import 'dashboard_w02_app.dart';
+import 'local_import_registration.dart';
 import 'local_import_workspace.dart';
-import 'native_local_import.dart';
+import 'project_visual_loader.dart';
 import 'sql_server_w02_composition.dart';
 
-typedef LocalImportHost = ({AuthorizeLocalDataset authorize, String sourceId});
+typedef ResolveVisualResultsForSession = Future<List<QueryResultRef>?> Function(
+  SqlServerW02Runtime runtime,
+  SessionRef session,
+  SourceGenerationStamp generation,
+  VisualSpec spec,
+  OperationContext context,
+);
+
+typedef ResolveTransformInputsForSession =
+    Future<Map<String, List<QueryResultRef>>?> Function(
+      SqlServerW02Runtime runtime,
+      SessionRef session,
+      SourceGenerationStamp generation,
+      StoredTransformPipeline pipeline,
+      OperationContext context,
+    );
 
 /// Starts the catalog or local imports using the host's authenticated identity
 /// and its current project-scoped policies.
@@ -26,42 +40,37 @@ Future<void> startDashboardW02({
   required Directory appPrivateDataDirectory,
   required String? profileId,
   required OperationContext Function() newContext,
-  LocalImportHost? localImport,
-  Future<SecretMaterial?> Function(OperationContext context)?
-  readLocalImportKey,
-  LoadDashboardVisual? loadVisual,
+  LocalImportRegistration? localImport,
+  VisualId? visualId,
+  ResolveVisualResultsForSession? resolveVisualResults,
+  ResolveTransformInputsForSession? resolveTransformInputs,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
   final context = newContext();
   context.checkActive();
+  void checkCurrentContext() {
+    context.checkActive();
+    final current = newContext();
+    current.checkActive();
+    if (current.projectId != context.projectId ||
+        current.principalId != context.principalId ||
+        current.roleId != context.roleId ||
+        !current.sourceScope.toSet().containsAll(context.sourceScope)) {
+      throw StateError('Authenticated project context changed.');
+    }
+  }
 
+  if ((visualId == null) != (resolveVisualResults == null)) {
+    throw ArgumentError(
+      'Visual ID and result resolver must be supplied together.',
+    );
+  }
   final importService = localImport == null
       ? null
-      : NativeLocalImport(
+      : localImport.bind(
           appPrivateDirectory: appPrivateDataDirectory,
-          authorize: localImport.authorize,
-          sourceId: localImport.sourceId,
           ownerContext: context,
-          readEncryptionKey: readLocalImportKey == null
-              ? null
-              : () async {
-                  final current = newContext();
-                  current.checkActive();
-                  if (current.projectId != context.projectId ||
-                      current.principalId != context.principalId ||
-                      current.roleId != context.roleId ||
-                      !current.sourceScope.contains(localImport.sourceId)) {
-                    return null;
-                  }
-                  final key = await readLocalImportKey(current);
-                  try {
-                    current.checkActive();
-                    return key;
-                  } on Object {
-                    key?.dispose();
-                    rethrow;
-                  }
-                },
+          newContext: newContext,
         );
   final localWorkspace = importService == null
       ? null
@@ -82,6 +91,7 @@ Future<void> startDashboardW02({
           !context.sourceScope.contains(localImport!.sourceId)) {
         throw StateError('Current local source is unavailable.');
       }
+      checkCurrentContext();
       runApp(
         _W02ResourceOwner(
           close: importService!.close,
@@ -107,26 +117,53 @@ Future<void> startDashboardW02({
       appPrivateDataDirectory: appPrivateDataDirectory,
     );
     final profile = await profiles.getById(profileId, context);
-    context.checkActive();
+    checkCurrentContext();
     if (profile == null || profile.projectId != context.projectId) {
       throw StateError('Current connection profile is unavailable.');
     }
     final credential = profile.credential;
     if (credential != null) secret = await vault.read(credential, context);
-    context.checkActive();
+    checkCurrentContext();
     final result = await runtime.connector.connect(profile, secret, context);
     if (result is! EngineSuccess<SessionRef>) {
+      checkCurrentContext();
       throw StateError('SQL Server connection is unavailable.');
     }
     final ownedSession = session = result.value;
+    checkCurrentContext();
     final generation = await runtime.sessions.generationForSession(
       ownedSession,
       context,
     );
-    if (generation == null || generation.sourceId == null) {
+    checkCurrentContext();
+    if (generation == null ||
+        generation.sourceId == null ||
+        !context.sourceScope.contains(generation.sourceId)) {
       throw StateError('Current source generation is unavailable.');
     }
-    context.checkActive();
+    checkCurrentContext();
+    final loadVisual = visualId == null
+        ? null
+        : ProjectVisualLoader(
+            visualId: visualId,
+            resolveAuthorizedResults: (spec, context) => resolveVisualResults!(
+              runtime,
+              ownedSession,
+              generation,
+              spec,
+              context,
+            ),
+          ).call;
+    final transformResolver = resolveTransformInputs == null
+        ? null
+        : (StoredTransformPipeline pipeline, OperationContext context) =>
+              resolveTransformInputs(
+                runtime,
+                ownedSession,
+                generation,
+                pipeline,
+                context,
+              );
     runApp(
       _W02ResourceOwner(
         close: () async {
@@ -144,6 +181,7 @@ Future<void> startDashboardW02({
           newContext: newContext,
           localImport: localWorkspace,
           loadVisual: loadVisual,
+          resolveTransformInputs: transformResolver,
         ),
       ),
     );

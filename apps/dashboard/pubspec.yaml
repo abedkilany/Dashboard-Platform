@@ -27,6 +27,7 @@ dependencies:
   dashboard_security_engine: {path: ../../engines/security_engine}
   dashboard_transformation_engine: {path: ../../engines/transformation_engine}
   dashboard_visualization_engine: {path: ../../engines/visualization_engine}
+  dashboard_platform_foundation: {path: ../../platforms/foundation}
 
 dev_dependencies:
   test: 1.27.0

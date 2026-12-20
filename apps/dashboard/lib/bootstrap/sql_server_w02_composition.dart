@@ -403,6 +403,7 @@ final class SqlServerW02Composition {
       catalogPreview: catalogPreview,
       transformations: transformations,
       transformFolding: transformFolding,
+      transformPipelines: transformPipelines,
       visuals: visuals,
       visualSpecs: visualSpecs,
       qualityReports: qualityReports,
@@ -470,6 +471,7 @@ final class SqlServerW02Runtime {
     required this.catalogPreview,
     required this.transformations,
     required this.transformFolding,
+    required this.transformPipelines,
     required this.visuals,
     required this.visualSpecs,
     required this.qualityReports,
@@ -500,6 +502,7 @@ final class SqlServerW02Runtime {
   final CatalogPreviewService catalogPreview;
   final StructuredTransformationEngine transformations;
   final TransformPlanFoldingAdapter transformFolding;
+  final TransformPipelineRepositoryPort transformPipelines;
   final RegisteredVisualRegistry visuals;
   final ProjectVisualSpecStore visualSpecs;
   final RegisteredQualityReports qualityReports;
