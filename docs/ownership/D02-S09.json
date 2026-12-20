@@ -7,7 +7,8 @@
   "contractVersion": "W02 S08 public contracts",
   "reservationAuthority": "Owner W02 closure",
   "requiredWorkers": [
-    "W1"
+    "W1",
+    "W2"
   ],
   "expiresAtUtc": "2026-12-20T18:03:00Z",
   "reservedPaths": [
@@ -22,7 +23,6 @@
     {
       "worker": "W1",
       "paths": [
-        "connectors/sql_server/**",
         "engines/permission_engine/**",
         "apps/dashboard/lib/main.dart",
         "apps/dashboard/lib/bootstrap/host/**",
@@ -31,6 +31,12 @@
         "apps/dashboard/lib/bootstrap/sql_server_w02_composition.dart",
         "apps/dashboard/pubspec.yaml",
         "apps/dashboard/test/s09_host/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "connectors/sql_server/**"
       ]
     }
   ]
