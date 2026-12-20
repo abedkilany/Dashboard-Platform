@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   file_picker: 13.6.3
+  drift: 2.36.0
   material_ui: 1.14.0
   dashboard_contracts: {path: ../../core/contracts}
   dashboard_design_system: {path: ../../packages/design_system}
@@ -21,6 +22,7 @@ dependencies:
   dashboard_cache_engine: {path: ../../engines/cache_engine}
   dashboard_connector_sql_server: {path: ../../connectors/sql_server}
   dashboard_connector_sqlite: {path: ../../connectors/sqlite}
+  dashboard_connection_engine: {path: ../../engines/connection_engine}
   dashboard_discovery_engine: {path: ../../engines/discovery_engine}
   dashboard_permission_engine: {path: ../../engines/permission_engine}
   dashboard_query_engine: {path: ../../engines/query_engine}

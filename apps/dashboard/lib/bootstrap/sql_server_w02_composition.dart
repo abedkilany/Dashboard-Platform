@@ -21,6 +21,7 @@ final class SqlServerW02Composition {
     required StoragePort storage,
     required ConnectionProfilePort profiles,
     required AuthorizePrivacyPolicyWrite authorizePrivacyWrite,
+    AuthorizeProjectPermissionPolicyWrite? authorizePermissionPolicyWrite,
     required AuthorizeVisualSpecAccess authorizeVisualAccess,
     required String hostExecutablePath,
     required Directory appPrivateDataDirectory,
@@ -35,9 +36,15 @@ final class SqlServerW02Composition {
       storage: storage,
       authorize: authorizeVisualAccess,
     );
+    final permissionPolicies = PermissionPolicyRepository(storage, profiles);
     return compose(
       profiles: profiles,
-      permissionPolicies: PermissionPolicyRepository(storage, profiles),
+      permissionPolicies: permissionPolicies,
+      permissionProvisioner: AuthorizedPermissionPolicyProvisioner(
+        repository: permissionPolicies,
+        authorizeWrite:
+            authorizePermissionPolicyWrite ?? _denyPermissionPolicyWrite,
+      ),
       privacyAuthority: privacy,
       authorizeQueryPlan: plans.authorize,
       transformPipelines: ProjectTransformPipelineRepository(storage: storage),
@@ -50,6 +57,7 @@ final class SqlServerW02Composition {
   static SqlServerW02Runtime compose({
     required ConnectionProfilePort profiles,
     required PermissionPolicyRepository permissionPolicies,
+    required AuthorizedPermissionPolicyProvisioner permissionProvisioner,
     required SourcePrivacyAuthority privacyAuthority,
     required AuthorizeTrustedQueryPlan authorizeQueryPlan,
     required TransformPipelineRepositoryPort transformPipelines,
@@ -386,6 +394,8 @@ final class SqlServerW02Composition {
       connector: connector,
       sessions: sessions,
       permissions: permissions,
+      privacyAuthority: privacyAuthority,
+      permissionProvisioner: permissionProvisioner,
       readPermissionReport: readPermissionReport,
       permissionInvalidation: permissionInvalidation,
       cache: cache,
@@ -410,6 +420,13 @@ final class SqlServerW02Composition {
     );
   }
 }
+
+Future<bool> _denyPermissionPolicyWrite({
+  required String profileId,
+  required SourceGenerationStamp generation,
+  required RequiredScope scope,
+  required OperationContext context,
+}) async => false;
 
 const _derivedMaterializationDenied = EngineResult<void>.failure(
   EngineFailure(
@@ -454,6 +471,8 @@ final class SqlServerW02Runtime {
     required this.connector,
     required this.sessions,
     required this.permissions,
+    required this.privacyAuthority,
+    required this.permissionProvisioner,
     required this.readPermissionReport,
     required this.permissionInvalidation,
     required this.cache,
@@ -480,6 +499,8 @@ final class SqlServerW02Runtime {
   final SqlServerConnectionClient connector;
   final SqlServerSessionRegistry sessions;
   final PermissionAuthorizationAdapter permissions;
+  final SourcePrivacyAuthority privacyAuthority;
+  final AuthorizedPermissionPolicyProvisioner permissionProvisioner;
   final Future<EngineResult<PermissionReport>> Function(
     SessionRef session,
     SecurityResource resource,
