@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
+import 'authorized_derived_result_evaluator.dart';
 import 'current_transform_pipeline_resolver.dart';
 
 /// D03-owned typed report registry. Every read revalidates the exact input
@@ -12,6 +13,7 @@ final class RegisteredQualityReports {
     required this.transformation,
     this.pipelineResolver,
     this.pipelineEvaluator,
+    this.authorizeMaterialization,
     this.maxEntries = 128,
     this.maxBytes = 16 * 1024 * 1024,
   }) {
@@ -24,6 +26,7 @@ final class RegisteredQualityReports {
   final QualityReportTransformationPort transformation;
   final RepositoryCurrentTransformPipelineResolver? pipelineResolver;
   final ErrorAwareTransformationPort? pipelineEvaluator;
+  final AuthorizeDerivedMaterialization? authorizeMaterialization;
   final int maxEntries;
   final int maxBytes;
   final Random _random = Random.secure();
@@ -195,9 +198,11 @@ final class RegisteredQualityReports {
       if (page is! EngineSuccess<ResultPageLease> ||
           page.value.projectId != context.projectId ||
           page.value.principalId != context.principalId ||
-          page.value.roleId != context.roleId) {
+          page.value.roleId != context.roleId ||
+          !await _canMaterialize(page.value, context)) {
         return _failure('qualityReport.inputUnavailable');
       }
+      context.checkActive();
       final computed = await compute(page.value);
       if (computed is! EngineSuccess<QualityReportResult>) {
         return EngineResult<QualityReportRef>.failure(
@@ -207,6 +212,7 @@ final class RegisteredQualityReports {
       context.checkActive();
       if (await results.revalidateResult(input, context)
               is! EngineSuccess<void> ||
+          !await _canMaterialize(page.value, context) ||
           (identity != null && await _currentPlan(identity, context) == null)) {
         return _failure('qualityReport.inputChanged');
       }
@@ -265,8 +271,9 @@ final class RegisteredQualityReports {
       return _failure('qualityReport.referenceUnavailable');
     }
     final identity = lease.transformIdentity;
-    if (await results.revalidateResult(lease.input, context)
-            is! EngineSuccess<void> ||
+    final page = await results.resolveCurrentResultPage(lease.input, context);
+    if (page is! EngineSuccess<ResultPageLease> ||
+        !await _canMaterialize(page.value, context) ||
         (identity != null && await _currentPlan(identity, context) == null)) {
       _reports.remove(ref.value);
       return _failure('qualityReport.inputChanged');
@@ -280,6 +287,15 @@ final class RegisteredQualityReports {
   }
 
   void invalidateAll() => _reports.clear();
+
+  Future<bool> _canMaterialize(
+    ResultPageLease page,
+    OperationContext context,
+  ) async {
+    final authorize = authorizeMaterialization;
+    return authorize == null ||
+        await authorize(page.schemas, context) is EngineSuccess<void>;
+  }
 
   void _evictExpired() {
     final now = DateTime.now().toUtc();

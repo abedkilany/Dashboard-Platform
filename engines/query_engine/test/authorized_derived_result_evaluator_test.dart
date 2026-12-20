@@ -106,6 +106,44 @@ void main() {
   });
 
   test(
+    'materialization denial stops evaluation of authorized input rows',
+    () async {
+      final stored = StoredTransformPipeline(
+        projectId: 'project-1',
+        pipelineId: 'pipeline-1',
+        projectRevision: 3,
+        plan: _plan(operator: 'select'),
+      );
+      final input = _inputLease();
+      final transformation = _Transformation();
+      final evaluator = AuthorizedDerivedResultEvaluator(
+        pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+          repository: _Repository(stored),
+        ),
+        transformation: transformation,
+        authorizeMaterialization: (_, _) async =>
+            const EngineResult<void>.failure(
+              EngineFailure(code: 'privacy.denied', message: 'Denied'),
+            ),
+      );
+      final result = await evaluator.deriveAuthorized(
+        identity: stored.identity,
+        callerPlan: stored.plan,
+        declaredInputs: {
+          'source-1': [input],
+        },
+        results: _Results()..lease = input,
+        context: _context(),
+      );
+      expect(
+        (result as EngineFailed<DerivedResultDraft>).failure.code,
+        'result.derived_materialization_denied',
+      );
+      expect(transformation.lastInput, isNull);
+    },
+  );
+
+  test(
     'combines a complete provider cursor chain before D04 evaluation',
     () async {
       final stored = StoredTransformPipeline(

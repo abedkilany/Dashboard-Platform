@@ -233,9 +233,16 @@ final class SqlServerW02Composition {
         RepositoryCurrentTransformPipelineResolver(
           repository: transformPipelines,
         );
+    final materializationPolicy = SourcePrivacyPolicy(privacyAuthority);
     final derivedEvaluator = AuthorizedDerivedResultEvaluator(
       pipelineResolver: transformPipelineResolver,
       transformation: transformationAdapter,
+      authorizeMaterialization: (schemas, context) =>
+          _authorizeDerivedMaterialization(
+            schemas,
+            context,
+            materializationPolicy,
+          ),
     );
 
     cache = ScopedQueryCache(
@@ -324,13 +331,15 @@ final class SqlServerW02Composition {
       executeProviderPage: (session, plan, page, context) =>
           connector.execute(session, plan, context, page: page),
     );
-    final materializationPolicy = SourcePrivacyPolicy(privacyAuthority);
     results = RegisteredQueryResults(
-      reauthorize: (page, context) => _authorizeDerivedMaterialization(
-        page,
-        context,
-        materializationPolicy,
-      ),
+      reauthorize: (page, context) =>
+          page.transformPlanIdentity != null && page.parentResults.isNotEmpty
+          ? _authorizeDerivedMaterialization(
+              page.schemas,
+              context,
+              materializationPolicy,
+            )
+          : Future.value(_derivedMaterializationDenied),
       execution: queryExecution,
       catalogPreviews: previews,
       previewExecution: previewExecution,
@@ -341,6 +350,12 @@ final class SqlServerW02Composition {
       transformation: transformationAdapter,
       pipelineResolver: transformPipelineResolver,
       pipelineEvaluator: transformationAdapter,
+      authorizeMaterialization: (schemas, context) =>
+          _authorizeDerivedMaterialization(
+            schemas,
+            context,
+            materializationPolicy,
+          ),
     );
     final visuals = RegisteredVisualRegistry(
       resultsPort: results,
@@ -392,24 +407,23 @@ final class SqlServerW02Composition {
   }
 }
 
+const _derivedMaterializationDenied = EngineResult<void>.failure(
+  EngineFailure(
+    code: 'result.derived_materialization_denied',
+    message: 'Current derived result privacy authority is unavailable.',
+  ),
+);
+
 Future<EngineResult<void>> _authorizeDerivedMaterialization(
-  ResultPageLease page,
+  List<ResultSchemaProvenance> schemas,
   OperationContext context,
   SourcePrivacyPolicy privacy,
 ) async {
-  const denied = EngineResult<void>.failure(
-    EngineFailure(
-      code: 'result.derived_materialization_denied',
-      message: 'Current derived result privacy authority is unavailable.',
-    ),
-  );
-  if (page.transformPlanIdentity == null || page.parentResults.isEmpty)
-    return denied;
   final stamps = <String, SourcePrivacyStamp>{};
-  for (final schema in page.schemas) {
+  for (final schema in schemas) {
     final stamp = schema.privacy;
     final source = stamp.generation.sourceId;
-    if (source == null) return denied;
+    if (source == null) return _derivedMaterializationDenied;
     final previous = stamps.putIfAbsent(source, () => stamp);
     if (stamp.generation != previous.generation ||
         stamp.label != previous.label ||
@@ -418,7 +432,7 @@ Future<EngineResult<void>> _authorizeDerivedMaterialization(
         stamp.purposeId != previous.purposeId ||
         stamp.audienceId != previous.audienceId ||
         stamp.evidenceId != previous.evidenceId)
-      return denied;
+      return _derivedMaterializationDenied;
   }
   try {
     await privacy.authorizeMaterialization(
@@ -427,7 +441,7 @@ Future<EngineResult<void>> _authorizeDerivedMaterialization(
     );
     return const EngineResult<void>.success(null);
   } on SourcePrivacyPolicyException {
-    return denied;
+    return _derivedMaterializationDenied;
   }
 }
 

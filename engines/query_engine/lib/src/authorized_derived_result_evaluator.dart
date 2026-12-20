@@ -3,6 +3,11 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'current_transform_pipeline_resolver.dart';
 import 'registered_query_lineage.dart';
 
+typedef AuthorizeDerivedMaterialization = Future<EngineResult<void>> Function(
+  List<ResultSchemaProvenance> schemas,
+  OperationContext context,
+);
+
 final class DerivedResultDraft {
   DerivedResultDraft({
     required this.planIdentity,
@@ -37,10 +42,12 @@ final class AuthorizedDerivedResultEvaluator {
   const AuthorizedDerivedResultEvaluator({
     required this.pipelineResolver,
     required this.transformation,
+    this.authorizeMaterialization,
   });
 
   final RepositoryCurrentTransformPipelineResolver pipelineResolver;
   final ErrorAwareTransformationPort transformation;
+  final AuthorizeDerivedMaterialization? authorizeMaterialization;
   static const _lineage = RegisteredQueryLineage();
 
   Future<EngineResult<DerivedResultDraft>> deriveAuthorized({
@@ -141,6 +148,12 @@ final class AuthorizedDerivedResultEvaluator {
       }
       final lineage = _flattenLineage(inputLeases, context);
       if (lineage == null) return _denied('result.input_lineage_invalid');
+      final materialization = authorizeMaterialization;
+      if (materialization != null &&
+          await materialization(lineage, context) is! EngineSuccess<void>) {
+        return _denied('result.derived_materialization_denied');
+      }
+      context.checkActive();
 
       ErrorAwareResultPage? output;
       await for (final item in transformation.evaluateErrorAware(
