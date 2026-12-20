@@ -51,7 +51,16 @@ SqliteSnapshotPage readSqliteSnapshotPage({
   }
   final String order;
   if (schema.single['wr'] == 0) {
-    final namesLowercase = names.map((name) => name.toLowerCase()).toSet();
+    final declaredNames = database.select(
+      'SELECT name FROM pragma_table_xinfo(?, ?) ORDER BY cid LIMIT 257',
+      [table, 'main'],
+    );
+    if (declaredNames.length > 256) {
+      throw const SqliteSnapshotException('column_limit');
+    }
+    final namesLowercase = declaredNames
+        .map((column) => (column['name'] as String).toLowerCase())
+        .toSet();
     final aliases = [
       'rowid',
       '_rowid_',
