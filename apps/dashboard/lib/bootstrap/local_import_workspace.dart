@@ -38,7 +38,10 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
     setState(() {
       _busy = true;
       _status = null;
+      _dataset = null;
+      _preview = null;
     });
+    _source.clear();
     try {
       final imported = await widget.localImport.pickAndImport(_format, context);
       if (mounted) {
@@ -55,8 +58,10 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
         }
       }
     } on OperationCancelled {
+      _clearData();
       if (mounted) setState(() => _status = 'Import cancelled.');
     } on Object {
+      _clearData();
       if (mounted) setState(() => _status = 'Import failed.');
     } finally {
       _active = null;
@@ -86,14 +91,16 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
               'Authorized local query returned ${result.value.rows.length} rows.';
         });
       } else {
+        _clearData();
         setState(() {
-          _preview = null;
           _status = 'Current local data authorization is unavailable.';
         });
       }
     } on OperationCancelled {
+      _clearData();
       if (mounted) setState(() => _status = 'Query cancelled.');
     } on Object {
+      _clearData();
       if (mounted) setState(() => _status = 'Local query failed.');
     } finally {
       _active = null;
@@ -109,7 +116,17 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
         row
             .take(columns.length)
             .map((value) {
-              final text = value.toString();
+              final text = switch (value) {
+                NullValue() => 'NULL',
+                BooleanValue(:final value) => value ? 'true' : 'false',
+                IntegerValue(:final value) => value.toString(),
+                DecimalValue(:final value) => value,
+                TextValue(:final value) => value,
+                DateTimeValue(:final value) => value.toIso8601String(),
+                DateOnlyValue(:final value) => value,
+                TimeOnlyValue(:final value) => value,
+                BinaryValue() => '[binary omitted]',
+              };
               return text.length <= 128 ? text : '${text.substring(0, 128)}…';
             })
             .join(' | '),
@@ -119,6 +136,21 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
         'Only the first 16 rows are shown in this view.',
     ];
     return lines.join('\n');
+  }
+
+  void _clearData() {
+    final dataset = _dataset;
+    if (dataset != null) _source.unregister(dataset.id);
+    _source.clear();
+    if (mounted) {
+      setState(() {
+        _dataset = null;
+        _preview = null;
+      });
+    } else {
+      _dataset = null;
+      _preview = null;
+    }
   }
 
   @override
