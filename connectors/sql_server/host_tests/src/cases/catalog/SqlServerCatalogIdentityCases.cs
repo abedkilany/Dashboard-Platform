@@ -78,6 +78,13 @@ public sealed class SqlServerCatalogIdentityCases
     {
         Assert.Equal("integer", SqlServerCatalogReader.LogicalType("INT"));
         Assert.Equal("decimal", SqlServerCatalogReader.LogicalType("numeric"));
+        Assert.Equal("decimal", SqlServerCatalogReader.LogicalType("money"));
+        Assert.Equal("date", SqlServerCatalogReader.LogicalType("date"));
+        Assert.Equal("time", SqlServerCatalogReader.LogicalType("time"));
+        Assert.Equal("text", SqlServerCatalogReader.LogicalType(" uniqueidentifier "));
+        Assert.Equal("binary", SqlServerCatalogReader.LogicalType("rowversion"));
+        Assert.Equal("unsupported:float", SqlServerCatalogReader.LogicalType("float"));
+        Assert.Equal("unsupported:real", SqlServerCatalogReader.LogicalType("real"));
         Assert.Equal("unsupported:hierarchyid", SqlServerCatalogReader.LogicalType("hierarchyid"));
     }
 }

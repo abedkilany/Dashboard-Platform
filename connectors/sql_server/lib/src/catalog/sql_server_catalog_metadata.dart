@@ -76,6 +76,22 @@ abstract final class SqlServerTypeMapper {
         (precision != null && scale != null && scale > precision)) {
       throw ArgumentError('Invalid SQL Server column type metadata.');
     }
+    final decimalType = const {
+      'decimal',
+      'numeric',
+      'money',
+      'smallmoney',
+    }.contains(normalized);
+    // SQL Server decimal/numeric declarations are exact and always expose both
+    // values in sys.columns. Do not let incomplete or out-of-range metadata
+    // become an apparently usable decimal column.
+    if (decimalType &&
+        (precision == null ||
+            precision < 1 ||
+            precision > 38 ||
+            scale == null)) {
+      throw ArgumentError('Invalid SQL Server decimal precision/scale.');
+    }
     final logicalType = switch (normalized) {
       'bit' => 'boolean',
       'tinyint' || 'smallint' || 'int' || 'bigint' => 'integer',
@@ -114,7 +130,7 @@ abstract final class SqlServerTypeMapper {
       logicalType: logicalType,
       supported: true,
       precision: numeric ? precision : null,
-      scale: logicalType == 'decimal' ? scale : null,
+      scale: numeric ? scale : null,
     );
   }
 }

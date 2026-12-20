@@ -49,6 +49,15 @@ void main() {
       expect(decimal.precision, 28);
       expect(decimal.scale, 7);
 
+      final integerScaleZero = SqlServerTypeMapper.map(
+        providerType: 'NUMERIC',
+        precision: 38,
+        scale: 0,
+      );
+      expect(integerScaleZero.logicalType, 'decimal');
+      expect(integerScaleZero.precision, 38);
+      expect(integerScaleZero.scale, 0);
+
       final unknown = SqlServerTypeMapper.map(providerType: 'hierarchyid');
       expect(unknown.supported, isFalse);
       expect(unknown.logicalType, 'unsupported:hierarchyid');
@@ -59,20 +68,72 @@ void main() {
       }
     });
 
-    test('rejects invalid precision metadata and excessive pages', () {
-      expect(
-        () => SqlServerTypeMapper.map(
-          providerType: 'decimal',
-          precision: 5,
-          scale: 7,
-        ),
-        throwsArgumentError,
-      );
-      expect(
-        () => CatalogPageLimits.validate(501, CatalogPageLimits.databases),
-        throwsArgumentError,
-      );
+    test('maps the supported SQL Server catalog families without coercion', () {
+      final expected = <String, String>{
+        'bit': 'boolean',
+        'tinyint': 'integer',
+        'bigint': 'integer',
+        'nvarchar': 'text',
+        'uniqueidentifier': 'text',
+        'date': 'date',
+        'time': 'time',
+        'datetimeoffset': 'datetime',
+        'rowversion': 'binary',
+      };
+      for (final entry in expected.entries) {
+        final mapped = SqlServerTypeMapper.map(providerType: entry.key);
+        expect(mapped.logicalType, entry.value, reason: entry.key);
+        expect(mapped.supported, isTrue, reason: entry.key);
+      }
+      for (final providerType in [
+        'float',
+        'real',
+        'sql_variant',
+        'hierarchyid',
+      ]) {
+        final mapped = SqlServerTypeMapper.map(providerType: providerType);
+        expect(mapped.logicalType, 'unsupported:$providerType');
+        expect(mapped.supported, isFalse);
+      }
     });
+
+    test(
+      'rejects incomplete or invalid decimal metadata and excessive pages',
+      () {
+        expect(
+          () => SqlServerTypeMapper.map(
+            providerType: 'decimal',
+            precision: 5,
+            scale: 7,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => SqlServerTypeMapper.map(
+            providerType: 'decimal',
+            precision: 0,
+            scale: 0,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => SqlServerTypeMapper.map(
+            providerType: 'numeric',
+            precision: 39,
+            scale: 0,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => SqlServerTypeMapper.map(providerType: 'money'),
+          throwsArgumentError,
+        );
+        expect(
+          () => CatalogPageLimits.validate(501, CatalogPageLimits.databases),
+          throwsArgumentError,
+        );
+      },
+    );
   });
 
   test('rejects a projection from a different schema fingerprint', () {
