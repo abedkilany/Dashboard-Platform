@@ -16,16 +16,12 @@ final class NativeLocalImport {
     required this.authorize,
     required this.sourceId,
     required OperationContext ownerContext,
-    Future<SecretMaterial?> Function()? readEncryptionKey,
-  }) : _database = readEncryptionKey == null
-           ? NativeLocalDatasetDatabase.memory()
-           : NativeLocalDatasetDatabase.encrypted(
-               _projectDirectory(appPrivateDirectory, ownerContext.projectId),
-               readEncryptionKey,
-             ),
-       _inputLimit = readEncryptionKey == null
-           ? 32 * 1024 * 1024
-           : ProjectLocalDatasetStore.maxInputBytes,
+    required Future<SecretMaterial?> Function() readEncryptionKey,
+  }) : _database = NativeLocalDatasetDatabase.encrypted(
+         _projectDirectory(appPrivateDirectory, ownerContext.projectId),
+         readEncryptionKey,
+       ),
+       _inputLimit = ProjectLocalDatasetStore.maxInputBytes,
        _owner = (
          ownerContext.projectId,
          ownerContext.principalId,
