@@ -27,7 +27,8 @@
         "apps/dashboard/lib/bootstrap/dashboard_w02_app.dart",
         "apps/dashboard/lib/bootstrap/project_visual_loader.dart",
         "apps/dashboard/test/s09_visual/**",
-        "engines/visualization_engine/**"
+        "engines/visualization_engine/**",
+        "apps/dashboard/lib/features/catalog/catalog_selection_panel.dart"
       ]
     }
   ]
