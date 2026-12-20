@@ -85,6 +85,21 @@ final class ChartVisualPoint {
   final int sourceRow;
 }
 
+/// Short tooltip text derived only from a projected chart point.
+String chartPointTooltipMessage(
+  ChartVisualSeries series,
+  ChartVisualPoint point,
+) {
+  final category = point.category.length <= 128
+      ? point.category
+      : '${point.category.substring(0, 125)}...';
+  final value = point.displayValue ?? 'blank';
+  final label = series.label.length <= 128
+      ? series.label
+      : '${series.label.substring(0, 125)}...';
+  return '$label, $category: $value';
+}
+
 final class ChartVisualRange {
   const ChartVisualRange(this.minimum, this.maximum);
 
