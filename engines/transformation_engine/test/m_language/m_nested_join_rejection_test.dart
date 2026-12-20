@@ -36,21 +36,7 @@ void main() {
       expect(third.diagnostics.single.code, 'm.compileJoinExpansionMustBeFinal');
     });
 
-    test('rejects unsupported join kinds and comparer shapes', () {
-      for (final tail in [
-        'JoinKind.FullOuter',
-        'JoinKind.RightOuter',
-      ]) {
-        final source = '''
-          let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J", $tail),
-              Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})
-          in Expanded
-        ''';
-        final result = compileNestedJoinSource(source);
-        expect(result.isSuccess, isFalse);
-        expect(result.diagnostics.single.code,
-            'm.compileNestedJoinKindUnsupported');
-      }
+    test('rejects unsupported join comparer arguments', () {
       const comparer = '''
         let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J", JoinKind.Inner, {Comparer.Ordinal}),
             Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})

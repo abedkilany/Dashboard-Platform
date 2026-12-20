@@ -29,11 +29,6 @@ TransformStep _step(String operator, Map<String, TransformArgument> args) =>
       inputRefs: const <TransformInputRef>[],
     );
 
-String _failureCode(EngineResult<AdvancedErrorPage> result) {
-  expect(result, isA<EngineFailed<AdvancedErrorPage>>());
-  return (result as EngineFailed<AdvancedErrorPage>).failure.code;
-}
-
 AdvancedErrorPage _success(EngineResult<AdvancedErrorPage> result) {
   expect(result, isA<EngineSuccess<AdvancedErrorPage>>());
   return (result as EngineSuccess<AdvancedErrorPage>).value;
@@ -110,32 +105,60 @@ void main() {
     ]);
   });
 
-  test('structured join rejects the unsupported full join kind', () {
-    final step = _step('nestedJoin', <String, TransformArgument>{
+  test('outer joins retain right-only rows and remap cell issues', () {
+    for (final kind in ['full', 'right']) {
+      final step = _step('nestedJoin', <String, TransformArgument>{
       'leftKeyIds': ListTransformArgument(const <TransformArgument>[
         ScalarTransformArgument(TextValue('left-key')),
       ]),
       'rightKeyIds': ListTransformArgument(const <TransformArgument>[
         ScalarTransformArgument(TextValue('right-key')),
       ]),
-      'kind': const ScalarTransformArgument(TextValue('full')),
+      'kind': ScalarTransformArgument(TextValue(kind)),
       'maxOutputRows': const ScalarTransformArgument(IntegerValue(10)),
       'maxFanoutPerLeftRow': const ScalarTransformArgument(IntegerValue(10)),
       'nullsEqual': const ScalarTransformArgument(BooleanValue(false)),
       'rightNamePrefix': const ScalarTransformArgument(TextValue('right.')),
     });
-    expect(
-      _failureCode(
+      final output = _success(
         AdvancedStructuredOperatorAdapter.handle(
           step,
           <AdvancedErrorPage>[
-            _page(<QueryColumn>[_column('left-key', 'Key', 'integer')], const []),
-            _page(<QueryColumn>[_column('right-key', 'Key', 'integer')], const []),
+            _page(
+              [_column('left-key', 'Key', 'integer')],
+              const [[IntegerValue(1)], [IntegerValue(2)]],
+            ),
+            (
+              batch: QueryBatch(
+                columns: [
+                  _column('right-key', 'Key', 'integer'),
+                  QueryColumn(
+                    id: 'right-value',
+                    name: 'Value',
+                    logicalType: 'text',
+                    nullable: true,
+                  ),
+                ],
+                rows: const [
+                  [IntegerValue(2), TextValue('match')],
+                  [IntegerValue(3), NullValue()],
+                ],
+              ),
+              issues: const [
+                (rowIndex: 1, columnId: 'right-value', code: 'conversion.invalid'),
+              ],
+            ),
           ],
           _context(),
         ),
-      ),
-      'transform.operator_unsupported',
-    );
+      );
+      expect(output.batch.rows, [
+        if (kind == 'full') const [IntegerValue(1), NullValue(), NullValue()],
+        const [IntegerValue(2), IntegerValue(2), TextValue('match')],
+        const [NullValue(), IntegerValue(3), NullValue()],
+      ]);
+      expect(output.issues.single.rowIndex, output.batch.rows.length - 1);
+      expect(output.issues.single.columnId, output.batch.columns.last.id);
+    }
   });
 }

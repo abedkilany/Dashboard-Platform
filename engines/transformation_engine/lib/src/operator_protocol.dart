@@ -576,7 +576,7 @@ final class TransformOperatorDescriptor {
     }
     if (id == 'nestedJoin') {
       final kind = _text(args['kind']);
-      if (kind != 'inner' && kind != 'left') {
+      if (!const {'inner', 'left', 'right', 'full'}.contains(kind)) {
         return 'plan.unsupportedJoinKind';
       }
     }

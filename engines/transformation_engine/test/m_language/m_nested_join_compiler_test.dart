@@ -102,6 +102,20 @@ void main() {
       );
     });
 
+    test('lowers right and full outer joins', () {
+      for (final (suffix, kind) in [('RightOuter', 'right'), ('FullOuter', 'full')]) {
+        final result = compileNestedJoinSource('''
+          let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J", JoinKind.$suffix),
+              Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})
+          in Expanded
+        ''');
+        expect(result.isSuccess, isTrue, reason: '${result.diagnostics}');
+        final argument = result.plan!.steps.first.structuredArgs['kind']
+            as ScalarTransformArgument;
+        expect((argument.value as TextValue).value, kind);
+      }
+    });
+
     test('defaults to Source input and left outer join kind', () {
       final parsed = MParser().parse('''
         let Joined = Table.NestedJoin(Source, {"id"}, Source, {"id"}, "J"),

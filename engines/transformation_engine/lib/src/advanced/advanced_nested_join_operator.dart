@@ -9,8 +9,9 @@ abstract final class NestedJoinAdvancedOperator {
     QueryBatch left,
     QueryBatch right,
     NestedJoinSpec spec,
-    OperationContext context,
-  ) => AdvancedOperatorSupport.run(left, context, () {
+    OperationContext context, {
+    void Function(int? leftRow, int? rightRow)? onOutputRow,
+  }) => AdvancedOperatorSupport.run(left, context, () {
     AdvancedOperatorSupport.validateInput(right, context);
     if (spec.leftKeyIds.isEmpty ||
         spec.leftKeyIds.length != spec.rightKeyIds.length ||
@@ -45,13 +46,17 @@ abstract final class NestedJoinAdvancedOperator {
         );
       }
     }
+    final includeUnmatchedLeft =
+        spec.kind == JoinKind.left || spec.kind == JoinKind.full;
+    final includeUnmatchedRight =
+        spec.kind == JoinKind.right || spec.kind == JoinKind.full;
     final rightOutputColumns = AdvancedOperatorSupport.disambiguateRightColumns(
       left.columns,
       right.columns,
       spec.rightNamePrefix,
-      nullable: spec.kind != JoinKind.inner,
+      nullable: includeUnmatchedLeft,
     );
-    final leftOutputColumns = spec.kind == JoinKind.full
+    final leftOutputColumns = includeUnmatchedRight
         ? left.columns
               .map(
                 (column) => QueryColumn(
@@ -105,8 +110,9 @@ abstract final class NestedJoinAdvancedOperator {
       rows.add(row);
     }
 
-    for (final leftRow in left.rows) {
+    for (var leftRowIndex = 0; leftRowIndex < left.rows.length; leftRowIndex++) {
       context.checkActive();
+      final leftRow = left.rows[leftRowIndex];
       final key = AdvancedOperatorSupport.joinKey(
         leftRow,
         leftKeys,
@@ -122,7 +128,7 @@ abstract final class NestedJoinAdvancedOperator {
         );
       }
       if (matches.isEmpty) {
-        if (spec.kind != JoinKind.inner) {
+        if (includeUnmatchedLeft) {
           append(
             AdvancedBudgetSupport.estimateRowBytes(leftRow) +
                 right.columns.length,
@@ -131,21 +137,23 @@ abstract final class NestedJoinAdvancedOperator {
               for (final _ in right.columns) const NullValue(),
             ],
           );
+          onOutputRow?.call(leftRowIndex, null);
         }
         continue;
       }
       for (final rightRowIndex in matches) {
         context.checkActive();
-        matchedRight.add(rightRowIndex);
+        if (includeUnmatchedRight) matchedRight.add(rightRowIndex);
         final rightRow = right.rows[rightRowIndex];
         append(
           AdvancedBudgetSupport.estimateRowBytes(leftRow) +
               AdvancedBudgetSupport.estimateRowBytes(rightRow),
           () => <TypedValue>[...leftRow, ...rightRow],
         );
+        onOutputRow?.call(leftRowIndex, rightRowIndex);
       }
     }
-    if (spec.kind == JoinKind.full) {
+    if (includeUnmatchedRight) {
       for (
         var rightIndexValue = 0;
         rightIndexValue < right.rows.length;
@@ -162,6 +170,7 @@ abstract final class NestedJoinAdvancedOperator {
               ...rightRow,
             ],
           );
+          onOutputRow?.call(null, rightIndexValue);
         }
       }
     }

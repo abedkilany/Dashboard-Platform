@@ -54,6 +54,8 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
     final kind = switch (kindName) {
       'JoinKind.Inner' => 'inner',
       'JoinKind.LeftOuter' => 'left',
+      'JoinKind.RightOuter' => 'right',
+      'JoinKind.FullOuter' => 'full',
       _ => null,
     };
     if (kind == null) {

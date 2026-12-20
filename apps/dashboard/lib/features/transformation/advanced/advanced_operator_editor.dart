@@ -61,7 +61,7 @@ final class _AdvancedOperatorEditorState extends State<AdvancedOperatorEditor> {
       'min',
       'max',
     ],
-    AdvancedOperatorKind.nestedJoin => <String>['inner', 'left', 'full'],
+    AdvancedOperatorKind.nestedJoin => <String>['inner', 'left', 'right', 'full'],
     AdvancedOperatorKind.append => <String>['strictSchema'],
     AdvancedOperatorKind.pivot => <String>[
       'none',
