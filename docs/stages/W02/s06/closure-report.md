@@ -2,14 +2,13 @@
 
 **INCOMPLETE. W02 remains open and W03 remains on hold.** This is the source
 checkpoint for Part A. All 66 W02 items remain **NOT ACCEPTED** and their tests
-remain **NOT RUN**. The [S04 matrix](../s04/f-id-status-matrix.md) and
-[S05 assessment](../s05/architect-source-checkpoint.md) retain the complete
-inventory. The source assessment carried forward with S06 evidence is
+remain **NOT RUN**. The [S06 matrix](f-id-status-matrix.md) retains the complete
+inventory, carries forward S05 evidence and records S06 changes to F012 and
+F087. The source assessment carried forward with S06 evidence is
 17 SOURCE_COMPLETE and 49 PARTIAL. F012 now has bounded read paths for the named
 provider families, and F087 has pinned asset provenance and a renderer. Both
 still require integration evidence. No functional status was promoted.
-The [S06 66-item source matrix](f-id-status-matrix.md) records the four source
-status updates while retaining NOT ACCEPTED / NOT RUN for every row.
+No functional status was promoted; all rows remain NOT ACCEPTED / NOT RUN.
 
 ## Repository and review
 
