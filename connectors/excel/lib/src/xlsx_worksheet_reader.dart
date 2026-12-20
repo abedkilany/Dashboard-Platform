@@ -12,6 +12,14 @@ import 'xlsx_archive_policy.dart';
 final class XlsxWorksheetReader {
   const XlsxWorksheetReader();
 
+  static const _relationships = {
+    'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+    'http://purl.oclc.org/ooxml/officeDocument/relationships',
+  };
+  static final _numeric = RegExp(
+    r'^-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$',
+  );
+
   Iterable<Map<String, Object?>> read(
     List<int> input, {
     String? sheetName,
@@ -56,7 +64,11 @@ final class XlsxWorksheetReader {
     if (sheets.isEmpty || (sheetName != null && sheets.length != 1))
       _fail('sheet_missing');
     final id = sheets.first.attributes
-        .where((a) => a.name.local == 'id' && a.name.prefix == 'r')
+        .where(
+          (a) =>
+              a.name.local == 'id' &&
+              _relationships.contains(a.name.namespaceUri),
+        )
         .map((a) => a.value)
         .toList();
     if (id.length != 1) _fail('sheet_relationship');
@@ -84,7 +96,7 @@ final class XlsxWorksheetReader {
     final shared = entries.containsKey('xl/sharedStrings.xml')
         ? document('xl/sharedStrings.xml')
               .findAllElements('si')
-              .map((s) => s.findAllElements('t').map((t) => t.innerText).join())
+              .map(_richText)
               .toList()
         : <String>[];
     if (shared.length > 1000000 || shared.any((s) => s.length > 1024 * 1024)) {
@@ -101,7 +113,7 @@ final class XlsxWorksheetReader {
         _fail('row_identity');
       }
       previousRow = rowNumber;
-      final cells = <int, String>{};
+      final cells = <int, String?>{};
       for (final cell in row.findElements('c')) {
         if (cell.findElements('f').isNotEmpty) _fail('formula_unsupported');
         final address = cell.getAttribute('r') ?? '';
@@ -116,17 +128,26 @@ final class XlsxWorksheetReader {
         if (column < 1 || column > 4096 || cells.containsKey(column))
           _fail('column_limit');
         final type = cell.getAttribute('t') ?? 'n';
-        final value = cell.findElements('v').map((v) => v.innerText).join();
-        String result;
+        final valueElements = cell.findElements('v').toList(growable: false);
+        if (valueElements.length > 1) _fail('cell_value');
+        final value = valueElements.firstOrNull?.innerText;
+        String? result;
         switch (type) {
           case 's':
-            final index = int.tryParse(value);
+            final index = int.tryParse(value ?? '');
             if (index == null || index < 0 || index >= shared.length)
               _fail('shared_string_index');
             result = shared[index];
           case 'inlineStr':
-            result = cell.findAllElements('t').map((t) => t.innerText).join();
+            final text = cell.findElements('is').singleOrNull;
+            if (text == null) _fail('cell_value');
+            result = _richText(text);
           case 'n':
+            if (value != null &&
+                (value.length > 512 || !_numeric.hasMatch(value))) {
+              _fail('numeric_value');
+            }
+            result = value;
           case 'str':
             result = value;
           case 'b':
@@ -135,7 +156,7 @@ final class XlsxWorksheetReader {
           default:
             _fail('cell_type');
         }
-        if (result.length > 1024 * 1024) _fail('cell_limit');
+        if (result != null && result.length > 1024 * 1024) _fail('cell_limit');
         cells[column] = result;
       }
       if (headers == null) {
@@ -155,6 +176,14 @@ final class XlsxWorksheetReader {
     }
     if (headers == null) _fail('header_missing');
   }
+
+  static String _richText(XmlElement element) => [
+    for (final child in element.childElements)
+      if (child.name.local == 't')
+        child.innerText
+      else if (child.name.local == 'r')
+        for (final part in child.findElements('t')) part.innerText,
+  ].join();
 
   Never _fail(String code) => throw XlsxArchiveException(code);
 
