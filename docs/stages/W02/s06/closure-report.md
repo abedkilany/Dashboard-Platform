@@ -8,6 +8,8 @@ inventory. The source assessment carried forward with S06 evidence is
 17 SOURCE_COMPLETE and 49 PARTIAL. F012 now has bounded read paths for the named
 provider families, and F087 has pinned asset provenance and a renderer. Both
 still require integration evidence. No functional status was promoted.
+The [S06 66-item source matrix](f-id-status-matrix.md) records the four source
+status updates while retaining NOT ACCEPTED / NOT RUN for every row.
 
 ## Repository and review
 
