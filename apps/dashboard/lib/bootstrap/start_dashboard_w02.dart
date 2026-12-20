@@ -3,11 +3,16 @@ import 'dart:io';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_security_engine/security_engine.dart';
+import 'package:dashboard_storage_engine/storage_engine.dart';
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
 import 'package:flutter/widgets.dart';
 
 import 'dashboard_w02_app.dart';
+import 'local_import_workspace.dart';
+import 'native_local_import.dart';
 import 'sql_server_w02_composition.dart';
+
+typedef LocalImportHost = ({AuthorizeLocalDataset authorize, String sourceId});
 
 /// Starts the catalog with the host's authenticated identity and protected
 /// stores. The host must supply current, project-scoped authorization policies.
@@ -21,10 +26,12 @@ Future<void> startDashboardW02({
   required Directory appPrivateDataDirectory,
   required String profileId,
   required OperationContext Function() newContext,
+  LocalImportHost? localImport,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
   final runtime = SqlServerW02Composition.composeProject(
-    storage: storage, profiles: profiles,
+    storage: storage,
+    profiles: profiles,
     authorizePrivacyWrite: authorizePrivacyWrite,
     authorizeVisualAccess: authorizeVisualAccess,
     hostExecutablePath: hostExecutablePath,
@@ -38,6 +45,7 @@ Future<void> startDashboardW02({
   }
   SecretMaterial? secret;
   SessionRef? session;
+  NativeLocalImport? importService;
   try {
     final credential = profile.credential;
     if (credential != null) secret = await vault.read(credential, context);
@@ -47,40 +55,73 @@ Future<void> startDashboardW02({
       throw StateError('SQL Server connection is unavailable.');
     }
     session = result.value;
-    final generation = await runtime.sessions.generationForSession(session, context);
+    final generation = await runtime.sessions.generationForSession(
+      session,
+      context,
+    );
     if (generation == null || generation.sourceId == null) {
       throw StateError('Current source generation is unavailable.');
     }
     context.checkActive();
-    runApp(_SessionOwner(
-      runtime: runtime, session: session, generation: generation,
-      profileId: profileId, newContext: newContext,
-    ));
+    Widget? localImportWorkspace;
+    if (localImport != null) {
+      importService = NativeLocalImport(
+        appPrivateDirectory: appPrivateDataDirectory,
+        authorize: localImport.authorize,
+        sourceId: localImport.sourceId,
+      );
+      localImportWorkspace = LocalImportWorkspace(
+        localImport: importService,
+        newContext: newContext,
+      );
+    }
+    runApp(
+      _SessionOwner(
+        runtime: runtime,
+        session: session,
+        generation: generation,
+        profileId: profileId,
+        newContext: newContext,
+        importService: importService,
+        localImport: localImportWorkspace,
+      ),
+    );
     session = null;
+    importService = null;
   } finally {
     secret?.dispose();
-    if (session != null) {
-      await runtime.connector.close(session, context);
+    try {
+      if (session != null) await runtime.connector.close(session, context);
+    } finally {
+      await importService?.close();
     }
   }
 }
 
 final class _SessionOwner extends StatefulWidget {
   const _SessionOwner({
-    required this.runtime, required this.session, required this.generation,
-    required this.profileId, required this.newContext,
+    required this.runtime,
+    required this.session,
+    required this.generation,
+    required this.profileId,
+    required this.newContext,
+    this.importService,
+    this.localImport,
   });
   final SqlServerW02Runtime runtime;
   final SessionRef session;
   final SourceGenerationStamp generation;
   final String profileId;
   final OperationContext Function() newContext;
+  final NativeLocalImport? importService;
+  final Widget? localImport;
 
   @override
   State<_SessionOwner> createState() => _SessionOwnerState();
 }
 
-final class _SessionOwnerState extends State<_SessionOwner> with WidgetsBindingObserver {
+final class _SessionOwnerState extends State<_SessionOwner>
+    with WidgetsBindingObserver {
   bool closed = false;
 
   @override
@@ -95,13 +136,18 @@ final class _SessionOwnerState extends State<_SessionOwner> with WidgetsBindingO
     final runtime = widget.runtime;
     final session = widget.session;
     final newContext = widget.newContext;
-    unawaited(Future<void>(() async {
-      try {
-        await runtime.connector.close(session, newContext());
-      } on Object {
-        // The host also owns process shutdown on application exit.
-      }
-    }));
+    final importService = widget.importService;
+    unawaited(
+      Future<void>(() async {
+        try {
+          await runtime.connector.close(session, newContext());
+        } on Object {
+          // The host also owns process shutdown on application exit.
+        } finally {
+          await importService?.close();
+        }
+      }),
+    );
   }
 
   @override
@@ -118,7 +164,11 @@ final class _SessionOwnerState extends State<_SessionOwner> with WidgetsBindingO
 
   @override
   Widget build(BuildContext context) => DashboardW02App(
-    runtime: widget.runtime, session: widget.session, generation: widget.generation,
-    profileId: widget.profileId, newContext: widget.newContext,
+    runtime: widget.runtime,
+    session: widget.session,
+    generation: widget.generation,
+    profileId: widget.profileId,
+    newContext: widget.newContext,
+    localImport: widget.localImport,
   );
 }

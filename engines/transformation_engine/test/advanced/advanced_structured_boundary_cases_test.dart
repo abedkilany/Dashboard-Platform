@@ -6,8 +6,10 @@ import 'package:test/test.dart';
 QueryColumn _column(String id, String name, String type) =>
     QueryColumn(id: id, name: name, logicalType: type, nullable: false);
 
-AdvancedErrorPage _page(List<QueryColumn> columns, List<List<TypedValue>> rows) =>
-    (batch: QueryBatch(columns: columns, rows: rows), issues: const []);
+AdvancedErrorPage _page(
+  List<QueryColumn> columns,
+  List<List<TypedValue>> rows,
+) => (batch: QueryBatch(columns: columns, rows: rows), issues: const []);
 
 OperationContext _context() => OperationContext(
   correlationId: 'structured-boundary-fixture',
@@ -108,49 +110,52 @@ void main() {
   test('outer joins retain right-only rows and remap cell issues', () {
     for (final kind in ['full', 'right']) {
       final step = _step('nestedJoin', <String, TransformArgument>{
-      'leftKeyIds': ListTransformArgument(const <TransformArgument>[
-        ScalarTransformArgument(TextValue('left-key')),
-      ]),
-      'rightKeyIds': ListTransformArgument(const <TransformArgument>[
-        ScalarTransformArgument(TextValue('right-key')),
-      ]),
-      'kind': ScalarTransformArgument(TextValue(kind)),
-      'maxOutputRows': const ScalarTransformArgument(IntegerValue(10)),
-      'maxFanoutPerLeftRow': const ScalarTransformArgument(IntegerValue(10)),
-      'nullsEqual': const ScalarTransformArgument(BooleanValue(false)),
-      'rightNamePrefix': const ScalarTransformArgument(TextValue('right.')),
-    });
+        'leftKeyIds': ListTransformArgument(const <TransformArgument>[
+          ScalarTransformArgument(TextValue('left-key')),
+        ]),
+        'rightKeyIds': ListTransformArgument(const <TransformArgument>[
+          ScalarTransformArgument(TextValue('right-key')),
+        ]),
+        'kind': ScalarTransformArgument(TextValue(kind)),
+        'maxOutputRows': const ScalarTransformArgument(IntegerValue(10)),
+        'maxFanoutPerLeftRow': const ScalarTransformArgument(IntegerValue(10)),
+        'nullsEqual': const ScalarTransformArgument(BooleanValue(false)),
+        'rightNamePrefix': const ScalarTransformArgument(TextValue('right.')),
+      });
       final output = _success(
-        AdvancedStructuredOperatorAdapter.handle(
-          step,
-          <AdvancedErrorPage>[
-            _page(
-              [_column('left-key', 'Key', 'integer')],
-              const [[IntegerValue(1)], [IntegerValue(2)]],
-            ),
-            (
-              batch: QueryBatch(
-                columns: [
-                  _column('right-key', 'Key', 'integer'),
-                  QueryColumn(
-                    id: 'right-value',
-                    name: 'Value',
-                    logicalType: 'text',
-                    nullable: true,
-                  ),
-                ],
-                rows: const [
-                  [IntegerValue(2), TextValue('match')],
-                  [IntegerValue(3), NullValue()],
-                ],
-              ),
-              issues: const [
-                (rowIndex: 1, columnId: 'right-value', code: 'conversion.invalid'),
+        AdvancedStructuredOperatorAdapter.handle(step, <AdvancedErrorPage>[
+          _page(
+            [_column('left-key', 'Key', 'integer')],
+            const [
+              [IntegerValue(1)],
+              [IntegerValue(2)],
+            ],
+          ),
+          (
+            batch: QueryBatch(
+              columns: [
+                _column('right-key', 'Key', 'integer'),
+                QueryColumn(
+                  id: 'right-value',
+                  name: 'Value',
+                  logicalType: 'text',
+                  nullable: true,
+                ),
+              ],
+              rows: const [
+                [IntegerValue(2), TextValue('match')],
+                [IntegerValue(3), NullValue()],
               ],
             ),
-          ],
-          _context(),
-        ),
+            issues: const [
+              (
+                rowIndex: 1,
+                columnId: 'right-value',
+                code: 'conversion.invalid',
+              ),
+            ],
+          ),
+        ], _context()),
       );
       expect(output.batch.rows, [
         if (kind == 'full') const [IntegerValue(1), NullValue(), NullValue()],

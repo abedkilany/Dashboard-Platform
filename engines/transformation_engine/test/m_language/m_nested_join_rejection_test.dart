@@ -11,10 +11,14 @@ void main() {
           'let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J") in Joined';
       final first = compileNestedJoinSource(unexpanded);
       expect(first.isSuccess, isFalse);
-      expect(first.diagnostics.single.code,
-          'm.compileNestedJoinMustBeExpandedImmediately');
-      expect(first.diagnostics.single.span.startOffset,
-          unexpanded.indexOf('Table.NestedJoin'));
+      expect(
+        first.diagnostics.single.code,
+        'm.compileNestedJoinMustBeExpandedImmediately',
+      );
+      expect(
+        first.diagnostics.single.span.startOffset,
+        unexpanded.indexOf('Table.NestedJoin'),
+      );
 
       const escaped = '''
         let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"),
@@ -23,7 +27,10 @@ void main() {
       ''';
       final second = compileNestedJoinSource(escaped);
       expect(second.isSuccess, isFalse);
-      expect(second.diagnostics.single.code, 'm.compileJoinExpansionMustBeFinal');
+      expect(
+        second.diagnostics.single.code,
+        'm.compileJoinExpansionMustBeFinal',
+      );
 
       const trailing = '''
         let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"),
@@ -33,7 +40,10 @@ void main() {
       ''';
       final third = compileNestedJoinSource(trailing);
       expect(third.isSuccess, isFalse);
-      expect(third.diagnostics.single.code, 'm.compileJoinExpansionMustBeFinal');
+      expect(
+        third.diagnostics.single.code,
+        'm.compileJoinExpansionMustBeFinal',
+      );
     });
 
     test('rejects unsupported join comparer arguments', () {
@@ -42,8 +52,10 @@ void main() {
             Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})
         in Expanded
       ''';
-      expect(compileNestedJoinSource(comparer).diagnostics.single.code,
-          'm.compileNestedJoinShapeUnsupported');
+      expect(
+        compileNestedJoinSource(comparer).diagnostics.single.code,
+        'm.compileNestedJoinShapeUnsupported',
+      );
     });
 
     test('rejects duplicate or missing join and expansion columns', () {
@@ -70,14 +82,15 @@ void main() {
         in Expanded
       ''';
       expect(
-        compileNestedJoinSource(unknown, sourceNames: const {'Left', 'Right', 'Other'})
-            .diagnostics.single.code,
+        compileNestedJoinSource(
+          unknown,
+          sourceNames: const {'Left', 'Right', 'Other'},
+        ).diagnostics.single.code,
         'm.compileNestedJoinSourceUnsupported',
       );
 
-      final missingType = MParser(
-        sourceNames: const {'Left', 'Right'},
-      ).parse('''
+      final missingType = MParser(sourceNames: const {'Left', 'Right'})
+          .parse('''
         let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"),
             Expanded = Table.ExpandTableColumn(Joined, "J", {"value"})
         in Expanded
@@ -89,8 +102,10 @@ void main() {
           'Right': rightColumns,
         },
       ).compile(missingType.query!, revision: 0);
-      expect(missingResult.diagnostics.single.code,
-          'm.compileNestedJoinKeyTypeUnsupported');
+      expect(
+        missingResult.diagnostics.single.code,
+        'm.compileNestedJoinKeyTypeUnsupported',
+      );
     });
   });
 }

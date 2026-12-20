@@ -42,7 +42,10 @@ final class OfflineRegionMapPainter extends CustomPainter {
       ..strokeWidth = 0.75 / scale;
     final highlight = Paint()..color = fill;
     canvas.save();
-    canvas.translate((size.width - 360 * scale) / 2, (size.height - 180 * scale) / 2);
+    canvas.translate(
+      (size.width - 360 * scale) / 2,
+      (size.height - 180 * scale) / 2,
+    );
     canvas.scale(scale);
     for (final entry in _paths.entries) {
       if (regions.contains(entry.key)) canvas.drawPath(entry.value, highlight);

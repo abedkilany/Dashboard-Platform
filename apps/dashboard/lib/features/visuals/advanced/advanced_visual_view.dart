@@ -65,9 +65,7 @@ final class _AdvancedVisualContent extends StatelessWidget {
     final kind = fields['kind'];
     if (data.schemaVersion != 1 ||
         fields['chartSchema'] != 1 ||
-        (state != 'ready' &&
-            state != 'partial' &&
-            state != 'empty')) {
+        (state != 'ready' && state != 'partial' && state != 'empty')) {
       return const _StatusState(
         icon: Icons.lock_outline,
         message: 'Visual data is unverified or unsupported.',
@@ -209,25 +207,25 @@ final class _AdvancedVisualContent extends StatelessWidget {
                       outline: theme.colorScheme.outline,
                     )
                   : AdvancedVisualPainter(
-                kind: kind,
-                points: points,
-                color: theme.colorScheme.primary,
-                gridColor: theme.colorScheme.outlineVariant,
-                customVisual: rawCustom is Map
-                    ? <String, Object?>{
-                        for (final entry in rawCustom.entries)
-                          if (entry.key is String)
-                            entry.key as String: entry.value,
-                      }
-                    : null,
-                customColors: <String, Color>{
-                  'theme:primary': theme.colorScheme.primary,
-                  'theme:secondary': theme.colorScheme.secondary,
-                  'theme:surface': theme.colorScheme.surface,
-                  'theme:error': theme.colorScheme.error,
-                  'theme:onSurface': theme.colorScheme.onSurface,
-                },
-              ),
+                      kind: kind,
+                      points: points,
+                      color: theme.colorScheme.primary,
+                      gridColor: theme.colorScheme.outlineVariant,
+                      customVisual: rawCustom is Map
+                          ? <String, Object?>{
+                              for (final entry in rawCustom.entries)
+                                if (entry.key is String)
+                                  entry.key as String: entry.value,
+                            }
+                          : null,
+                      customColors: <String, Color>{
+                        'theme:primary': theme.colorScheme.primary,
+                        'theme:secondary': theme.colorScheme.secondary,
+                        'theme:surface': theme.colorScheme.surface,
+                        'theme:error': theme.colorScheme.error,
+                        'theme:onSurface': theme.colorScheme.onSurface,
+                      },
+                    ),
               child: const SizedBox.expand(),
             ),
           ),
@@ -237,9 +235,9 @@ final class _AdvancedVisualContent extends StatelessWidget {
               child: Text(warning, style: theme.textTheme.bodySmall),
             ),
           const SizedBox(height: 8),
-          ...points.take(20).map(
-            (point) => AdvancedVisualTooltip(point: point),
-          ),
+          ...points
+              .take(20)
+              .map((point) => AdvancedVisualTooltip(point: point)),
           if (points.length > 20)
             ExpansionTile(
               title: Text('${points.length - 20} more data points'),
@@ -248,9 +246,8 @@ final class _AdvancedVisualContent extends StatelessWidget {
                   height: 240,
                   child: ListView.builder(
                     itemCount: points.length - 20,
-                    itemBuilder: (context, index) => AdvancedVisualTooltip(
-                      point: points[index + 20],
-                    ),
+                    itemBuilder: (context, index) =>
+                        AdvancedVisualTooltip(point: points[index + 20]),
                   ),
                 ),
               ],

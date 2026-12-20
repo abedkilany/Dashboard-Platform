@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  file_picker: 13.6.3
   dashboard_contracts: {path: ../../core/contracts}
   dashboard_design_system: {path: ../../packages/design_system}
   dashboard_connector_csv: {path: ../../connectors/csv}

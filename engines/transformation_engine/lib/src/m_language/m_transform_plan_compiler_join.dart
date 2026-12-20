@@ -11,9 +11,12 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
     final expansion = expansionBinding.value as MTableCall;
     final joinArgs = join.args;
     final expandArgs = expansion.args;
-    if (joinArgs.length < 5 || joinArgs.length > 6 ||
-        joinArgs[0] is! MIdentifier || joinArgs[1] is! MList ||
-        joinArgs[2] is! MIdentifier || joinArgs[3] is! MList ||
+    if (joinArgs.length < 5 ||
+        joinArgs.length > 6 ||
+        joinArgs[0] is! MIdentifier ||
+        joinArgs[1] is! MList ||
+        joinArgs[2] is! MIdentifier ||
+        joinArgs[3] is! MList ||
         joinArgs[4] is! MLiteral ||
         (joinArgs[4] as MLiteral).kind != MLiteralKind.text) {
       return MTransformPlanCompiler._failure(
@@ -21,7 +24,8 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
         join.span,
       );
     }
-    if (expandArgs.length < 3 || expandArgs.length > 4 ||
+    if (expandArgs.length < 3 ||
+        expandArgs.length > 4 ||
         expandArgs[0] is! MIdentifier ||
         (expandArgs[0] as MIdentifier).name != joinBinding.name ||
         expandArgs[1] is! MLiteral ||
@@ -47,9 +51,7 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
       );
     }
     final kindName = joinArgs.length == 6
-        ? (joinArgs[5] is MIdentifier
-              ? (joinArgs[5] as MIdentifier).name
-              : '')
+        ? (joinArgs[5] is MIdentifier ? (joinArgs[5] as MIdentifier).name : '')
         : 'JoinKind.LeftOuter';
     final kind = switch (kindName) {
       'JoinKind.Inner' => 'inner',
@@ -68,7 +70,8 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
     final rightName = (joinArgs[2] as MIdentifier).name;
     final leftRef = refs[leftName];
     final rightRef = refs[rightName];
-    if (leftRef == null || rightRef == null ||
+    if (leftRef == null ||
+        rightRef == null ||
         leftRef.kind != TransformInputKind.source ||
         rightRef.kind != TransformInputKind.source ||
         !sourceColumnIdsByName.containsKey(leftRef.id) ||
@@ -122,7 +125,8 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
     for (var index = 0; index < leftKeyNames.length; index++) {
       final leftType = leftTypes[leftKeyNames[index]];
       final rightType = rightTypes[rightKeyNames[index]];
-      if (leftType == null || rightType == null ||
+      if (leftType == null ||
+          rightType == null ||
           !(leftType == rightType ||
               (leftType == 'integer' && rightType == 'decimal') ||
               (leftType == 'decimal' && rightType == 'integer'))) {
@@ -169,15 +173,21 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
       }
       joinRightIds[entry.key] = id;
     }
-    final joined = _step(joinBinding.name, 'nestedJoin', {
-      'leftKeyIds': _textList(leftKeyIds),
-      'rightKeyIds': _textList(rightKeyIds),
-      'kind': _text(kind),
-      'maxOutputRows': _integer(100000),
-      'maxFanoutPerLeftRow': _integer(1000),
-      'nullsEqual': _boolean(true),
-      'rightNamePrefix': _text(prefix),
-    }, leftRef, additionalInputs: [rightRef]);
+    final joined = _step(
+      joinBinding.name,
+      'nestedJoin',
+      {
+        'leftKeyIds': _textList(leftKeyIds),
+        'rightKeyIds': _textList(rightKeyIds),
+        'kind': _text(kind),
+        'maxOutputRows': _integer(100000),
+        'maxFanoutPerLeftRow': _integer(1000),
+        'nullsEqual': _boolean(true),
+        'rightNamePrefix': _text(prefix),
+      },
+      leftRef,
+      additionalInputs: [rightRef],
+    );
     final projectedIds = <String>[
       ...leftSchema.values,
       for (final name in expandedRightNames) joinRightIds[name]!,
@@ -188,23 +198,18 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
       refs,
       reservedBindingNames,
     );
-    final selected = _step(
-      selectId,
-      'selectColumns',
-      {'columnIds': _textList(projectedIds)},
-      TransformInputRef(kind: TransformInputKind.step, id: joined.id),
-    );
+    final selected = _step(selectId, 'selectColumns', {
+      'columnIds': _textList(projectedIds),
+    }, TransformInputRef(kind: TransformInputKind.step, id: joined.id));
     final renames = <String, TransformArgument>{};
     for (var index = 0; index < expandedRightNames.length; index++) {
-      renames[joinRightIds[expandedRightNames[index]]!] =
-          _text(outputNames[index]);
+      renames[joinRightIds[expandedRightNames[index]]!] = _text(
+        outputNames[index],
+      );
     }
-    final renamed = _step(
-      expansionBinding.name,
-      'renameColumns',
-      {'renames': RecordTransformArgument(renames)},
-      TransformInputRef(kind: TransformInputKind.step, id: selected.id),
-    );
+    final renamed = _step(expansionBinding.name, 'renameColumns', {
+      'renames': RecordTransformArgument(renames),
+    }, TransformInputRef(kind: TransformInputKind.step, id: selected.id));
     return <TransformStep>[joined, selected, renamed];
   }
 
@@ -214,7 +219,8 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
     MSourceSpan span,
   ) {
     final columns = sourceColumnIdsByName[sourceName];
-    if (columns == null || names.isEmpty ||
+    if (columns == null ||
+        names.isEmpty ||
         names.toSet().length != names.length ||
         names.any((name) => columns[name] == null || columns[name]!.isEmpty)) {
       return MTransformPlanCompiler._failure(
@@ -241,5 +247,4 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
     }
     return candidate;
   }
-
 }

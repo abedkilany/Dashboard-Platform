@@ -7,6 +7,7 @@ export 'package:dashboard_contracts/dashboard_contracts.dart';
 export 'src/project/connection_profile_store_adapter.dart';
 export 'src/project/project_local_dataset_store.dart';
 export 'src/project/local_dataset_sql_port.dart';
+export 'src/project/native_local_dataset_database.dart';
 export 'src/project/drift_local_dataset_sql_port.dart';
 export 'src/project/sqlite_local_dataset_store.dart';
 export 'src/project/drift_project_database.dart';

@@ -609,8 +609,7 @@ final class TransformOperatorDescriptor {
         return value is ListTransformArgument &&
             value.values.every(
               (item) =>
-                  item is ScalarTransformArgument &&
-                  item.value is! BinaryValue,
+                  item is ScalarTransformArgument && item.value is! BinaryValue,
             );
       case TransformArgumentShape.textRecord:
         return value is RecordTransformArgument &&

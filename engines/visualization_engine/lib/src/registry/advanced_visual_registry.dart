@@ -55,7 +55,10 @@ abstract final class AdvancedVisualRegistry {
           roles: <VisualBindingRole>[
             VisualBindingRole('latitude', _number),
             VisualBindingRole('longitude', _number),
-            VisualBindingRole('region', const <String>{'text', 'string'}, required: false),
+            VisualBindingRole('region', const <String>{
+              'text',
+              'string',
+            }, required: false),
           ],
         ),
         'decomposition_tree': AdvancedVisualDefinition(
@@ -161,9 +164,11 @@ abstract final class AdvancedVisualRegistry {
       }
     }
 
-    final regionMap = spec.type == 'map' &&
+    final regionMap =
+        spec.type == 'map' &&
         (spec.style.fields['mapMode'] == 'regions' ||
-            (spec.style.fields['mapMode'] == null && byRole.containsKey('region')));
+            (spec.style.fields['mapMode'] == null &&
+                byRole.containsKey('region')));
     for (final role in definition.roles) {
       final binding = byRole[role.name];
       if (binding == null) {

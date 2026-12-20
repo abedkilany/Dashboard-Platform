@@ -110,7 +110,11 @@ abstract final class NestedJoinAdvancedOperator {
       rows.add(row);
     }
 
-    for (var leftRowIndex = 0; leftRowIndex < left.rows.length; leftRowIndex++) {
+    for (
+      var leftRowIndex = 0;
+      leftRowIndex < left.rows.length;
+      leftRowIndex++
+    ) {
       context.checkActive();
       final leftRow = left.rows[leftRowIndex];
       final key = AdvancedOperatorSupport.joinKey(

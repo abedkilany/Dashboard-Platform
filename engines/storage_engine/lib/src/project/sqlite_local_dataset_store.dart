@@ -10,8 +10,10 @@ import 'project_local_dataset_store.dart';
 /// The caller supplies current import/read authorization and a trusted reader.
 final class SqliteLocalDatasetStore {
   SqliteLocalDatasetStore({
-    required this.database, required this.readInput,
-    required this.authorize, Random? random,
+    required this.database,
+    required this.readInput,
+    required this.authorize,
+    Random? random,
   }) : _random = random ?? Random.secure();
 
   final LocalDatasetSqlPort database;
@@ -22,7 +24,9 @@ final class SqliteLocalDatasetStore {
   static const _maxRowBytes = 2 * 1024 * 1024;
 
   Future<bool> _allowed(
-    LocalDatasetOperation operation, String sourceId, String resourceId,
+    LocalDatasetOperation operation,
+    String sourceId,
+    String resourceId,
     OperationContext context,
   ) async {
     context.checkActive();
@@ -42,9 +46,13 @@ final class SqliteLocalDatasetStore {
   String _project(String sourceId, OperationContext context) {
     context.checkActive();
     final project = context.projectId;
-    if (project == null || project.isEmpty || context.principalId == null ||
-        context.principalId!.isEmpty || context.roleId == null ||
-        context.roleId!.isEmpty || sourceId.isEmpty ||
+    if (project == null ||
+        project.isEmpty ||
+        context.principalId == null ||
+        context.principalId!.isEmpty ||
+        context.roleId == null ||
+        context.roleId!.isEmpty ||
+        sourceId.isEmpty ||
         !context.sourceScope.contains(sourceId)) {
       throw const LocalDatasetException('scope_denied');
     }
@@ -52,20 +60,31 @@ final class SqliteLocalDatasetStore {
   }
 
   Future<LocalDatasetRef> importFile({
-    required InputRef input, required LocalImportFormat format,
-    required String sourceId, required OperationContext context,
+    required InputRef input,
+    required LocalImportFormat format,
+    required String sourceId,
+    required OperationContext context,
     int byteLimit = ProjectLocalDatasetStore.maxInputBytes,
     int rowLimit = ProjectLocalDatasetStore.maxRows,
   }) async {
     final project = _project(sourceId, context);
-    if (input.value.isEmpty || byteLimit < 1 ||
+    if (input.value.isEmpty ||
+        byteLimit < 1 ||
         byteLimit > ProjectLocalDatasetStore.maxInputBytes ||
-        rowLimit < 1 || rowLimit > ProjectLocalDatasetStore.maxRows) {
+        rowLimit < 1 ||
+        rowLimit > ProjectLocalDatasetStore.maxRows) {
       throw const LocalDatasetException('invalid_limits');
     }
-    final id = List<String>.generate(16,
-      (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
-    if (!await _allowed(LocalDatasetOperation.importData, sourceId, input.value, context)) {
+    final id = List<String>.generate(
+      16,
+      (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    if (!await _allowed(
+      LocalDatasetOperation.importData,
+      sourceId,
+      input.value,
+      context,
+    )) {
       throw const LocalDatasetException('authorization_denied');
     }
     var count = 0;
@@ -78,17 +97,31 @@ final class SqliteLocalDatasetStore {
         if (await tx.findDataset(id, project) != null) {
           throw const LocalDatasetException('identity_conflict');
         }
-        await tx.insertDataset(LocalDatasetSqlRecord(
-          id: id, projectId: project, sourceId: sourceId, rowCount: 0,
-          createdAtUtc: DateTime.now().toUtc(),
-        ));
+        await tx.insertDataset(
+          LocalDatasetSqlRecord(
+            id: id,
+            projectId: project,
+            sourceId: sourceId,
+            rowCount: 0,
+            createdAtUtc: DateTime.now().toUtc(),
+          ),
+        );
         await for (final row in readInput(input, format, byteLimit, context)) {
           context.checkActive();
-          if (count >= rowLimit || row.isEmpty || row.length > 4096 ||
+          if (count >= rowLimit ||
+              row.isEmpty ||
+              row.length > 4096 ||
               row.keys.any((key) => key.isEmpty || key.length > 256) ||
-              row.values.any((value) => value != null && value is! String &&
-                  value is! bool && value is! num) ||
-              row.values.any((value) => value is String && value.length > 1024 * 1024) ||
+              row.values.any(
+                (value) =>
+                    value != null &&
+                    value is! String &&
+                    value is! bool &&
+                    value is! num,
+              ) ||
+              row.values.any(
+                (value) => value is String && value.length > 1024 * 1024,
+              ) ||
               row.values.any((value) => value is num && !value.isFinite)) {
             throw const LocalDatasetException('row_limit_or_type');
           }
@@ -101,17 +134,32 @@ final class SqliteLocalDatasetStore {
           await tx.insertRow(id, count, encoded);
           count++;
           if (count % 256 == 0 &&
-              !await _allowed(LocalDatasetOperation.importData, sourceId, input.value, context)) {
+              !await _allowed(
+                LocalDatasetOperation.importData,
+                sourceId,
+                input.value,
+                context,
+              )) {
             throw const LocalDatasetException('authorization_denied');
           }
         }
-        if (!await _allowed(LocalDatasetOperation.importData, sourceId, input.value, context)) {
+        if (!await _allowed(
+          LocalDatasetOperation.importData,
+          sourceId,
+          input.value,
+          context,
+        )) {
           throw const LocalDatasetException('authorization_denied');
         }
         await tx.setRowCount(id, project, count);
       });
       committed = true;
-      if (!await _allowed(LocalDatasetOperation.importData, sourceId, input.value, context)) {
+      if (!await _allowed(
+        LocalDatasetOperation.importData,
+        sourceId,
+        input.value,
+        context,
+      )) {
         throw const LocalDatasetException('authorization_denied');
       }
       handedOff = true;
@@ -136,49 +184,78 @@ final class SqliteLocalDatasetStore {
   }
 
   Stream<Map<String, Object?>> readRows(
-    LocalDatasetRef ref, OperationContext context,
+    LocalDatasetRef ref,
+    OperationContext context,
   ) async* {
     final project = _project(ref.sourceId, context);
     if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(ref.id) ||
-        ref.rows < 0 || ref.rows > ProjectLocalDatasetStore.maxRows) {
+        ref.rows < 0 ||
+        ref.rows > ProjectLocalDatasetStore.maxRows) {
       throw const LocalDatasetException('invalid_identity');
     }
-    if (!await _allowed(LocalDatasetOperation.readData, ref.sourceId, ref.id, context)) {
+    if (!await _allowed(
+      LocalDatasetOperation.readData,
+      ref.sourceId,
+      ref.id,
+      context,
+    )) {
       throw const LocalDatasetException('authorization_denied');
     }
     final initial = await database.transaction((tx) async {
       await tx.ensureSchema();
       return tx.findDataset(ref.id, project);
     });
-    if (initial == null || initial.sourceId != ref.sourceId || initial.rowCount != ref.rows) {
+    if (initial == null ||
+        initial.sourceId != ref.sourceId ||
+        initial.rowCount != ref.rows) {
       throw const LocalDatasetException('dataset_unavailable');
     }
     for (var offset = 0; offset < ref.rows; offset += 256) {
-      if (!await _allowed(LocalDatasetOperation.readData, ref.sourceId, ref.id, context)) {
+      if (!await _allowed(
+        LocalDatasetOperation.readData,
+        ref.sourceId,
+        ref.id,
+        context,
+      )) {
         throw const LocalDatasetException('authorization_denied');
       }
       final limit = ref.rows - offset < 256 ? ref.rows - offset : 256;
       final page = await database.transaction((tx) async {
         await tx.ensureSchema();
         final record = await tx.findDataset(ref.id, project);
-        if (record == null || record.sourceId != ref.sourceId || record.rowCount != ref.rows) {
+        if (record == null ||
+            record.sourceId != ref.sourceId ||
+            record.rowCount != ref.rows) {
           throw const LocalDatasetException('dataset_unavailable');
         }
         final values = await tx.readRows(ref.id, offset, limit);
-        if (values.length != limit) throw const LocalDatasetException('dataset_invalid');
+        if (values.length != limit)
+          throw const LocalDatasetException('dataset_invalid');
         return values;
       });
-      if (!await _allowed(LocalDatasetOperation.readData, ref.sourceId, ref.id, context)) {
+      if (!await _allowed(
+        LocalDatasetOperation.readData,
+        ref.sourceId,
+        ref.id,
+        context,
+      )) {
         throw const LocalDatasetException('authorization_denied');
       }
       for (final encoded in page) {
-        if (!await _allowed(LocalDatasetOperation.readData, ref.sourceId, ref.id, context)) {
+        if (!await _allowed(
+          LocalDatasetOperation.readData,
+          ref.sourceId,
+          ref.id,
+          context,
+        )) {
           throw const LocalDatasetException('authorization_denied');
         }
         context.checkActive();
-        if (encoded.length > _maxRowBytes) throw const LocalDatasetException('dataset_invalid');
+        if (encoded.length > _maxRowBytes)
+          throw const LocalDatasetException('dataset_invalid');
         final value = jsonDecode(encoded);
-        if (value is! Map<String, Object?>) throw const LocalDatasetException('dataset_invalid');
+        if (value is! Map<String, Object?>)
+          throw const LocalDatasetException('dataset_invalid');
         yield Map<String, Object?>.unmodifiable(value);
       }
     }

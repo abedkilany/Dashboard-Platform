@@ -160,12 +160,14 @@ abstract final class AdvancedSpatialVisualProjector {
     return AdvancedProjectionSuccess(points);
   }
 
-  static AdvancedProjectionResult _regionMap(QueryBatch batch, int regionIndex) {
+  static AdvancedProjectionResult _regionMap(
+    QueryBatch batch,
+    int regionIndex,
+  ) {
     final points = <Map<String, Object?>>[];
     for (var index = 0; index < batch.rows.length; index++) {
       final value = batch.rows[index][regionIndex];
-      if (value is! TextValue ||
-          !OfflineRegionGeometry.contains(value.value)) {
+      if (value is! TextValue || !OfflineRegionGeometry.contains(value.value)) {
         return const AdvancedProjectionFailure(
           'unknownGeography',
           'Region must be a known Natural Earth ADM0_A3 identifier.',
@@ -180,5 +182,4 @@ abstract final class AdvancedSpatialVisualProjector {
     }
     return AdvancedProjectionSuccess(points);
   }
-
 }

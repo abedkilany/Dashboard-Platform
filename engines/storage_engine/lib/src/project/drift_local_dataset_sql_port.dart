@@ -9,11 +9,15 @@ final class DriftLocalDatasetSqlPort implements LocalDatasetSqlPort {
   final GeneratedDatabase database;
 
   @override
-  Future<T> transaction<T>(Future<T> Function(LocalDatasetSqlTransaction tx) action) =>
-      database.transaction(() => action(_DriftLocalDatasetSqlTransaction(database)));
+  Future<T> transaction<T>(
+    Future<T> Function(LocalDatasetSqlTransaction tx) action,
+  ) => database.transaction(
+    () => action(_DriftLocalDatasetSqlTransaction(database)),
+  );
 }
 
-final class _DriftLocalDatasetSqlTransaction implements LocalDatasetSqlTransaction {
+final class _DriftLocalDatasetSqlTransaction
+    implements LocalDatasetSqlTransaction {
   const _DriftLocalDatasetSqlTransaction(this.database);
   final GeneratedDatabase database;
   static const datasets = 'dashboard_local_datasets_v1';
@@ -41,69 +45,108 @@ final class _DriftLocalDatasetSqlTransaction implements LocalDatasetSqlTransacti
   }
 
   @override
-  Future<void> insertDataset(LocalDatasetSqlRecord record) => database.customStatement(
+  Future<void> insertDataset(
+    LocalDatasetSqlRecord record,
+  ) => database.customStatement(
     'INSERT INTO $datasets (dataset_id, project_id, source_id, row_count, created_at_utc) '
     'VALUES (?, ?, ?, ?, ?)',
-    [record.id, record.projectId, record.sourceId, record.rowCount,
-      record.createdAtUtc.toUtc().toIso8601String()],
+    [
+      record.id,
+      record.projectId,
+      record.sourceId,
+      record.rowCount,
+      record.createdAtUtc.toUtc().toIso8601String(),
+    ],
   );
 
   @override
-  Future<void> insertRow(String datasetId, int index, String json) => database.customStatement(
+  Future<void> insertRow(
+    String datasetId,
+    int index,
+    String json,
+  ) => database.customStatement(
     'INSERT INTO $rows (dataset_id, row_index, values_json) VALUES (?, ?, ?)',
     [datasetId, index, json],
   );
 
   @override
   Future<void> setRowCount(String datasetId, String projectId, int rowCount) =>
-      database.customStatement('UPDATE $datasets SET row_count = ? '
+      database.customStatement(
+        'UPDATE $datasets SET row_count = ? '
         'WHERE dataset_id = ? AND project_id = ?',
-        [rowCount, datasetId, projectId]);
+        [rowCount, datasetId, projectId],
+      );
 
   @override
-  Future<LocalDatasetSqlRecord?> findDataset(String datasetId, String projectId) async {
-    final result = await database.customSelect(
-      'SELECT dataset_id, project_id, source_id, row_count, created_at_utc FROM $datasets '
-      'WHERE dataset_id = ? AND project_id = ?',
-      variables: [Variable.withString(datasetId), Variable.withString(projectId)],
-    ).get();
+  Future<LocalDatasetSqlRecord?> findDataset(
+    String datasetId,
+    String projectId,
+  ) async {
+    final result = await database
+        .customSelect(
+          'SELECT dataset_id, project_id, source_id, row_count, created_at_utc FROM $datasets '
+          'WHERE dataset_id = ? AND project_id = ?',
+          variables: [
+            Variable.withString(datasetId),
+            Variable.withString(projectId),
+          ],
+        )
+        .get();
     if (result.isEmpty) return null;
-    if (result.length != 1) throw StateError('Local dataset identity is ambiguous.');
+    if (result.length != 1)
+      throw StateError('Local dataset identity is ambiguous.');
     final row = result.single.data;
     final created = DateTime.tryParse(row['created_at_utc'] as String? ?? '');
-    if (row['dataset_id'] is! String || row['project_id'] is! String ||
-        row['source_id'] is! String || row['row_count'] is! int ||
-        created == null || !created.isUtc) {
+    if (row['dataset_id'] is! String ||
+        row['project_id'] is! String ||
+        row['source_id'] is! String ||
+        row['row_count'] is! int ||
+        created == null ||
+        !created.isUtc) {
       throw StateError('Local dataset metadata is invalid.');
     }
     return LocalDatasetSqlRecord(
-      id: row['dataset_id'] as String, projectId: row['project_id'] as String,
-      sourceId: row['source_id'] as String, rowCount: row['row_count'] as int,
+      id: row['dataset_id'] as String,
+      projectId: row['project_id'] as String,
+      sourceId: row['source_id'] as String,
+      rowCount: row['row_count'] as int,
       createdAtUtc: created,
     );
   }
 
   @override
   Future<List<String>> readRows(String datasetId, int offset, int limit) async {
-    if (offset < 0 || limit < 1 || limit > 1000) throw ArgumentError('Invalid dataset page.');
-    final result = await database.customSelect(
-      'SELECT values_json FROM $rows WHERE dataset_id = ? ORDER BY row_index LIMIT ? OFFSET ?',
-      variables: [Variable.withString(datasetId), Variable.withInt(limit), Variable.withInt(offset)],
-    ).get();
-    return List.unmodifiable(result.map((row) {
-      final value = row.data['values_json'];
-      if (value is! String) throw StateError('Local dataset row is invalid.');
-      return value;
-    }));
+    if (offset < 0 || limit < 1 || limit > 1000)
+      throw ArgumentError('Invalid dataset page.');
+    final result = await database
+        .customSelect(
+          'SELECT values_json FROM $rows WHERE dataset_id = ? ORDER BY row_index LIMIT ? OFFSET ?',
+          variables: [
+            Variable.withString(datasetId),
+            Variable.withInt(limit),
+            Variable.withInt(offset),
+          ],
+        )
+        .get();
+    return List.unmodifiable(
+      result.map((row) {
+        final value = row.data['values_json'];
+        if (value is! String) throw StateError('Local dataset row is invalid.');
+        return value;
+      }),
+    );
   }
 
   @override
   Future<void> deleteDataset(String datasetId, String projectId) async {
     final record = await findDataset(datasetId, projectId);
     if (record == null) return;
-    await database.customStatement('DELETE FROM $rows WHERE dataset_id = ?',
-      [datasetId]);
-    await database.customStatement('DELETE FROM $datasets WHERE dataset_id = ? AND project_id = ?',
-      [datasetId, projectId]);
+    await database.customStatement('DELETE FROM $rows WHERE dataset_id = ?', [
+      datasetId,
+    ]);
+    await database.customStatement(
+      'DELETE FROM $datasets WHERE dataset_id = ? AND project_id = ?',
+      [datasetId, projectId],
+    );
   }
 }
