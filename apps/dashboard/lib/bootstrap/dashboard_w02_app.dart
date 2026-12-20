@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart' hide Page;
 
 import '../features/catalog/catalog_selection_panel.dart';
 import '../features/permissions/current_permission_dialog.dart';
+import 'dashboard_visual_page.dart';
 import 'sql_server_w02_composition.dart';
 
 /// Authenticated session owners supply fresh contexts and retain session
@@ -18,6 +19,7 @@ final class DashboardW02App extends StatelessWidget {
     required this.session,
     required this.newContext,
     this.localImport,
+    this.loadVisual,
   });
   final SqlServerW02Runtime runtime;
   final String profileId;
@@ -25,6 +27,7 @@ final class DashboardW02App extends StatelessWidget {
   final SessionRef session;
   final OperationContext Function() newContext;
   final Widget? localImport;
+  final LoadDashboardVisual? loadVisual;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -310,6 +313,31 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
     appBar: AppBar(
       title: const Text('Data catalog'),
       actions: [
+        if (widget.app.loadVisual case final loadVisual?)
+          IconButton(
+            onPressed: busy
+                ? null
+                : () {
+                    final app = widget.app;
+                    final operation = app.newContext();
+                    Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => DashboardVisualPage(
+                          runtime: app.runtime,
+                          operation: operation,
+                          load: () => loadVisual(
+                            app.runtime,
+                            app.session,
+                            app.generation,
+                            operation,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+            tooltip: 'Open visual',
+            icon: const Icon(Icons.insert_chart_outlined),
+          ),
         IconButton(
           onPressed: busy ? null : _showPermissions,
           tooltip: 'Inspect current permissions',

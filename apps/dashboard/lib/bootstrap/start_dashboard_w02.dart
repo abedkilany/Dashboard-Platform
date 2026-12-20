@@ -6,6 +6,7 @@ import 'package:dashboard_storage_engine/storage_engine.dart';
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'dashboard_visual_page.dart';
 import 'dashboard_w02_app.dart';
 import 'local_import_workspace.dart';
 import 'native_local_import.dart';
@@ -28,6 +29,7 @@ Future<void> startDashboardW02({
   LocalImportHost? localImport,
   Future<SecretMaterial?> Function(OperationContext context)?
   readLocalImportKey,
+  LoadDashboardVisual? loadVisual,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
   final context = newContext();
@@ -141,6 +143,7 @@ Future<void> startDashboardW02({
           profileId: profileId,
           newContext: newContext,
           localImport: localWorkspace,
+          loadVisual: loadVisual,
         ),
       ),
     );
