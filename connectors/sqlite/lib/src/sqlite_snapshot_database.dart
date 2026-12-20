@@ -69,46 +69,43 @@ SqliteSnapshotPage readSqliteSnapshotPage({
     if (key.isEmpty) throw const SqliteSnapshotException('order_unavailable');
     order = key.map((column) => _identifier(column.name)).join(', ');
   }
-  // Check large values before copying a cell through FFI. Length columns
-  // precede payload columns so each row can be tested before it is returned.
+  // sqlite3 materializes the cursor row on the Dart side. Read only lengths
+  // first so wide rows cannot allocate all their cell values before budgeting.
   final fields = projection.map(_identifier).toList();
-  final lengths = fields.map((field) => 'length(CAST($field AS BLOB))');
-  final values = fields.map(
-    (field) =>
-        'CASE WHEN length(CAST($field AS BLOB)) '
-        '<= ? THEN $field ELSE NULL END',
+  final lengths = fields
+      .map((field) => 'COALESCE(length(CAST($field AS BLOB)), 0) + 16')
+      .join(' + ');
+  final from = 'FROM main.${_identifier(table)}';
+  final sizeCheck = database.select(
+    'SELECT $lengths AS row_bytes $from ORDER BY $order LIMIT ? OFFSET ?',
+    [limit + 1, offset],
   );
+  final selectedCount = sizeCheck.length > limit ? limit : sizeCheck.length;
+  var bytes = 0;
+  for (final row in sizeCheck.take(selectedCount)) {
+    final size = row['row_bytes'] as int;
+    if (size > maxBytes - bytes) {
+      throw const SqliteSnapshotException('page_byte_limit');
+    }
+    bytes += size;
+  }
+
   final statement = database.prepare(
-    'SELECT ${[...lengths, ...values].join(', ')} FROM main.${_identifier(table)} '
+    'SELECT ${fields.join(', ')} $from '
     'ORDER BY $order LIMIT ? OFFSET ?',
   );
   try {
-    final cursor = statement.selectCursor([
-      for (final _ in projection) maxBytes,
-      limit + 1,
-      offset,
-    ]);
+    final cursor = statement.selectCursor([selectedCount, offset]);
     final rows = <List<TypedValue>>[];
-    var bytes = 0;
-    var hasMore = false;
     while (cursor.moveNext()) {
-      if (rows.length == limit) {
-        hasMore = true;
-        break;
-      }
-      final row = cursor.current.values.toList(growable: false);
-      for (final length in row.take(projection.length)) {
-        final size = (length as int? ?? 0) + 16;
-        if (size > maxBytes - bytes) {
-          throw const SqliteSnapshotException('page_byte_limit');
-        }
-        bytes += size;
-      }
-      rows.add(row.skip(projection.length).map(_value).toList(growable: false));
+      rows.add(cursor.current.values.map(_value).toList(growable: false));
+    }
+    if (rows.length != selectedCount) {
+      throw const SqliteSnapshotException('snapshot_changed');
     }
     return SqliteSnapshotPage(
       rows: rows,
-      nextOffset: hasMore ? offset + rows.length : null,
+      nextOffset: sizeCheck.length > limit ? offset + rows.length : null,
     );
   } finally {
     statement.close();
