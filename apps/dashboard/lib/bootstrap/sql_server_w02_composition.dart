@@ -140,16 +140,25 @@ final class SqlServerW02Composition {
       SecurityResource resource,
       OperationContext context,
     ) async {
-      final generation = await readSessionGeneration(session, context);
-      if (generation != null) {
-        final policy = await permissionPolicies.read(
-          profileId: generation.profileId,
-          resource: resource,
-          context: context,
-        );
-        if (policy?.generation == generation) {
-          return permissionReports.evaluate(session, policy!.scope, context);
+      try {
+        final generation = await readSessionGeneration(session, context);
+        if (generation != null &&
+            context.sourceScope.contains(generation.sourceId)) {
+          final policy = await permissionPolicies.read(
+            profileId: generation.profileId,
+            resource: resource,
+            context: context,
+          );
+          if (policy != null && policy.generation == generation) {
+            return await permissionReports.evaluate(
+              session,
+              policy.scope,
+              context,
+            );
+          }
         }
+      } on Object {
+        // Access to diagnostics fails closed when current authority is absent.
       }
       return const EngineResult<PermissionReport>.failure(
         EngineFailure(

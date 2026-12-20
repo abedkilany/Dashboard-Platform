@@ -74,7 +74,8 @@ extension _PermissionAuthorizationAdapterHelpers
   ) =>
       context.projectId == grant.contextProjectId &&
       context.principalId == grant.contextPrincipalId &&
-      context.roleId == grant.contextRoleId;
+      context.roleId == grant.contextRoleId &&
+      context.sourceScope.contains(grant.snapshot.generation.sourceId);
 
   bool _knownGeneration(
     SourceGenerationStamp generation,
@@ -85,7 +86,8 @@ extension _PermissionAuthorizationAdapterHelpers
       generation.profileId.isNotEmpty &&
       isValidProfileIncarnationId(generation.incarnationId) &&
       generation.profileRevision > 0 &&
-      (generation.sourceId?.isNotEmpty ?? false);
+      (generation.sourceId?.isNotEmpty ?? false) &&
+      context.sourceScope.contains(generation.sourceId);
 
   Future<bool> _isCurrentGeneration(
     SourceGenerationStamp generation,
@@ -153,6 +155,21 @@ extension _PermissionAuthorizationAdapterHelpers
         context.principalId!.isEmpty ||
         (context.roleId?.isEmpty ?? false))
       throw const _PermissionAuthorizationException();
+    final readOperations = switch (scope.resource.kind) {
+      ReadPermissionOperations.sourceResource ||
+      ReadPermissionOperations.databaseResource => const {
+        ReadPermissionOperations.catalogRead,
+      },
+      ReadPermissionOperations.tableResource => const {
+        ReadPermissionOperations.previewRead,
+        ReadPermissionOperations.queryRead,
+        ReadPermissionOperations.importRead,
+      },
+      _ => const <String>{},
+    };
+    if (!scope.operations.every(readOperations.contains)) {
+      throw const _PermissionAuthorizationException();
+    }
     comparePermissionScope(
       required: scope,
       observed: ObservedGrants(

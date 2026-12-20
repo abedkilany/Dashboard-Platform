@@ -151,6 +151,37 @@ void main() {
   });
 
   test(
+    'a context missing the source cannot issue or resolve a grant',
+    () async {
+      final h = await harness();
+      const session = SessionRef('session-1');
+      final outsideSource = authContext(sourceScope: const ['other-source']);
+      final denied = await h.adapter.authorizeRead(
+        session,
+        scope,
+        outsideSource,
+      );
+      expect(denied, isA<EngineFailed<PermissionGrantRef>>());
+      expect(h.connector.grantCalls, 0);
+
+      final authorized = await h.adapter.authorizeRead(
+        session,
+        scope,
+        authContext(),
+      );
+      final ref = (authorized as EngineSuccess<PermissionGrantRef>).value;
+      expect(
+        await h.adapter.resolveCurrentGrant(ref, outsideSource),
+        isA<EngineFailed<PermissionGrantSnapshot>>(),
+      );
+      expect(
+        await h.adapter.resolveCurrentGrant(ref, authContext()),
+        isA<EngineSuccess<PermissionGrantSnapshot>>(),
+      );
+    },
+  );
+
+  test(
     'grant evidence change revokes old ref and invalidates before new grant',
     () async {
       final h = await harness();
@@ -245,12 +276,15 @@ void main() {
   );
 }
 
-OperationContext authContext({String principalId = 'sql-login-1'}) =>
-    OperationContext(
-      correlationId: 'permission-auth-test',
-      cancellation: CancellationToken(),
-      deadline: DateTime.utc(2099),
-      projectId: 'project-1',
-      principalId: principalId,
-      roleId: 'analyst',
-    );
+OperationContext authContext({
+  String principalId = 'sql-login-1',
+  List<String> sourceScope = const ['source-1'],
+}) => OperationContext(
+  correlationId: 'permission-auth-test',
+  cancellation: CancellationToken(),
+  deadline: DateTime.utc(2099),
+  projectId: 'project-1',
+  principalId: principalId,
+  roleId: 'analyst',
+  sourceScope: sourceScope,
+);
