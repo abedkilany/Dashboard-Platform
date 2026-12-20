@@ -193,6 +193,7 @@ final class RegisteredQualityReportLease {
     required this.principalId,
     required this.roleId,
     required this.expiresAt,
+    this.transformIdentity,
   });
   final QualityReportRef ref;
   final QualityReportResult report;
@@ -201,6 +202,7 @@ final class RegisteredQualityReportLease {
   final String principalId;
   final String? roleId;
   final DateTime expiresAt;
+  final TransformPlanIdentity? transformIdentity;
 }
 
 /// D04's typed F033 boundary. D03 owns input authorization and derived-result

@@ -108,10 +108,28 @@ mixin _MTransformPlanLowering on _MTransformPlanValues {
         }
         return _step(stepId, 'selectRowsWithErrors', args, inputRef);
       case 'Profile':
-        return MTransformPlanCompiler._failure(
-          'm.compileProfileRequiresTypedQualityPort',
-          call.span,
-        );
+        if (options.length > 2 ||
+            (options.isNotEmpty &&
+                options.first is! MLiteral &&
+                !(options.first is MList &&
+                    (options.first as MList).values.isEmpty)) ||
+            (options.isNotEmpty &&
+                options.first is MLiteral &&
+                (options.first as MLiteral).kind != MLiteralKind.nullValue)) {
+          return MTransformPlanCompiler._failure(
+            'm.compileProfileAdditionalAggregatesUnsupported',
+            call.span,
+          );
+        }
+        final selected = options.length == 2 ? options.last : null;
+        final allColumns =
+            selected == null ||
+            (selected is MLiteral && selected.kind == MLiteralKind.nullValue);
+        final fields = <String, TransformArgument>{
+          if (!allColumns)
+            'columnIds': _textList(_columnIds(_stringList(selected))),
+        };
+        return _step(stepId, 'profile', fields, inputRef);
       case 'Sort':
         if (options.length != 1)
           return MTransformPlanCompiler._failure('m.compileArity', call.span);

@@ -299,6 +299,8 @@ final class SqlServerW02Composition {
     qualityReports = RegisteredQualityReports(
       results: results,
       transformation: transformationAdapter,
+      pipelineResolver: transformPipelineResolver,
+      pipelineEvaluator: transformationAdapter,
     );
     final visuals = RegisteredVisualRegistry(
       resultsPort: results,

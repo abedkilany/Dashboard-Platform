@@ -820,8 +820,9 @@ abstract final class TransformOperatorCatalog {
     ),
     TransformOperatorDescriptor(
       id: 'profile',
-      requiredFields: {'columnIds': TransformArgumentShape.textList},
+      requiredFields: const {},
       optionalFields: {
+        'columnIds': TransformArgumentShape.textList,
         'maxDistinctValues': TransformArgumentShape.integer,
         'maxIssueRecords': TransformArgumentShape.integer,
       },

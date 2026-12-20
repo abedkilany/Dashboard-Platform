@@ -114,6 +114,13 @@ final class MTransformPlanCompiler
             case MTableCall(function: 'ExpandTableColumn'):
               return _failure('m.compileExpandWithoutNestedJoin', binding.span);
             case MTableCall():
+              final call = binding.value as MTableCall;
+              if (call.function == 'Profile' &&
+                  (binding.name != query.bindings.last.name ||
+                      query.result is! MIdentifier ||
+                      (query.result as MIdentifier).name != binding.name)) {
+                return _failure('m.compileProfileMustBeFinal', call.span);
+              }
               if (expandedJoinResultName.isNotEmpty) {
                 return _failure(
                   'm.compileJoinExpansionMustBeFinal',
@@ -122,7 +129,7 @@ final class MTransformPlanCompiler
               }
               final compiled = _compileCall(
                 binding.name,
-                binding.value as MTableCall,
+                call,
                 refs,
                 reservedBindingNames,
               );

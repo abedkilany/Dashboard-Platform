@@ -59,7 +59,7 @@ void main() {
       );
     });
 
-    test('compiles error discovery and keeps typed profiling out of QueryBatch plans', () {
+    test('compiles error discovery and a terminal typed profile step', () {
       final errorQuery = MParser().parse(
         'let Errors = Table.SelectRowsWithErrors(Source, {"amount"}) in Errors',
       );
@@ -82,15 +82,19 @@ void main() {
       );
       expect(profileQuery.isSuccess, isTrue);
       final profile = compiler.compile(profileQuery.query!, revision: 0);
-      expect(profile.isSuccess, isFalse);
-      expect(
-        profile.diagnostics.single.code,
-        'm.compileProfileRequiresTypedQualityPort',
+      expect(profile.isSuccess, isTrue);
+      expect(profile.plan!.steps.single.operator, 'profile');
+      expect(profile.plan!.steps.single.structuredArgs, isEmpty);
+
+      final explicit = MParser().parse(
+        'let Stats = Table.Profile(Source, null, {"amount"}) in Stats',
       );
-      expect(
-        profile.diagnostics.single.span.startOffset,
-        'let Stats = Table.Profile(Source) in Stats'.indexOf('Table.Profile'),
-      );
+      final compiled = compiler.compile(explicit.query!, revision: 0);
+      final columns =
+          compiled.plan!.steps.single.structuredArgs['columnIds']
+              as ListTransformArgument;
+      final column = columns.values.single as ScalarTransformArgument;
+      expect((column.value as TextValue).value, 'amount-id');
     });
 
     test('rejects unresolved stable column IDs and unsupported semantics', () {

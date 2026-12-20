@@ -56,6 +56,79 @@ void main() {
   });
 
   test(
+    'typed profiling follows a persisted pipeline and rechecks its revision',
+    () async {
+      final context = _context();
+      final results = RegisteredQueryResults(
+        reauthorize: (_, _) async => const EngineResult.success(null),
+      );
+      final input = await results.registerCurrentPage(
+        _page('opaque_profile_pipeline_input'),
+        context,
+      ) as EngineSuccess<QueryResultRef>;
+      final prefix = _transformPlan();
+      TransformPlan plan(int revision) => TransformPlan(
+        schemaVersion: 2,
+        revision: revision,
+        declaredInputs: prefix.declaredInputs,
+        steps: [
+          ...prefix.steps,
+          TransformStep.structured(
+            id: 'profile',
+            operator: 'profile',
+            structuredArgs: const {},
+            inputRefs: [
+              TransformInputRef(
+                kind: TransformInputKind.step,
+                id: prefix.steps.last.id,
+              ),
+            ],
+          ),
+        ],
+      );
+      final repository = _PipelineRepository(
+        StoredTransformPipeline(
+          projectId: 'project-1',
+          pipelineId: 'pipeline-1',
+          plan: plan(1),
+          projectRevision: 1,
+        ),
+      );
+      var prefixWasEvaluated = false;
+      final reports = RegisteredQualityReports(
+        results: results,
+        transformation: _QualityTransformation(),
+        pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+          repository: repository,
+        ),
+        pipelineEvaluator: _PassThroughTransformation(
+          onEvaluate: () => prefixWasEvaluated = true,
+        ),
+      );
+      final reference = await reports.profilePipeline(
+        identity: _transformIdentity(),
+        input: input.value,
+        context: context,
+      ) as EngineSuccess<QualityReportRef>;
+      expect(prefixWasEvaluated, isTrue);
+      expect(
+        await reports.resolveCurrent(reference.value, context),
+        isA<EngineSuccess<RegisteredQualityReportLease>>(),
+      );
+      repository.pipeline = StoredTransformPipeline(
+        projectId: 'project-1',
+        pipelineId: 'pipeline-1',
+        plan: plan(2),
+        projectRevision: 2,
+      );
+      expect(
+        await reports.resolveCurrent(reference.value, context),
+        isA<EngineFailed<RegisteredQualityReportLease>>(),
+      );
+    },
+  );
+
+  test(
     'does not publish a quality report when its input authority changes',
     () async {
       var authorized = true;
