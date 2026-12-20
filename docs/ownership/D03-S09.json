@@ -8,7 +8,8 @@
   "reservationAuthority": "Owner W02 closure",
   "requiredWorkers": [
     "W1",
-    "W2"
+    "W2",
+    "W3"
   ],
   "expiresAtUtc": "2026-12-20T18:03:00Z",
   "reservedPaths": [
@@ -45,6 +46,13 @@
         "apps/dashboard/lib/bootstrap/local_import_registration.dart",
         "apps/dashboard/lib/bootstrap/authorized_import_source.dart",
         "apps/dashboard/test/s09_import/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "paths": [
+        "apps/dashboard/lib/bootstrap/composite/**",
+        "apps/dashboard/test/s09_composite/**"
       ]
     }
   ]
