@@ -1,9 +1,40 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/src/authorized_derived_result_evaluator.dart';
 import 'package:dashboard_query_engine/src/current_transform_pipeline_resolver.dart';
+import 'package:dashboard_query_engine/src/registered_query_lineage.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('same-database lineage keeps both independently issued grants', () {
+    final first = _inputLease().schemas.single;
+    final otherGrant = PermissionGrantRef(
+      'abcdefghijklmnopqrstuvwxyz0123456789',
+    );
+    ResultSchemaProvenance second(int revision) => ResultSchemaProvenance(
+      session: first.session,
+      generation: first.generation,
+      databaseId: first.databaseId,
+      schemaRevision: revision,
+      schemaFingerprint: first.schemaFingerprint,
+      privacy: first.privacy,
+      grants: [otherGrant],
+    );
+    const registry = RegisteredQueryLineage();
+    final merged = registry.mergeSchemaGrants(
+      first,
+      second(first.schemaRevision),
+    );
+    expect(merged!.grants.map((grant) => grant.value), [
+      first.grants.single.value,
+      otherGrant.value,
+    ]);
+    expect(registry.mergeSchemaGrants(merged, first), same(merged));
+    expect(
+      registry.mergeSchemaGrants(first, second(first.schemaRevision + 1)),
+      isNull,
+    );
+  });
+
   test(
     'rejects a caller graph that differs from the repository plan',
     () async {

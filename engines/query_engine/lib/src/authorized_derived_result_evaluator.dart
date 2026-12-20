@@ -339,7 +339,7 @@ final class AuthorizedDerivedResultEvaluator {
       left.length == right.length &&
       List<bool>.generate(
         left.length,
-        (index) => _sameSchema(left[index], right[index]),
+        (index) => _lineage.sameSchema(left[index], right[index]),
       ).every((same) => same);
 
   bool _sameColumns(List<QueryColumn> left, List<QueryColumn> right) =>
@@ -360,7 +360,6 @@ final class AuthorizedDerivedResultEvaluator {
     List<ResultPageLease> inputs,
     OperationContext context,
   ) {
-    final ordered = <ResultSchemaProvenance>[];
     final byKey = <(String, String), ResultSchemaProvenance>{};
     for (final lease in inputs) {
       if (lease.schemas.isEmpty || lease.schemas.length > 64) return null;
@@ -370,14 +369,14 @@ final class AuthorizedDerivedResultEvaluator {
             !context.sourceScope.contains(schema.generation.sourceId))
           return null;
         final prior = byKey[key];
-        if (prior == null) {
-          byKey[key] = schema;
-          ordered.add(schema);
-        } else if (!_sameSchema(prior, schema)) {
-          return null;
-        }
+        final merged = prior == null
+            ? schema
+            : _lineage.mergeSchemaGrants(prior, schema);
+        if (merged == null) return null;
+        byKey[key] = merged;
       }
     }
+    final ordered = byKey.values.toList(growable: false);
     final sourceIds = ordered
         .map((schema) => schema.generation.sourceId)
         .toSet();
@@ -397,28 +396,6 @@ final class AuthorizedDerivedResultEvaluator {
       return null;
     return ordered;
   }
-
-  bool _sameSchema(ResultSchemaProvenance a, ResultSchemaProvenance b) =>
-      a.session.value == b.session.value &&
-      a.generation == b.generation &&
-      a.databaseId == b.databaseId &&
-      a.schemaRevision == b.schemaRevision &&
-      a.schemaFingerprint == b.schemaFingerprint &&
-      _samePrivacy(a.privacy, b.privacy) &&
-      a.grants.length == b.grants.length &&
-      List.generate(
-        a.grants.length,
-        (i) => a.grants[i].value == b.grants[i].value,
-      ).every((same) => same);
-
-  bool _samePrivacy(SourcePrivacyStamp a, SourcePrivacyStamp b) =>
-      a.generation == b.generation &&
-      a.label == b.label &&
-      a.policyRevision == b.policyRevision &&
-      a.labelRevision == b.labelRevision &&
-      a.purposeId == b.purposeId &&
-      a.audienceId == b.audienceId &&
-      a.evidenceId == b.evidenceId;
 
   bool _samePlan(TransformPlan a, TransformPlan b) {
     if (a.schemaVersion != b.schemaVersion ||

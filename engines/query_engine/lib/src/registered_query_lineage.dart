@@ -45,8 +45,11 @@ final class RegisteredQueryLineage {
       for (final schema in parent.schemas) {
         final key = _schemaKey(schema);
         final previous = expectedSchemas[key];
-        if (previous != null && !_sameSchema(previous, schema)) return null;
-        expectedSchemas[key] = schema;
+        final merged = previous == null
+            ? schema
+            : mergeSchemaGrants(previous, schema);
+        if (merged == null) return null;
+        expectedSchemas[key] = merged;
       }
       final depth = await _ancestryDepth(
         parent,
@@ -67,7 +70,7 @@ final class RegisteredQueryLineage {
       return null;
     for (final entry in expectedSchemas.entries) {
       final output = actual[entry.key];
-      if (output == null || !_sameSchema(entry.value, output)) return null;
+      if (output == null || !sameSchema(entry.value, output)) return null;
     }
     return parents;
   }
@@ -157,7 +160,38 @@ final class RegisteredQueryLineage {
   String _schemaKey(ResultSchemaProvenance schema) =>
       jsonEncode([schema.generation.sourceId, schema.databaseId]);
 
-  bool _sameSchema(ResultSchemaProvenance left, ResultSchemaProvenance right) =>
+  ResultSchemaProvenance? mergeSchemaGrants(
+    ResultSchemaProvenance left,
+    ResultSchemaProvenance right,
+  ) {
+    if (!_sameSchemaEvidence(left, right)) return null;
+    final grants = <String, PermissionGrantRef>{
+      for (final grant in [...left.grants, ...right.grants]) grant.value: grant,
+    };
+    if (grants.length > 256) return null;
+    if (grants.length == left.grants.length) return left;
+    return ResultSchemaProvenance(
+      session: left.session,
+      generation: left.generation,
+      databaseId: left.databaseId,
+      schemaRevision: left.schemaRevision,
+      schemaFingerprint: left.schemaFingerprint,
+      privacy: left.privacy,
+      grants: grants.values.toList(growable: false),
+    );
+  }
+
+  bool sameSchema(ResultSchemaProvenance left, ResultSchemaProvenance right) =>
+      _sameSchemaEvidence(left, right) &&
+      left.grants.length == right.grants.length &&
+      left.grants.indexed.every(
+        (entry) => entry.$2.value == right.grants[entry.$1].value,
+      );
+
+  bool _sameSchemaEvidence(
+    ResultSchemaProvenance left,
+    ResultSchemaProvenance right,
+  ) =>
       left.session.value == right.session.value &&
       left.generation == right.generation &&
       left.databaseId == right.databaseId &&
@@ -169,12 +203,7 @@ final class RegisteredQueryLineage {
       left.privacy.labelRevision == right.privacy.labelRevision &&
       left.privacy.purposeId == right.privacy.purposeId &&
       left.privacy.audienceId == right.privacy.audienceId &&
-      left.privacy.evidenceId == right.privacy.evidenceId &&
-      left.grants.length == right.grants.length &&
-      List<bool>.generate(
-        left.grants.length,
-        (i) => left.grants[i].value == right.grants[i].value,
-      ).every((same) => same);
+      left.privacy.evidenceId == right.privacy.evidenceId;
 }
 
 final class _AncestryBudget {
