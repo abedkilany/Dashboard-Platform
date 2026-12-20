@@ -61,3 +61,13 @@ Static analyzer commands for both native projects used
 `dotnet format analyzers <project> --no-restore --verify-no-changes --severity warn`.
 Package resolution and source analysis took place on Linux. Clean Windows
 distribution and connection behavior remain to be verified in Part B.
+
+The Oracle 23.26.401 package includes the Oracle Free Distribution, Hosting,
+and Use Terms and Conditions. The package text permits redistribution of the
+unmodified program under its terms. It requires the license copy with the
+distribution, preservation of markings and notices, and no separate fee for
+the Oracle program. Document the packaging method and confirm each condition
+against the actual distribution. Keep the unmodified Oracle assembly and its
+required notices together in the proposed installer for the distribution
+review. The source lock and Linux restore establish the version for this
+review without any claim of Windows installer approval.

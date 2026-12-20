@@ -30,8 +30,8 @@ internal static class Program
         {
             using var document = JsonDocument.Parse(hello);
             var root = document.RootElement;
-            var requestId = ReadRequestId(root);
-            if (root.GetProperty("operation").GetString() != "hello")
+            var requestId = ReadRequestId(root, "hello");
+            if (root.GetProperty("payload").EnumerateObject().Any())
                 throw new InvalidDataException();
             await WriteAsync(output, requestId, new { protocolVersion = 1, host = "relational_snapshot" });
         }
@@ -45,11 +45,9 @@ internal static class Program
         {
             using var document = JsonDocument.Parse(frame, new JsonDocumentOptions { MaxDepth = 16 });
             var root = document.RootElement;
-            var requestId = ReadRequestId(root);
+            var requestId = ReadRequestId(root, "execute");
             try
             {
-                if (root.GetProperty("operation").GetString() != "execute")
-                    throw new InvalidDataException();
                 var request = SnapshotRequest.Parse(root.GetProperty("payload"));
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(request.TimeoutSeconds));
                 var result = await SnapshotReader.ReadAsync(request, timeout.Token);
@@ -74,9 +72,17 @@ internal static class Program
         await input.ReadAtLeastAsync(new byte[1], 1, throwIfEndOfStream: false);
     }
 
-    private static string ReadRequestId(JsonElement root)
+    private static string ReadRequestId(JsonElement root, string operation)
     {
-        if (root.GetProperty("protocolVersion").GetInt32() != 1)
+        var fields = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "protocolVersion", "requestId", "operation", "payload",
+        };
+        if (root.EnumerateObject().Any(property => !fields.Remove(property.Name))
+            || fields.Count != 0
+            || root.GetProperty("protocolVersion").GetInt32() != 1
+            || root.GetProperty("operation").GetString() != operation
+            || root.GetProperty("payload").ValueKind != JsonValueKind.Object)
             throw new InvalidDataException();
         var id = root.GetProperty("requestId").GetString() ?? throw new InvalidDataException();
         if (id.Length is < 1 or > 128 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
