@@ -187,7 +187,7 @@ final class RegisteredQueryResults
         parents = await _lineage.resolveParents(
           child: page,
           context: context,
-          resolveCurrent: resolveCurrentResultPage,
+          resolveCurrent: _resolveInputWithinScope,
         );
         if (parents == null)
           return _denied('result.derived_parent_unavailable');
@@ -227,7 +227,7 @@ final class RegisteredQueryResults
         final after = await _lineage.resolveParents(
           child: page,
           context: context,
-          resolveCurrent: resolveCurrentResultPage,
+          resolveCurrent: _resolveInputWithinScope,
         );
         if (after == null || !_lineage.sameParents(parents, after)) {
           return _denied('result.derived_parent_changed');
@@ -437,7 +437,7 @@ final class RegisteredQueryResults
       }
     }
     for (final parent in stored.page.parentResults) {
-      final result = await resolveCurrentResultPage(parent, context);
+      final result = await _resolveInputWithinScope(parent, context);
       if (result is! EngineSuccess<ResultPageLease>) {
         _revokeIfCurrent(
           ref.value,
@@ -454,6 +454,18 @@ final class RegisteredQueryResults
       return _denied('result.reference_unavailable');
     }
     return EngineResult.success(stored.page);
+  }
+
+  Future<EngineResult<ResultPageLease>> _resolveInputWithinScope(
+    QueryResultRef reference,
+    OperationContext context,
+  ) async {
+    final input = _pages[reference.value]?.page;
+    final scoped = input == null
+        ? null
+        : _lineage.scopeForInput(input, context);
+    if (scoped == null) return _denied('result.input_authority_unavailable');
+    return resolveCurrentResultPage(reference, scoped);
   }
 
   @override
@@ -523,6 +535,7 @@ final class RegisteredQueryResults
       evaluator: evaluator,
       registerPage: _registerDerivedPage,
       resolveExpiry: _derivedExpiry,
+      resolveInput: _resolveInputWithinScope,
     );
     final result = await issuer.derive(
       identity: planIdentity,

@@ -1,6 +1,7 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'current_transform_pipeline_resolver.dart';
+import 'registered_query_lineage.dart';
 
 final class DerivedResultDraft {
   DerivedResultDraft({
@@ -40,6 +41,7 @@ final class AuthorizedDerivedResultEvaluator {
 
   final RepositoryCurrentTransformPipelineResolver pipelineResolver;
   final ErrorAwareTransformationPort transformation;
+  static const _lineage = RegisteredQueryLineage();
 
   Future<EngineResult<DerivedResultDraft>> deriveAuthorized({
     required TransformPlanIdentity identity,
@@ -92,9 +94,12 @@ final class AuthorizedDerivedResultEvaluator {
         }
         final currentPages = <ResultPageLease>[];
         for (final requested in supplied) {
+          final scoped = _lineage.scopeForInput(requested, context);
+          if (scoped == null)
+            return _denied('result.input_authority_unavailable');
           final currentResult = await results.resolveCurrentResultPage(
             requested.ref,
-            context,
+            scoped,
           );
           context.checkActive();
           if (currentResult is! EngineSuccess<ResultPageLease>) {
@@ -121,7 +126,7 @@ final class AuthorizedDerivedResultEvaluator {
           }
           final revalidated = await results.revalidateResult(
             current.ref,
-            context,
+            scoped,
           );
           context.checkActive();
           if (revalidated is! EngineSuccess<void>) {
@@ -154,7 +159,10 @@ final class AuthorizedDerivedResultEvaluator {
         return _denied('result.transform_incomplete');
       }
       for (final lease in inputLeases) {
-        final revalidated = await results.revalidateResult(lease.ref, context);
+        final scoped = _lineage.scopeForInput(lease, context);
+        if (scoped == null)
+          return _denied('result.input_authority_unavailable');
+        final revalidated = await results.revalidateResult(lease.ref, scoped);
         context.checkActive();
         if (revalidated is! EngineSuccess<void>) {
           return _denied('result.input_authority_unavailable');
@@ -357,7 +365,14 @@ final class AuthorizedDerivedResultEvaluator {
         }
       }
     }
-    if (ordered.isEmpty || ordered.length > 64) return null;
+    final sourceIds = ordered
+        .map((schema) => schema.generation.sourceId)
+        .toSet();
+    if (ordered.isEmpty ||
+        ordered.length > 64 ||
+        sourceIds.length != context.sourceScope.length ||
+        !sourceIds.containsAll(context.sourceScope))
+      return null;
     final first = ordered.first.privacy;
     if (ordered.any(
       (schema) =>

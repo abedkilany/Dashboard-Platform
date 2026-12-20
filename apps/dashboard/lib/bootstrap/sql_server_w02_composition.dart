@@ -284,7 +284,13 @@ final class SqlServerW02Composition {
       executeProviderPage: (session, plan, page, context) =>
           connector.execute(session, plan, context, page: page),
     );
+    final materializationPolicy = SourcePrivacyPolicy(privacyAuthority);
     results = RegisteredQueryResults(
+      reauthorize: (page, context) => _authorizeDerivedMaterialization(
+        page,
+        context,
+        materializationPolicy,
+      ),
       execution: queryExecution,
       catalogPreviews: previews,
       previewExecution: previewExecution,
@@ -340,6 +346,45 @@ final class SqlServerW02Composition {
       visualSpecs: visualSpecs,
       qualityReports: qualityReports,
     );
+  }
+}
+
+Future<EngineResult<void>> _authorizeDerivedMaterialization(
+  ResultPageLease page,
+  OperationContext context,
+  SourcePrivacyPolicy privacy,
+) async {
+  const denied = EngineResult<void>.failure(
+    EngineFailure(
+      code: 'result.derived_materialization_denied',
+      message: 'Current derived result privacy authority is unavailable.',
+    ),
+  );
+  if (page.transformPlanIdentity == null || page.parentResults.isEmpty)
+    return denied;
+  final stamps = <String, SourcePrivacyStamp>{};
+  for (final schema in page.schemas) {
+    final stamp = schema.privacy;
+    final source = stamp.generation.sourceId;
+    if (source == null) return denied;
+    final previous = stamps.putIfAbsent(source, () => stamp);
+    if (stamp.generation != previous.generation ||
+        stamp.label != previous.label ||
+        stamp.policyRevision != previous.policyRevision ||
+        stamp.labelRevision != previous.labelRevision ||
+        stamp.purposeId != previous.purposeId ||
+        stamp.audienceId != previous.audienceId ||
+        stamp.evidenceId != previous.evidenceId)
+      return denied;
+  }
+  try {
+    await privacy.authorizeMaterialization(
+      stamps.values.toList(growable: false),
+      context,
+    );
+    return const EngineResult<void>.success(null);
+  } on SourcePrivacyPolicyException {
+    return denied;
   }
 }
 

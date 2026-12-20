@@ -439,6 +439,85 @@ void main() {
     );
   });
 
+  test(
+    'composite derivation revalidates each input under its exact source scope',
+    () async {
+      final plan = _transformPlan(secondSource: true);
+      final repository = _PipelineRepository(
+        StoredTransformPipeline(
+          projectId: 'project-1',
+          pipelineId: 'pipeline-1',
+          plan: plan,
+          projectRevision: 1,
+        ),
+      );
+      final registry = RegisteredQueryResults(
+        reauthorize: (page, context) async {
+          final expected = page.schemas
+              .map((schema) => schema.generation.sourceId)
+              .toSet();
+          expect(context.sourceScope.toSet(), expected);
+          return const EngineResult.success(null);
+        },
+        derivedEvaluator: AuthorizedDerivedResultEvaluator(
+          pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+            repository: repository,
+          ),
+          transformation: _PassThroughTransformation(combine: true),
+        ),
+      );
+      final leftContext = _context(sourceScope: const ['source-1']);
+      final rightContext = _context(sourceScope: const ['source-2']);
+      final combined = _context(sourceScope: const ['source-1', 'source-2']);
+      final left = await registry.registerCurrentPage(
+        _page('opaque_query_composite_left'),
+        leftContext,
+      ) as EngineSuccess<QueryResultRef>;
+      final right = await registry.registerCurrentPage(
+        _page('opaque_query_composite_right', sourceId: 'source-2'),
+        rightContext,
+      ) as EngineSuccess<QueryResultRef>;
+      final inputs = {
+        'source': [left.value],
+        'other': [right.value],
+      };
+
+      expect(
+        await registry.resolveCurrentResultPage(left.value, combined),
+        isA<EngineFailed<ResultPageLease>>(),
+      );
+      final denied = await registry
+          .deriveAuthorized(_transformIdentity(), plan, inputs, leftContext)
+          .first;
+      expect(denied, isA<EngineFailed<QueryResultRef>>());
+      final child =
+          await registry
+                  .deriveAuthorized(
+                    _transformIdentity(),
+                    plan,
+                    inputs,
+                    combined,
+                  )
+                  .first
+              as EngineSuccess<QueryResultRef>;
+      final resolved = await registry.resolveCurrentResultPage(
+        child.value,
+        combined,
+      ) as EngineSuccess<ResultPageLease>;
+      expect(resolved.value.parentResults, [left.value, right.value]);
+      expect(
+        resolved.value.page.maskedBatchForErrorAwareProcessing.rows,
+        hasLength(2),
+      );
+
+      await registry.releaseResult(right.value, rightContext);
+      expect(
+        await registry.resolveCurrentResultPage(child.value, combined),
+        isA<EngineFailed<ResultPageLease>>(),
+      );
+    },
+  );
+
   test('does not publish derived output after the stored plan changes in evaluation', () async {
     final plan = _transformPlan();
     final repository = _PipelineRepository(
@@ -496,13 +575,16 @@ TransformPlanIdentity _transformIdentity() => TransformPlanIdentity(
   schemaVersion: 2,
 );
 
-OperationContext _context({String principal = 'user-1'}) => OperationContext(
+OperationContext _context({
+  String principal = 'user-1',
+  List<String> sourceScope = const ['source-1'],
+}) => OperationContext(
   correlationId: 'read-request',
   cancellation: CancellationToken(),
   deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
   projectId: 'project-1',
   principalId: principal,
-  sourceScope: const ['source-1'],
+  sourceScope: sourceScope,
   modelRevision: 7,
 );
 
@@ -512,13 +594,14 @@ ResultPageLease _page(
   List<QueryResultRef> parentResults = const [],
   TransformPlanIdentity? transformPlanIdentity,
   bool withPlanIdentity = true,
+  String sourceId = 'source-1',
 }) {
   final generation = SourceGenerationStamp(
     projectId: 'project-1',
     profileId: 'profile-1',
     incarnationId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     profileRevision: 4,
-    sourceId: 'source-1',
+    sourceId: sourceId,
   );
   final privacy = SourcePrivacyStamp(
     generation: generation,
@@ -574,10 +657,13 @@ ResultPageLease _page(
   );
 }
 
-TransformPlan _transformPlan({String stepId = 'step-1'}) => TransformPlan(
+TransformPlan _transformPlan({
+  String stepId = 'step-1',
+  bool secondSource = false,
+}) => TransformPlan(
   schemaVersion: 2,
   revision: 1,
-  declaredInputs: const ['source'],
+  declaredInputs: ['source', if (secondSource) 'other'],
   steps: [
     TransformStep.structured(
       id: stepId,
@@ -663,8 +749,9 @@ final class _PipelineRepository implements TransformPipelineRepositoryPort {
 }
 
 final class _PassThroughTransformation implements ErrorAwareTransformationPort {
-  _PassThroughTransformation({this.onEvaluate});
+  _PassThroughTransformation({this.onEvaluate, this.combine = false});
   final void Function()? onEvaluate;
+  final bool combine;
 
   @override
   Stream<EngineResult<ErrorAwareResultPage>> evaluateErrorAware(
@@ -673,6 +760,22 @@ final class _PassThroughTransformation implements ErrorAwareTransformationPort {
     OperationContext context,
   ) {
     onEvaluate?.call();
-    return Stream.value(EngineResult.success(declaredInputs.values.single));
+    if (!combine)
+      return Stream.value(EngineResult.success(declaredInputs.values.single));
+    final batches = declaredInputs.values.map(
+      (page) => page.maskedBatchForErrorAwareProcessing,
+    );
+    return Stream.value(
+      EngineResult.success(
+        ErrorAwareResultPage(
+          maskedBatch: QueryBatch(
+            columns: batches.first.columns,
+            rows: batches.expand((batch) => batch.rows).toList(),
+            partial: false,
+          ),
+          issues: const [],
+        ),
+      ),
+    );
   }
 }
