@@ -9,6 +9,7 @@ import '../charts/chart_visual_projector.dart';
 import '../charts/prepared_chart.dart';
 import '../interaction/decomposition_tree_intent.dart';
 import '../tabular/error_aware_tabular_projectors.dart';
+import '../tabular/metric_card_projector.dart';
 
 typedef RegisteredVisualProjector = EngineResult<VisualData> Function(
   VisualSpec spec,
@@ -75,6 +76,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         for (final type in _advancedTypes)
           type: AdvancedVisualProjector.prepareAuthorizedBatch,
         for (final type in _chartTypes) type: ChartVisualProjector.project,
+        'card': MetricCardProjector.project,
+        'kpi': MetricCardProjector.project,
       });
 
   static final Map<String, RegisteredPageVisualProjector>

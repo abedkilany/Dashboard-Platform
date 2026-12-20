@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../registry/authorized_visual_view.dart';
+import '../registry/registered_authorized_visual_view.dart';
 import 'advanced_decomposition_tree.dart';
 import 'advanced_visual_painter.dart';
 import 'advanced_visual_presentation_state.dart';
@@ -45,17 +48,68 @@ final class AdvancedVisualView extends StatelessWidget {
   );
 }
 
+/// R2 variant, with registered selection handles and current result leases.
+final class RegisteredAdvancedVisualView extends StatelessWidget {
+  const RegisteredAdvancedVisualView({
+    super.key,
+    required this.results,
+    required this.visuals,
+    required this.operationContext,
+    required this.reference,
+    required this.spec,
+    this.onFilterIntent,
+  });
+
+  final ErrorAwareQueryResultsPort results;
+  final RegisteredVisualizationPort visuals;
+  final OperationContext operationContext;
+  final RegisteredVisualRef reference;
+  final VisualSpec spec;
+  final ValueChanged<FilterIntent>? onFilterIntent;
+
+  @override
+  Widget build(BuildContext context) => RegisteredAuthorizedVisualView(
+    resultsPort: results,
+    visualPort: visuals,
+    context: operationContext,
+    visual: reference,
+    onFilterIntent: onFilterIntent,
+    builder: (context, lease, select) {
+      if (lease.visualId != spec.id || lease.visualRevision != spec.revision) {
+        return const _StatusState(
+          icon: Icons.lock_outline,
+          message: 'Authorized visual specification changed.',
+        );
+      }
+      final selections = {
+        for (final selection in lease.selections)
+          selection.elementKey: selection.ref,
+      };
+      return _AdvancedVisualContent(
+        data: lease.data,
+        spec: spec,
+        selectNode: (nodeKey) {
+          final selection = selections[jsonEncode(['node', nodeKey])];
+          if (selection != null) select(selection);
+        },
+      );
+    },
+  );
+}
+
 /// Stateless paint layer. It is private so callers cannot bypass the D03 gate.
 final class _AdvancedVisualContent extends StatelessWidget {
   const _AdvancedVisualContent({
     required this.data,
     required this.spec,
     this.onFilterIntent,
+    this.selectNode,
   });
 
   final VisualData data;
   final VisualSpec spec;
   final ValueChanged<FilterIntent>? onFilterIntent;
+  final ValueChanged<String>? selectNode;
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +159,7 @@ final class _AdvancedVisualContent extends StatelessWidget {
         data: data,
         spec: spec,
         onFilterIntent: onFilterIntent,
+        onNodeSelected: selectNode,
       );
     }
     final rawPoints = series['points'];

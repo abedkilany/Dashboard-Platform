@@ -12,11 +12,13 @@ final class AdvancedDecompositionTree extends StatefulWidget {
     required this.data,
     required this.spec,
     this.onFilterIntent,
+    this.onNodeSelected,
   });
 
   final VisualData data;
   final VisualSpec spec;
   final ValueChanged<FilterIntent>? onFilterIntent;
+  final ValueChanged<String>? onNodeSelected;
 
   @override
   State<AdvancedDecompositionTree> createState() =>
@@ -152,8 +154,13 @@ final class _AdvancedDecompositionTreeState
                 }
               });
             }
-            final intent = _filterIntent(point);
-            if (intent != null) widget.onFilterIntent?.call(intent);
+            final registered = widget.onNodeSelected;
+            if (registered != null && key is String) {
+              registered(key);
+            } else {
+              final intent = _filterIntent(point);
+              if (intent != null) widget.onFilterIntent?.call(intent);
+            }
           },
         ),
       ),
