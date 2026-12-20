@@ -19,6 +19,9 @@ final class CatalogSelectionPanel extends StatelessWidget {
     required this.onColumnChanged,
     required this.onPreview,
     this.errorMessage,
+    this.onNextDatabases,
+    this.onNextObjects,
+    this.onFirstObjects,
   });
 
   final List<CatalogDatabase> databases;
@@ -34,6 +37,9 @@ final class CatalogSelectionPanel extends StatelessWidget {
   final ValueChanged<String?> onObjectChanged;
   final void Function(ColumnId id, bool selected) onColumnChanged;
   final VoidCallback onPreview;
+  final VoidCallback? onNextDatabases;
+  final VoidCallback? onNextObjects;
+  final VoidCallback? onFirstObjects;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +53,7 @@ final class CatalogSelectionPanel extends StatelessWidget {
             Text('Choose data', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
+              key: ValueKey(selectedDatabaseId),
               initialValue: databases.any((db) => db.id == selectedDatabaseId)
                   ? selectedDatabaseId
                   : null,
@@ -73,8 +80,17 @@ final class CatalogSelectionPanel extends StatelessWidget {
                   .toList(growable: false),
               onChanged: busy ? null : onDatabaseChanged,
             ),
+            if (onNextDatabases != null)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  onPressed: busy ? null : onNextDatabases,
+                  child: const Text('Next databases'),
+                ),
+              ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
+              key: ValueKey((selectedDatabaseId, selectedObjectId)),
               initialValue: _hasSelectedTable ? selectedObjectId : null,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Table or view'),
@@ -91,6 +107,22 @@ final class CatalogSelectionPanel extends StatelessWidget {
                   .toList(growable: false),
               onChanged: busy ? null : onObjectChanged,
             ),
+            if (onNextObjects != null || onFirstObjects != null)
+              Wrap(
+                alignment: WrapAlignment.end,
+                children: [
+                  if (onFirstObjects != null)
+                    TextButton(
+                      onPressed: busy ? null : onFirstObjects,
+                      child: const Text('First tables or views'),
+                    ),
+                  if (onNextObjects != null)
+                    TextButton(
+                      onPressed: busy ? null : onNextObjects,
+                      child: const Text('Next tables or views'),
+                    ),
+                ],
+              ),
             if (busy) ...<Widget>[
               const SizedBox(height: 12),
               const LinearProgressIndicator(),

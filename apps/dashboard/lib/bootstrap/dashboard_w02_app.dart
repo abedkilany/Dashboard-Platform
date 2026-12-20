@@ -44,6 +44,8 @@ final class _CatalogWorkspace extends StatefulWidget {
 
 final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
   List<CatalogDatabase> databases = const [];
+  String? databaseCursor;
+  bool onLaterObjectPage = false;
   String? database, table, error;
   SchemaSnapshot? schema;
   final columns = <ColumnId>{};
@@ -77,7 +79,7 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
     }
   }
 
-  Future<void> loadDatabases() async {
+  Future<void> loadDatabases({String? cursor}) async {
     final version = ++epoch;
     releasePreview();
     setState(() {
@@ -86,8 +88,10 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
       database = null;
       table = null;
       schema = null;
+      onLaterObjectPage = false;
       columns.clear();
       databases = const [];
+      databaseCursor = null;
     });
     try {
       final app = widget.app;
@@ -95,7 +99,7 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
         profileId: app.profileId,
         generation: app.generation,
         session: app.session,
-        page: const PageRequest(limit: 100),
+        page: PageRequest(limit: 100, cursor: cursor),
         context: app.newContext(),
       );
       if (!current(version)) return;
@@ -103,6 +107,7 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
         busy = false;
         if (result is EngineSuccess<Page<CatalogDatabase>>) {
           databases = result.value.items;
+          databaseCursor = result.value.nextCursor;
         } else {
           error = 'Database access is unavailable.';
         }
@@ -116,13 +121,14 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
     }
   }
 
-  Future<void> selectDatabase(String? id) async {
+  Future<void> selectDatabase(String? id, {String? cursor}) async {
     final version = ++epoch;
     releasePreview();
     setState(() {
       database = id;
       table = null;
       schema = null;
+      onLaterObjectPage = cursor != null;
       columns.clear();
       error = null;
       busy = id != null;
@@ -135,7 +141,7 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
         generation: app.generation,
         session: app.session,
         databaseId: id,
-        page: const PageRequest(limit: 100),
+        page: PageRequest(limit: 100, cursor: cursor),
         context: app.newContext(),
       );
       if (!current(version)) return;
@@ -313,6 +319,21 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
         onObjectChanged: selectTable,
         onColumnChanged: selectColumn,
         onPreview: loadPreview,
+        onNextDatabases: switch (databaseCursor) {
+          final cursor? => () => loadDatabases(cursor: cursor),
+          null => null,
+        },
+        onNextObjects: switch ((database, schema?.nextCursor)) {
+          (final id?, final cursor?) => () => selectDatabase(
+            id,
+            cursor: cursor,
+          ),
+          _ => null,
+        },
+        onFirstObjects: switch ((database, onLaterObjectPage)) {
+          (final id?, true) => () => selectDatabase(id),
+          _ => null,
+        },
       ),
     ),
   );
