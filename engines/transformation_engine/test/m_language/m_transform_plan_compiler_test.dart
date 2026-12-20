@@ -29,7 +29,7 @@ void main() {
       final parsed = MParser().parse('''
         let Selected = Table.SelectColumns(Source, {"amount"}),
             Renamed = Table.RenameColumns(Selected, {{"amount", "Total"}}),
-            Sorted = Table.Sort(Renamed, {{"amount", Order.Descending}})
+            Sorted = Table.Sort(Renamed, {{"Total", Order.Descending}})
         in Sorted
       ''');
       final compiled = MTransformPlanCompiler(
@@ -50,12 +50,22 @@ void main() {
               as ListTransformArgument;
       final descending = sortKeys.values.single as RecordTransformArgument;
       expect(
-        (descending.fields['ascending'] as ScalarTransformArgument).value,
-        const BooleanValue(false),
+        ((descending.fields['columnId'] as ScalarTransformArgument).value
+                as TextValue)
+            .value,
+        'amount-id',
       );
       expect(
-        (descending.fields['nullsFirst'] as ScalarTransformArgument).value,
-        const BooleanValue(false),
+        ((descending.fields['ascending'] as ScalarTransformArgument).value
+                as BooleanValue)
+            .value,
+        isFalse,
+      );
+      expect(
+        ((descending.fields['nullsFirst'] as ScalarTransformArgument).value
+                as BooleanValue)
+            .value,
+        isFalse,
       );
     });
 
@@ -107,6 +117,17 @@ void main() {
 
       expect(result.isSuccess, isFalse);
       expect(result.diagnostics.single.code, 'm.compileUnknownColumn');
+
+      final projected = MParser().parse('''
+        let Selected = Table.SelectColumns(Source, {"amount"}),
+            Removed = Table.SelectColumns(Selected, {"name"})
+        in Removed
+      ''');
+      final removed = MTransformPlanCompiler(
+        columnIdsByName: const {'amount': 'amount-id', 'name': 'name-id'},
+      ).compile(projected.query!, revision: 0);
+      expect(removed.isSuccess, isFalse);
+      expect(removed.diagnostics.single.code, 'm.compileUnknownColumn');
     });
   });
 }

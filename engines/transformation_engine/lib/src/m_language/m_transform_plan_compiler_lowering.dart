@@ -1,5 +1,22 @@
 part of 'm_transform_plan_compiler.dart';
 
+final class _MCompileCall with _MTransformPlanValues, _MTransformPlanLowering {
+  _MCompileCall(_MCompileColumns? columns)
+    : columnIdsByName = {
+        for (final column in columns?.values ?? const <_MCompileColumn>[])
+          column.name: column.id,
+      },
+      logicalTypesByName = {
+        for (final column in columns?.values ?? const <_MCompileColumn>[])
+          if (column.type case final type?) column.name: type,
+      };
+
+  @override
+  final Map<String, ColumnId> columnIdsByName;
+  @override
+  final Map<String, String> logicalTypesByName;
+}
+
 mixin _MTransformPlanLowering on _MTransformPlanValues {
   Object _compileCall(
     String stepId,
@@ -461,7 +478,8 @@ mixin _MTransformPlanLowering on _MTransformPlanValues {
             call.span,
           );
         }
-        final valueIds = _columnIds(_stringList(options[0]));
+        final valueNames = _stringList(options[0]);
+        final valueIds = _columnIds(valueNames);
         final keys = _allColumnIdsExcept(valueIds.toSet());
         if (keys.isEmpty) {
           return MTransformPlanCompiler._failure(
@@ -469,12 +487,10 @@ mixin _MTransformPlanLowering on _MTransformPlanValues {
             call.span,
           );
         }
-        final valueTypes = <String>{
-          for (final name in _stringList(options[0]))
-            if (logicalTypesByName[name] != null) logicalTypesByName[name]!,
+        final valueTypes = <String?>{
+          for (final name in valueNames) logicalTypesByName[name],
         };
-        if (valueTypes.length != 1 ||
-            valueTypes.length != _stringList(options[0]).length) {
+        if (valueTypes.length != 1 || valueTypes.single == null) {
           return MTransformPlanCompiler._failure(
             'm.compileUnpivotTypeBindingRequired',
             call.span,
@@ -492,8 +508,8 @@ mixin _MTransformPlanLowering on _MTransformPlanValues {
           'keyColumnIds': _textList(keys),
           'valueColumnIds': _textList(valueIds),
           'attributeOutput': _outputColumn(stepId, attributeName, 'text'),
-          'valueOutput': _outputColumn(stepId, valueName, valueTypes.single),
-          'includeNulls': _boolean(true),
+          'valueOutput': _outputColumn(stepId, valueName, valueTypes.single!),
+          'includeNulls': _boolean(false),
         }, inputRef);
       default:
         return MTransformPlanCompiler._failure(

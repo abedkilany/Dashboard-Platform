@@ -27,23 +27,24 @@ void main() {
       ''';
       final second = compileNestedJoinSource(escaped);
       expect(second.isSuccess, isFalse);
-      expect(
-        second.diagnostics.single.code,
-        'm.compileJoinExpansionMustBeFinal',
-      );
+      expect(second.diagnostics.single.code, 'm.compileResultMustBeTable');
+    });
 
+    test('binds operations after expanding the joined columns', () {
       const trailing = '''
         let Joined = Table.NestedJoin(Left, {"id"}, Right, {"rid"}, "J"),
             Expanded = Table.ExpandTableColumn(Joined, "J", {"value"}),
-            Filtered = Table.SelectRows(Expanded, each [label] = "x")
+            Filtered = Table.SelectRows(Expanded, each [value] = "x")
         in Filtered
       ''';
-      final third = compileNestedJoinSource(trailing);
-      expect(third.isSuccess, isFalse);
-      expect(
-        third.diagnostics.single.code,
-        'm.compileJoinExpansionMustBeFinal',
-      );
+      final result = compileNestedJoinSource(trailing);
+      expect(result.isSuccess, isTrue);
+      expect(result.plan!.steps.map((step) => step.operator), [
+        'nestedJoin',
+        'selectColumns',
+        'renameColumns',
+        'filterRows',
+      ]);
     });
 
     test('rejects unsupported join comparer arguments', () {

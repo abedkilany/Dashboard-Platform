@@ -1,6 +1,9 @@
 part of 'm_transform_plan_compiler.dart';
 
 mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
+  Map<String, Map<String, ColumnId>> get sourceColumnIdsByName;
+  Map<String, Map<String, String>> get sourceLogicalTypesByName;
+
   Object _compileNestedJoinExpansion(
     MLetBinding joinBinding,
     MLetBinding expansionBinding,
@@ -210,7 +213,17 @@ mixin _MTransformPlanJoinLowering on _MTransformPlanValues {
     final renamed = _step(expansionBinding.name, 'renameColumns', {
       'renames': RecordTransformArgument(renames),
     }, TransformInputRef(kind: TransformInputKind.step, id: selected.id));
-    return <TransformStep>[joined, selected, renamed];
+    final columns = _MCompileColumns([
+      for (final column in leftSchema.entries)
+        (id: column.value, name: column.key, type: leftTypes[column.key]),
+      for (var index = 0; index < expandedRightNames.length; index++)
+        (
+          id: joinRightIds[expandedRightNames[index]]!,
+          name: outputNames[index],
+          type: rightTypes[expandedRightNames[index]],
+        ),
+    ]);
+    return (<TransformStep>[joined, selected, renamed], columns);
   }
 
   Object _sourceColumnIds(

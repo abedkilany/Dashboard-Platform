@@ -79,13 +79,13 @@ void main() {
       );
       expect(
         compileSingle(
-          'Table.SplitColumn(Source, "name", Splitter.SplitTextByDelimiter(",", QuoteStyle.None), {"first", "last"})',
+          'Table.SplitColumn(Source, "name", Splitter.SplitTextByDelimiter(",", QuoteStyle.None), {"given", "family"})',
         ).operator,
         'splitColumn',
       );
       expect(
         compileSingle(
-          'Table.CombineColumns(Source, {"first", "last"}, Combiner.CombineTextByDelimiter(" ", QuoteStyle.None), "name")',
+          'Table.CombineColumns(Source, {"first", "last"}, Combiner.CombineTextByDelimiter(" ", QuoteStyle.None), "fullName")',
         ).operator,
         'combineColumns',
       );
@@ -103,7 +103,7 @@ void main() {
       );
       expect(
         compileSingle(
-          'Table.Unpivot(Source, {"amount", "tax"}, "attribute", "value")',
+          'Table.Unpivot(Source, {"amount", "tax"}, "measure", "measureValue")',
         ).operator,
         'unpivot',
       );
@@ -115,13 +115,16 @@ void main() {
       expect(pivot.operator, 'pivot');
       expect(
         pivotValues.values.map(
-          (value) => (value as ScalarTransformArgument).value,
+          (value) =>
+              ((value as ScalarTransformArgument).value as TextValue).value,
         ),
-        const [TextValue('North'), TextValue('South')],
+        ['North', 'South'],
       );
       expect(
-        (pivot.structuredArgs['aggregate'] as ScalarTransformArgument).value,
-        const TextValue('sum'),
+        ((pivot.structuredArgs['aggregate'] as ScalarTransformArgument).value
+                as TextValue)
+            .value,
+        'sum',
       );
       final emptyPivot = compileSingle(
         'Table.Pivot(Source, {}, "attribute", "value")',
