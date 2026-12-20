@@ -170,7 +170,7 @@ void main() {
       expect(result.diagnostics.single.span.column, greaterThan(1));
     });
 
-    test('fails unsupported date-only conversion at the exact table call span', () {
+    test('compiles the approved date-only conversion type', () {
       const source =
           'let Typed = Table.TransformColumnTypes(Source, {{"amount", Date.Type}}) in Typed';
       final parsed = MParser().parse(source);
@@ -179,11 +179,14 @@ void main() {
         columnIdsByName: const {'amount': 'amount-id'},
       ).compile(parsed.query!, revision: 0);
 
-      expect(result.isSuccess, isFalse);
-      expect(result.diagnostics.single.code, 'm.compileTypeUnsupported');
+      expect(result.isSuccess, isTrue, reason: '${result.diagnostics}');
+      final conversions =
+          result.plan!.steps.single.structuredArgs['conversions']!
+              as ListTransformArgument;
       expect(
-        result.diagnostics.single.span.startOffset,
-        source.indexOf('Table.TransformColumnTypes'),
+        (conversions.values.single as RecordTransformArgument)
+            .fields['targetType'],
+        const ScalarTransformArgument(TextValue('date')),
       );
     });
 
@@ -238,6 +241,67 @@ void main() {
         expect(output.rows.single.single, const DecimalValue('42.5'));
       },
     );
+
+    test('executes M date and time conversions without losing types', () async {
+      final cases = <(String, String, String, TypedValue)>[
+        ('Date.Type', '2025-12-20', 'date', DateOnlyValue('2025-12-20')),
+        ('Time.Type', '12:34:56', 'time', TimeOnlyValue('12:34:56')),
+        (
+          'DateTime.Type',
+          '2025-12-20T12:34:56Z',
+          'datetime',
+          DateTimeValue(DateTime.utc(2025, 12, 20, 12, 34, 56)),
+        ),
+      ];
+      for (final (mType, text, logicalType, expected) in cases) {
+        final source =
+            'let Typed = Table.TransformColumnTypes(Source, {{"amount", $mType}}) in Typed';
+        final parsed = MParser().parse(source);
+        expect(parsed.isSuccess, isTrue, reason: source);
+        final compiled = MTransformPlanCompiler(
+          columnIdsByName: const {'amount': 'amount-id'},
+        ).compile(parsed.query!, revision: 2);
+        expect(compiled.isSuccess, isTrue, reason: '${compiled.diagnostics}');
+        final input = QueryBatch(
+          partial: false,
+          columns: const [
+            QueryColumn(
+              id: 'amount-id',
+              name: 'amount',
+              logicalType: 'text',
+              nullable: false,
+            ),
+          ],
+          rows: [
+            [TextValue(text)],
+          ],
+        );
+        final output =
+            await StructuredTransformationEngine.withDefaultHandlers()
+                .evaluateStructured(
+                  compiled.plan!,
+                  {'Source': input},
+                  OperationContext(
+                    correlationId: 'm-temporal-conversion',
+                    cancellation: CancellationToken(),
+                    deadline: DateTime.now().toUtc().add(
+                      const Duration(minutes: 1),
+                    ),
+                    budget: const ExecutionBudget(
+                      maxRows: 100,
+                      maxBytes: 4096,
+                      timeout: Duration(seconds: 10),
+                      maxConcurrency: 1,
+                    ),
+                  ),
+                )
+                .single;
+        expect(output, isA<EngineSuccess<QueryBatch>>(), reason: mType);
+        final batch = (output as EngineSuccess<QueryBatch>).value;
+        expect(batch.columns.single.logicalType, logicalType);
+        expect(batch.rows.single.single, expected);
+      }
+    });
 
     test('preserves input and declared pivot category order', () {
       final parsed = MParser().parse(
