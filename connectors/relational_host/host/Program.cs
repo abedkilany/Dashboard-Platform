@@ -68,6 +68,10 @@ internal static class Program
         {
             CryptographicOperations.ZeroMemory(frame);
         }
+
+        // Keep the private pipe open until the caller tears down the process.
+        // An exit notification must not race delivery of the final response.
+        await input.ReadAsync(new byte[1]);
     }
 
     private static string ReadRequestId(JsonElement root)
