@@ -45,12 +45,19 @@ internal static class Program
         {
             using var document = JsonDocument.Parse(frame, new JsonDocumentOptions { MaxDepth = 16 });
             var root = document.RootElement;
-            var requestId = ReadRequestId(root, "execute");
+            var operation = root.GetProperty("operation").GetString();
+            if (operation is not ("execute" or "schema")) throw new InvalidDataException();
+            var requestId = ReadRequestId(root, operation);
             try
             {
-                var request = SnapshotRequest.Parse(root.GetProperty("payload"));
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(request.TimeoutSeconds));
-                var result = await SnapshotReader.ReadAsync(request, timeout.Token);
+                var payload = root.GetProperty("payload");
+                var timeoutSeconds = operation == "execute"
+                    ? SnapshotRequest.Parse(payload).TimeoutSeconds
+                    : CatalogRequest.Parse(payload).TimeoutSeconds;
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+                var result = operation == "execute"
+                    ? await SnapshotReader.ReadAsync(SnapshotRequest.Parse(payload), timeout.Token)
+                    : await CatalogReader.ReadAsync(CatalogRequest.Parse(payload), timeout.Token);
                 await WriteAsync(output, requestId, result);
             }
             catch (OperationCanceledException)
