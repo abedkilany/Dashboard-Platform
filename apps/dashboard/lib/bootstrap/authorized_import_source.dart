@@ -61,14 +61,28 @@ final class AuthorizedImportSource {
           context.principalId?.isNotEmpty != true ||
           context.roleId?.isNotEmpty != true ||
           context.modelRevision == null ||
-          context.sourceScope.length != 1 ||
-          context.sourceScope.single != sourceId ||
+          !context.sourceScope.contains(sourceId) ||
           dataset.sourceId != sourceId ||
           requestedLimit < 1 ||
           requestedLimit > 500) {
         return unavailable;
       }
-      final schema = await describe(dataset, context);
+      // The outer context can include the direct provider in a mixed-source
+      // workflow. Narrow it only after confirming registered dataset
+      // membership and retain the exact owner, request, deadline and budget.
+      final localContext = OperationContext(
+        correlationId: context.correlationId,
+        requestId: context.requestId,
+        cancellation: context.cancellation,
+        deadline: context.deadline,
+        projectId: context.projectId,
+        principalId: context.principalId,
+        roleId: context.roleId,
+        sourceScope: <String>[sourceId],
+        budget: context.budget,
+        modelRevision: context.modelRevision,
+      );
+      final schema = await describe(dataset, localContext);
       context.checkActive();
       if (schema.isEmpty ||
           schema.length > 256 ||
@@ -93,17 +107,17 @@ final class AuthorizedImportSource {
         order: const <QuerySort>[],
         limit: limit,
         securityScope: SecurityScope(
-          principalId: context.principalId!,
-          roleId: context.roleId,
+          principalId: localContext.principalId!,
+          roleId: localContext.roleId,
         ),
-        revision: context.modelRevision!,
+        revision: localContext.modelRevision!,
       );
       final result = await execute(
         dataset: dataset,
         plan: plan,
         offset: 0,
         limit: limit,
-        context: context,
+        context: localContext,
       );
       context.checkActive();
       return result;
@@ -113,4 +127,6 @@ final class AuthorizedImportSource {
   }
 
   void clear() => _datasets.clear();
+
+  void unregister(String datasetId) => _datasets.remove(datasetId);
 }

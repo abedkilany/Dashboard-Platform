@@ -34,6 +34,10 @@ void main() {
           }) async {
             issued = plan;
             executed = dataset;
+            expect(context.projectId, 'project-1');
+            expect(context.principalId, 'principal-1');
+            expect(context.roleId, 'role-1');
+            expect(context.sourceScope, [sourceId]);
             expect(offset, 0);
             expect(limit, 100);
             return EngineResult.success(
@@ -45,7 +49,7 @@ void main() {
 
     final result = await source.queryFirstPage(
       datasetId: dataset.id,
-      context: _context(),
+      context: _context(sourceScope: const ['sql-source', sourceId]),
     );
 
     expect(result, isA<EngineSuccess<QueryBatch>>());
