@@ -10,8 +10,8 @@
 - Added project model revision checks and a bounded single-table query issuer using current schema, permissions and privacy. The application composition uses the project-backed privacy, permission, transform and visual stores.
 - Added an authenticated SQL startup function and catalog route. Session ownership and preview release/revocation are handled by the route host. Startup still requires the authenticated host to supply storage, vault and current authorization callbacks.
 - Added a bounded HTTPS bearer GET transport with explicit redirect handling, byte limits and credential disposal. The current API authority and production credential binding remain to be composed.
-- Added isolated local import staging with per-project authorization, bounded writes and atomic publication, plus CSV/JSON and strict OOXML readers. XLSX reading rejects formulas, external relationships, active content and unsupported cells. Numeric XLSX values retain their original text. The platform input resolver and dataset authorization are injected. The staged JSONL is an intermediate artifact; the approved SQLite local-source integration and query registration remain open.
-- Added authored tests for privacy, query authorization, HTTPS rejection, local import cleanup and XLSX parsing. All remain NOT RUN.
+- Added isolated local import staging with per-project authorization, bounded writes and atomic publication, plus CSV/JSON and strict OOXML readers. XLSX reading rejects formulas, external relationships, active content and unsupported cells. Numeric XLSX values retain their original text. Also added a Drift SQLite adapter and transactional store port for a dedicated local-source database, with row-count publication, project scoping, current grant checks and rollback tests. The app composes the reader with the SQLite store, but no host instantiates the dedicated DB or registers imported tables with D03 query execution.
+- Added authored tests for privacy, query authorization, HTTPS rejection, JSONL staging cleanup, XLSX parsing and SQLite store rollback/isolation. All remain NOT RUN.
 
 ## F-ID assessment
 
@@ -19,7 +19,7 @@ The S04 matrix remains the baseline for IDs not listed below. Counts refer to so
 
 | F-ID | Status | Remaining source work |
 |---|---|---|
-| F009 | PARTIAL | Bind the approved SQLite local source, current import policy and query registration to the isolated staging path. |
+| F009 | PARTIAL | SQLite-backed transaction and isolation source are now authored. Bind its dedicated platform DB instance, expose imported schemas through D02/D03, and persist/import policy authority. |
 | F011 | PARTIAL | Bind the platform input picker and verify workbook compatibility, limits and compressed fixtures. |
 | F013 | PARTIAL | Compose a durable current API authority, credential ownership, endpoint policy and paginated source route. Bearer GET is the only authored transport mode. |
 | F012 | NOT_IMPLEMENTED | PostgreSQL, MySQL, MariaDB, Oracle and SQLite provider execution and platform distribution remain open. |

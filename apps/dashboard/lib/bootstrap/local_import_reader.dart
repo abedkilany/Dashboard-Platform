@@ -68,3 +68,16 @@ ProjectLocalDatasetStore composeLocalImport({
     privateDirectory: privateDirectory, readInput: reader.read, authorize: authorize,
   );
 }
+
+/// Composes the same readers with a dedicated Drift SQLite local-source DB.
+SqliteLocalDatasetStore composeSqliteLocalImport({
+  required LocalDatasetSqlPort database,
+  required OpenLocalImportBytes openInput,
+  required AuthorizeLocalDataset authorize,
+  String? sheetName,
+}) {
+  final reader = LocalImportReader(openInput: openInput, sheetName: sheetName);
+  return SqliteLocalDatasetStore(
+    database: database, readInput: reader.read, authorize: authorize,
+  );
+}
