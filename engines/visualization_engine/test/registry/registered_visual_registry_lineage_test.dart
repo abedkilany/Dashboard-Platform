@@ -37,6 +37,44 @@ void main() {
   tearDown(() => results.close());
 
   test(
+    'checks ancestor authority before publication and before rendering',
+    () async {
+      final parent = QueryResultRef('parent-result-reference-00000007');
+      final parentPage = testSupport.visualRegistryLease(parent);
+      results.pages[resultRef.value] = testSupport.visualRegistryLease(
+        resultRef,
+        parents: [parent],
+        omitQueryPlanIdentity: true,
+        transformPlanIdentity: testSupport.createTransformIdentity(),
+      );
+      var allowed = true;
+      registry = RegisteredVisualRegistry(
+        resultsPort: results,
+        currentSpecResolver: (id, _) async => id == spec.id ? spec : null,
+        resolveAncestor: (ref, _) async {
+          expect(ref.value, parent.value);
+          return allowed
+              ? EngineResult<ResultPageLease>.success(parentPage)
+              : const EngineResult<ResultPageLease>.failure(
+                  EngineFailure(code: 'revoked', message: 'Parent is revoked.'),
+                );
+        },
+      );
+      final registered = await registry.prepareRegistered(
+        spec,
+        Stream<QueryResultRef>.value(resultRef),
+        context,
+      );
+      final ref = (registered as EngineSuccess<RegisteredVisualRef>).value;
+      allowed = false;
+      expect(
+        await registry.resolveCurrentVisual(ref, context),
+        isA<EngineFailed<RegisteredVisualLease>>(),
+      );
+    },
+  );
+
+  test(
     'registers derived results through their current transform lineage',
     () async {
       final parent = QueryResultRef('parent-result-reference-00000001');
