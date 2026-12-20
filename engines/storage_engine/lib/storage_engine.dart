@@ -5,6 +5,7 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 export 'package:dashboard_contracts/dashboard_contracts.dart';
 
 export 'src/project/connection_profile_store_adapter.dart';
+export 'src/project/project_local_dataset_store.dart';
 export 'src/project/drift_project_database.dart';
 export 'src/project/pbids_exporter.dart';
 export 'src/project/project_database.dart';
