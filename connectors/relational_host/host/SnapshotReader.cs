@@ -12,7 +12,8 @@ namespace DashboardPlatform.Connectors.RelationalHost;
 internal static class SnapshotReader
 {
     private static readonly Regex DecimalText = new(
-        @"\A-?[0-9]+(?:\.[0-9]+)?\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+        @"\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     internal static async Task<object> ReadAsync(SnapshotRequest request, CancellationToken cancellation)
     {
@@ -261,8 +262,8 @@ internal static class SnapshotReader
                 Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)),
             ("integer", ulong n) when n <= long.MaxValue => Scalar("integer", n.ToString(CultureInfo.InvariantCulture)),
             ("decimal", sbyte or byte or short or ushort or int or uint or long or ulong or decimal) =>
-                Scalar("decimal", Convert.ToDecimal(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)),
-            ("decimal", string number) when number.Length <= 512 && DecimalText.IsMatch(number) => Scalar("decimal", number),
+                DecimalScalar(Convert.ToDecimal(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)),
+            ("decimal", string number) => DecimalScalar(number),
             ("date", DateOnly date) => Scalar("date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
             ("date", DateTime date) => Scalar("date", date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
             ("datetime", DateTime instant) when instant.Kind == DateTimeKind.Utc =>
@@ -278,6 +279,13 @@ internal static class SnapshotReader
 
     private static (object Value, int Bytes) Scalar(string kind, string value) =>
         (new { kind, value }, checked(64 + value.Length * 6 + Encoding.UTF8.GetByteCount(value)));
+
+    private static (object Value, int Bytes) DecimalScalar(string number)
+    {
+        if (number.Length > 512 || !DecimalText.IsMatch(number)) throw new InvalidDataException();
+        var canonical = number.Contains('.') ? number.TrimEnd('0').TrimEnd('.') : number;
+        return Scalar("decimal", canonical == "-0" ? "0" : canonical);
+    }
 
     private sealed record Column(string name, string logicalType, bool nullable);
 }
