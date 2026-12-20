@@ -362,6 +362,7 @@ final class SqlServerW02Composition {
     final visuals = RegisteredVisualRegistry(
       resultsPort: results,
       currentSpecResolver: visualSpecs.resolve,
+      resolveAncestor: results.resolveAuthorizedAncestor,
     );
     final transformFolding = TransformPlanFoldingAdapter(
       engine: transformations,

@@ -468,6 +468,13 @@ final class RegisteredQueryResults
     return resolveCurrentResultPage(reference, scoped);
   }
 
+  /// Used by a trusted consumer traversing parent refs from a resolved lease.
+  /// Derives the parent's scope from the registry and rechecks its authority.
+  Future<EngineResult<ResultPageLease>> resolveAuthorizedAncestor(
+    QueryResultRef reference,
+    OperationContext context,
+  ) => _resolveInputWithinScope(reference, context);
+
   @override
   Future<EngineResult<void>> revalidateResult(
     QueryResultRef ref,

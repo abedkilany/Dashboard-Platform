@@ -19,6 +19,11 @@ typedef CurrentVisualSpecResolver = Future<VisualSpec?> Function(
   VisualId visualId,
   OperationContext context,
 );
+typedef ResolveVisualResultAncestor =
+    Future<EngineResult<ResultPageLease>> Function(
+      QueryResultRef ref,
+      OperationContext context,
+    );
 typedef RegisteredPageVisualProjector = EngineResult<VisualData> Function(
   VisualSpec spec,
   List<ResultPageLease> pages, {
@@ -32,6 +37,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
   RegisteredVisualRegistry({
     required this.resultsPort,
     required this.currentSpecResolver,
+    this.resolveAncestor,
     Map<String, RegisteredVisualProjector> projectors =
         const <String, RegisteredVisualProjector>{},
     this.maxRows = 1000,
@@ -89,6 +95,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
 
   final ErrorAwareQueryResultsPort resultsPort;
   final CurrentVisualSpecResolver currentSpecResolver;
+  final ResolveVisualResultAncestor? resolveAncestor;
   final Random _random = Random.secure();
   final Map<String, RegisteredVisualProjector> projectors;
   final int maxRows;
@@ -258,7 +265,7 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
         List<Future<EngineResult<void>>>.generate(
           lineageRefs.length,
           (index) => _withRevalidationLimit(
-            resultsPort.revalidateResult(lineageRefs[index], context),
+            _revalidateLineageRef(lineageRefs[index], refs, context),
             lineagePages[lineageRefs[index].value]!.expiresAt,
             context,
           ),
@@ -526,9 +533,11 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     );
     if (!deadline.isAfter(now)) return false;
     final checks = entry.lineageRefs.map(
-      (ref) => resultsPort
-          .revalidateResult(ref, context)
-          .timeout(deadline.difference(now)),
+      (ref) => _revalidateLineageRef(
+        ref,
+        entry.lease.results,
+        context,
+      ).timeout(deadline.difference(now)),
     );
     try {
       final outcomes = await Future.wait(checks)
@@ -545,6 +554,28 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
     } on TimeoutException {
       return false;
     }
+  }
+
+  Future<EngineResult<void>> _revalidateLineageRef(
+    QueryResultRef ref,
+    List<QueryResultRef> roots,
+    OperationContext context,
+  ) async {
+    final resolve = resolveAncestor;
+    if (resolve == null || roots.any((root) => root.value == ref.value)) {
+      return resultsPort.revalidateResult(ref, context);
+    }
+    final result = await resolve(ref, context);
+    return switch (result) {
+      EngineSuccess<ResultPageLease>(:final value)
+          when value.ref.value == ref.value &&
+              _leaseMatchesContext(value, context) =>
+        const EngineResult.success(null),
+      _ => _failure(
+        'resultLineageInvalid',
+        'A visual result parent is unavailable.',
+      ),
+    };
   }
 
   Future<EngineResult<void>> _withRevalidationLimit(
@@ -752,9 +783,8 @@ final class RegisteredVisualRegistry implements RegisteredVisualizationPort {
       if (lineage.length >= 256) return null;
       final remaining = deadline.difference(DateTime.now().toUtc());
       if (remaining <= Duration.zero) return null;
-      final resolved = await resultsPort
-          .resolveCurrentResultPage(ref, context)
-          .timeout(remaining);
+      final resolve = resolveAncestor ?? resultsPort.resolveCurrentResultPage;
+      final resolved = await resolve(ref, context).timeout(remaining);
       if (resolved is! EngineSuccess<ResultPageLease>) return null;
       final page = resolved.value;
       if (page.ref.value != ref.value ||
