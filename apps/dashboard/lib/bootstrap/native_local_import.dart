@@ -127,12 +127,7 @@ final class NativeLocalImport {
       return _queryDenied;
     final completion = Completer<void>();
     _queries[completion] = context.cancellation;
-    final store = SqliteLocalDatasetStore(
-      database: _database.port,
-      readInput: (_, _, _, _) =>
-          throw const LocalDatasetException('input_unavailable'),
-      authorize: authorize,
-    );
+    final store = _readStore();
     try {
       final schema = await store.describe(dataset, context);
       return await const ImportedDatasetQuery().execute(
@@ -164,6 +159,25 @@ final class NativeLocalImport {
       completion.complete();
     }
   }
+
+  /// Reads the persisted imported schema through current source authorization.
+  Future<List<QueryColumn>> describe(
+    LocalDatasetRef dataset,
+    OperationContext context,
+  ) async {
+    if (_closed || !_owns(context) || dataset.sourceId != sourceId) {
+      throw const LocalDatasetException('scope_denied');
+    }
+    context.checkActive();
+    return _readStore().describe(dataset, context);
+  }
+
+  SqliteLocalDatasetStore _readStore() => SqliteLocalDatasetStore(
+    database: _database.port,
+    readInput: (_, _, _, _) =>
+        throw const LocalDatasetException('input_unavailable'),
+    authorize: authorize,
+  );
 
   static const _queryDenied = EngineResult<QueryBatch>.failure(
     EngineFailure(

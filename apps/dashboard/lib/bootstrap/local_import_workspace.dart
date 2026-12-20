@@ -1,6 +1,7 @@
 import 'package:dashboard_storage_engine/storage_engine.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'authorized_import_source.dart';
 import 'native_local_import.dart';
 
 /// Presents the host picker and writes a dataset through the SQLite store.
@@ -19,7 +20,14 @@ final class LocalImportWorkspace extends StatefulWidget {
 }
 
 final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
+  late final AuthorizedImportSource _source = AuthorizedImportSource(
+    sourceId: widget.localImport.sourceId,
+    describe: widget.localImport.describe,
+    execute: widget.localImport.query,
+  );
   LocalImportFormat _format = LocalImportFormat.csv;
+  LocalDatasetRef? _dataset;
+  QueryBatch? _preview;
   bool _busy = false;
   String? _status;
   OperationContext? _active;
@@ -34,11 +42,17 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
     try {
       final imported = await widget.localImport.pickAndImport(_format, context);
       if (mounted) {
-        setState(
-          () => _status = imported == null
-              ? 'No input file selected.'
-              : 'Imported ${imported.rows} rows.',
-        );
+        if (imported == null) {
+          setState(() => _status = 'No input file selected.');
+        } else if (!_source.register(imported)) {
+          setState(() => _status = 'Imported dataset is unavailable.');
+        } else {
+          setState(() {
+            _dataset = imported;
+            _preview = null;
+            _status = 'Imported ${imported.rows} rows.';
+          });
+        }
       }
     } on OperationCancelled {
       if (mounted) setState(() => _status = 'Import cancelled.');
@@ -50,9 +64,67 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
     }
   }
 
+  Future<void> _query() async {
+    final dataset = _dataset;
+    if (dataset == null || _busy) return;
+    final context = widget.newContext();
+    _active = context;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final result = await _source.queryFirstPage(
+        datasetId: dataset.id,
+        context: context,
+      );
+      if (!mounted) return;
+      if (result is EngineSuccess<QueryBatch>) {
+        setState(() {
+          _preview = result.value;
+          _status =
+              'Authorized local query returned ${result.value.rows.length} rows.';
+        });
+      } else {
+        setState(() {
+          _preview = null;
+          _status = 'Current local data authorization is unavailable.';
+        });
+      }
+    } on OperationCancelled {
+      if (mounted) setState(() => _status = 'Query cancelled.');
+    } on Object {
+      if (mounted) setState(() => _status = 'Local query failed.');
+    } finally {
+      _active = null;
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _previewText(QueryBatch batch) {
+    final columns = batch.columns.take(12).toList(growable: false);
+    final lines = <String>[
+      columns.map((column) => column.name).join(' | '),
+      for (final row in batch.rows.take(16))
+        row
+            .take(columns.length)
+            .map((value) {
+              final text = value.toString();
+              return text.length <= 128 ? text : '${text.substring(0, 128)}…';
+            })
+            .join(' | '),
+      if (batch.columns.length > columns.length)
+        'Only the first ${columns.length} columns are shown.',
+      if (batch.rows.length > 16)
+        'Only the first 16 rows are shown in this view.',
+    ];
+    return lines.join('\n');
+  }
+
   @override
   void dispose() {
     _active?.cancellation.cancel();
+    _source.clear();
     super.dispose();
   }
 
@@ -81,9 +153,19 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
           onPressed: _busy ? null : _import,
           child: const Text('Choose file and import'),
         ),
+        if (_dataset != null)
+          FilledButton(
+            onPressed: _busy ? null : _query,
+            child: const Text('Query imported data'),
+          ),
         if (_busy) const LinearProgressIndicator(),
         if (_status case final status?)
           Semantics(liveRegion: true, child: Text(status)),
+        if (_preview case final batch?)
+          SelectableText(
+            'Local query preview only; it is not a registered trusted result.\n'
+            '${_previewText(batch)}',
+          ),
       ],
     ),
   );
