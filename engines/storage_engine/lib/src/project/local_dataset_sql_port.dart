@@ -25,12 +25,16 @@ final class LocalDatasetSqlRecord {
     required this.projectId,
     required this.sourceId,
     required this.rowCount,
+    required this.datasetRevision,
     required this.createdAtUtc,
   });
   final String id;
   final String projectId;
   final String sourceId;
   final int rowCount;
+
+  /// Immutable published dataset revision. Reimport creates a new dataset ID.
+  final int datasetRevision;
   final DateTime createdAtUtc;
 }
 
@@ -38,6 +42,43 @@ final class LocalDatasetSqlRecord {
 abstract interface class LocalDatasetSchemaTransaction {
   Future<void> writeDatasetSchema(String datasetId, String columnsJson);
   Future<String?> readDatasetSchema(String datasetId);
+}
+
+/// Persisted owner-only authority for a local import source. This is separate
+/// from project metadata and cannot be inferred from a caller-provided bool.
+abstract interface class LocalDatasetSourceAuthorityTransaction {
+  Future<LocalDatasetSourceAuthorityRecord?> findSourceAuthority(
+    String projectId,
+    String sourceId,
+  );
+  Future<bool> hasDatasetsForSource(String projectId, String sourceId);
+  Future<void> insertSourceAuthority(LocalDatasetSourceAuthorityRecord record);
+}
+
+final class LocalDatasetSourceAuthorityRecord {
+  const LocalDatasetSourceAuthorityRecord({
+    required this.projectId,
+    required this.sourceId,
+    required this.ownerPrincipalId,
+    required this.ownerRoleId,
+    required this.incarnationId,
+    required this.privacyEvidenceId,
+    required this.revision,
+    required this.label,
+    required this.purposeId,
+    required this.audienceId,
+  });
+
+  final String projectId;
+  final String sourceId;
+  final String ownerPrincipalId;
+  final String ownerRoleId;
+  final String incarnationId;
+  final String privacyEvidenceId;
+  final int revision;
+  final String label;
+  final String purposeId;
+  final String audienceId;
 }
 
 /// Allows the database to check serialized size before returning row contents.

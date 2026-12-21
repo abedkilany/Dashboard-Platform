@@ -5,6 +5,7 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'current_query_authority_resolver.dart';
 import 'query_plan_snapshot.dart';
+import 'relational_plan_validator.dart';
 
 export 'query_plan_snapshot.dart' show RegisteredQueryPlanBinding;
 
@@ -46,6 +47,8 @@ final class TrustedQueryPlanRegistry {
     required CurrentQueryAuthority authority,
     required CurrentQueryAuthorityResolver authorityResolver,
     required OperationContext context,
+    FoldedGroupOverflowGuard? foldedGroupOverflowGuard,
+    bool globalAggregate = false,
   }) async {
     try {
       context.checkActive();
@@ -59,6 +62,21 @@ final class TrustedQueryPlanRegistry {
           proposed.sourceScopes.single != generation.sourceId ||
           proposed.revision != context.modelRevision ||
           proposed.limit < page.limit ||
+          (foldedGroupOverflowGuard != null &&
+              (globalAggregate ||
+                  proposed.limit != foldedGroupOverflowGuard.sentinelLimit ||
+                  _foldedGroupLimit(proposed.ast.fields) !=
+                      foldedGroupOverflowGuard.maxGroups ||
+                  page.limit != foldedGroupOverflowGuard.sentinelLimit ||
+                  foldedGroupOverflowGuard.sentinelLimit > 1000 ||
+                  (context.budget != null &&
+                      foldedGroupOverflowGuard.sentinelLimit >
+                          context.budget!.maxRows))) ||
+          (globalAggregate &&
+              (foldedGroupOverflowGuard != null ||
+                  proposed.limit != 1 ||
+                  page.limit != 1 ||
+                  !_globalAggregateShape(proposed.ast.fields))) ||
           generation.sourceId != context.sourceScope.single ||
           authority.session.value != session.value ||
           authority.generation != generation ||
@@ -70,13 +88,24 @@ final class TrustedQueryPlanRegistry {
           authority.schema.tables.single.id != tableIds.single ||
           proposed.projection.isEmpty ||
           proposed.projection.toSet().length != proposed.projection.length ||
-          proposed.projection.any(
-            (id) => !authority.schema.tables.single.columns.any(
-              (column) => column.id == id,
-            ),
-          ) ||
+          ((foldedGroupOverflowGuard == null && !globalAggregate) &&
+              proposed.projection.any(
+                (id) => !authority.schema.tables.single.columns.any(
+                  (column) => column.id == id,
+                ),
+              )) ||
           authority.grants.length != 3 ||
-          !_bindingChecks.singleTableScanProject(proposed, tableIds.single)) {
+          !_singleTableSafeRead(
+            proposed,
+            tableIds.single,
+            allowAggregate: foldedGroupOverflowGuard != null || globalAggregate,
+          ) ||
+          ((foldedGroupOverflowGuard != null || globalAggregate) &&
+              !_validateFoldedPlanAgainstAuthority(
+                proposed,
+                authority,
+                tableIds.single,
+              ))) {
         return _denied('query.plan_binding_denied');
       }
       final issued = await issue(proposed, context);
@@ -102,9 +131,10 @@ final class TrustedQueryPlanRegistry {
       if (current is! EngineSuccess<CurrentQueryAuthority> ||
           stored == null ||
           !_planSnapshot.same(stored.plan, proposed) ||
-          !_bindingChecks.singleTableScanProject(
+          !_singleTableSafeRead(
             stored.plan,
             tableIds.single,
+            allowAggregate: foldedGroupOverflowGuard != null || globalAggregate,
           ) ||
           stored.plan.limit < page.limit ||
           !_bindingChecks.sameAuthority(authority, current.value) ||
@@ -126,12 +156,176 @@ final class TrustedQueryPlanRegistry {
           page: page,
           authority: current.value,
           planIdentity: stored.planIdentity,
+          foldedGroupOverflowGuard: foldedGroupOverflowGuard,
         ),
       );
       return issued;
     } on Object {
       return _denied('query.plan_binding_denied');
     }
+  }
+
+  bool _singleTableSafeRead(
+    QueryPlan plan,
+    String tableId, {
+    required bool allowAggregate,
+  }) {
+    if (!allowAggregate)
+      return _bindingChecks.singleTableScanProject(plan, tableId);
+    bool visit(Object? node, {bool aggregateSeen = false}) {
+      if (node is! Map<String, Object?>) return false;
+      final op = node['op'];
+      if (op == 'scan') {
+        return node.length == 2 && node['tableId'] == tableId;
+      }
+      if (op == 'project') {
+        if (node.length != 3 || node['columns'] is! List) return false;
+        final cols = (node['columns'] as List).whereType<String>().toList();
+        return cols.length == (node['columns'] as List).length &&
+            cols.isNotEmpty &&
+            cols.toSet().length == cols.length &&
+            (node['input'] is Map<String, Object?>) &&
+            visit(node['input'], aggregateSeen: aggregateSeen);
+      }
+      if (op == 'filter') {
+        return node.length == 3 &&
+            node['input'] is Map<String, Object?> &&
+            node['predicate'] is Map<String, Object?> &&
+            !aggregateSeen &&
+            !_containsAggregateNode(node['input']) &&
+            visit(node['input'], aggregateSeen: false);
+      }
+      if (op == 'aggregate') {
+        return allowAggregate &&
+            !aggregateSeen &&
+            (node.length == 4 || node.length == 5) &&
+            node['groups'] is List<String> &&
+            node['measures'] is List &&
+            (node['measures'] as List).isNotEmpty &&
+            node['input'] is Map<String, Object?> &&
+            visit(node['input'], aggregateSeen: true);
+      }
+      return false;
+    }
+
+    final root = plan.ast.fields;
+    if (!visit(root) ||
+        plan.sourceScopes.length != 1 ||
+        plan.projection.isEmpty ||
+        plan.projection.toSet().length != plan.projection.length) {
+      return false;
+    }
+    // The root projection is checked against the normalized aggregate output
+    // by RelationalPlanValidator at frame construction; here it must still be
+    // the exact declared result projection.
+    if (root['op'] == 'project') {
+      final cols = (root['columns'] as List).whereType<String>().toList();
+      return _bindingChecks.sameStrings(cols, plan.projection);
+    }
+    return root['op'] == 'aggregate';
+  }
+
+  bool _globalAggregateShape(Map<String, Object?> node) {
+    final rootOp = node['op'];
+    Map<String, Object?>? aggregate;
+    if (rootOp == 'aggregate') {
+      aggregate = node;
+    } else if (rootOp == 'project' && node['input'] is Map<String, Object?>) {
+      final input = node['input'] as Map<String, Object?>;
+      if (input['op'] == 'aggregate') aggregate = input;
+    }
+    return aggregate != null &&
+        aggregate['groups'] is List<String> &&
+        (aggregate['groups'] as List<String>).isEmpty &&
+        !aggregate.containsKey('maxGroups') &&
+        !_containsAggregateNode(aggregate['input']);
+  }
+
+  bool _containsAggregateNode(Object? node) {
+    if (node is! Map<String, Object?>) return false;
+    return node['op'] == 'aggregate' || _containsAggregateNode(node['input']);
+  }
+
+  bool _validateFoldedPlanAgainstAuthority(
+    QueryPlan plan,
+    CurrentQueryAuthority authority,
+    String tableId,
+  ) {
+    try {
+      final table = authority.schema.tables
+          .where((candidate) => candidate.id == tableId)
+          .single;
+      final schema = QuerySchemaSnapshot(
+        sourceId: authority.schema.sourceId,
+        revision: authority.schema.revision,
+        modelRevision: plan.revision,
+        fingerprint: authority.schema.fingerprint,
+        tables: <String, String>{table.id: table.physicalName},
+        columnTypes: <String, String>{
+          for (final column in table.columns) column.id: column.logicalType,
+        },
+        columnTables: <String, String>{
+          for (final column in table.columns) column.id: table.id,
+        },
+        physicalTables: <String, String>{table.id: table.physicalName},
+        physicalColumns: <String, String>{
+          for (final column in table.columns) column.id: column.physicalName,
+        },
+      );
+      const RelationalPlanValidator().validateV2(plan, schema);
+      if (!_safeFoldAggregates(plan.ast.fields, schema.columnTypes)) {
+        return false;
+      }
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  bool _safeFoldAggregates(
+    Map<String, Object?> node,
+    Map<String, String> columnTypes,
+  ) {
+    final op = node['op'];
+    if (op == 'scan') return true;
+    final input = node['input'];
+    if (input is! Map<String, Object?> ||
+        !_safeFoldAggregates(input, columnTypes)) {
+      return false;
+    }
+    if (op != 'aggregate') return true;
+    final groups = node['groups'];
+    final measures = node['measures'];
+    if (groups is! List<String> || measures is! List) return false;
+    // Integer key equality is provider independent for this contract. Other
+    // logical types can carry collation or normalization differences.
+    if (groups.any((id) => columnTypes[id] != 'integer')) return false;
+    for (final raw in measures) {
+      if (raw is! Map<String, Object?>) return false;
+      final fn = raw['fn'];
+      if (fn == 'countRows') continue;
+      final id = raw['columnId'];
+      if (id is! String) return false;
+      if (fn == 'count') continue;
+      if ((fn == 'min' || fn == 'max') && columnTypes[id] == 'integer') {
+        continue;
+      }
+      // SUM is excluded until SchemaSnapshot carries provider integer width
+      // and the executor can prove AdvancedValueSemantics overflow parity.
+      return false;
+    }
+    return true;
+  }
+
+  int? _foldedGroupLimit(Map<String, Object?> node) {
+    final value = node['maxGroups'];
+    final input = node['input'];
+    final child = input is Map<String, Object?>
+        ? _foldedGroupLimit(input)
+        : null;
+    if (value == null) return child;
+    if (value is! int || child != null) return null;
+    return value;
   }
 
   Future<EngineResult<void>> resolveCurrentIdentity({

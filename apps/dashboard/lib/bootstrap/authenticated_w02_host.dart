@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:dashboard_connection_engine/connection_engine.dart';
 import 'package:dashboard_connector_sql_server/sql_server.dart'
     show sqlServerProviderId;
+import 'package:dashboard_connector_web_api/web_api.dart'
+    show AuthorizeApiPolicyWrite;
 import 'package:dashboard_permission_engine/permission_engine.dart';
 import 'package:dashboard_platform_foundation/platform_foundation.dart';
 import 'package:dashboard_security_engine/security_engine.dart';
@@ -28,6 +30,7 @@ final class AuthenticatedW02Host {
     CredentialOwnerResolver? credentialOwners,
     SourceInvalidationPort? sourceInvalidator,
     required this.authorizePrivacyWrite,
+    required this.authorizeApiPolicyWrite,
     AuthorizeProjectPermissionPolicyWrite? this.authorizePermissionPolicyWrite,
     required this.authorizeVisualAccess,
     this.requestSqlServerTlsConsent,
@@ -46,6 +49,7 @@ final class AuthenticatedW02Host {
   final ConnectionProfilePort profiles;
   final CredentialVaultPort vault;
   final AuthorizePrivacyPolicyWrite authorizePrivacyWrite;
+  final AuthorizeApiPolicyWrite authorizeApiPolicyWrite;
   final AuthorizeProjectPermissionPolicyWrite? authorizePermissionPolicyWrite;
   final AuthorizeVisualSpecAccess authorizeVisualAccess;
   final RequestSqlServerTlsConsent? requestSqlServerTlsConsent;
@@ -65,6 +69,7 @@ final class AuthenticatedW02Host {
     required Directory appPrivateDataDirectory,
     required SourceInvalidationPort sourceInvalidator,
     required AuthorizePrivacyPolicyWrite authorizePrivacyWrite,
+    required AuthorizeApiPolicyWrite authorizeApiPolicyWrite,
     required AuthorizeProjectPermissionPolicyWrite
     authorizePermissionPolicyWrite,
     required AuthorizeVisualSpecAccess authorizeVisualAccess,
@@ -100,6 +105,7 @@ final class AuthenticatedW02Host {
           invalidator: sourceInvalidator,
         ),
         authorizePrivacyWrite: authorizePrivacyWrite,
+        authorizeApiPolicyWrite: authorizeApiPolicyWrite,
         authorizePermissionPolicyWrite: authorizePermissionPolicyWrite,
         authorizeVisualAccess: authorizeVisualAccess,
         requestSqlServerTlsConsent: requestSqlServerTlsConsent,
@@ -132,6 +138,7 @@ final class AuthenticatedW02Host {
     required ConnectionProfilePort profiles,
     required SourceInvalidationPort sourceInvalidator,
     required AuthorizePrivacyPolicyWrite authorizePrivacyWrite,
+    required AuthorizeApiPolicyWrite authorizeApiPolicyWrite,
     required AuthorizeProjectPermissionPolicyWrite
     authorizePermissionPolicyWrite,
     required AuthorizeVisualSpecAccess authorizeVisualAccess,
@@ -163,6 +170,7 @@ final class AuthenticatedW02Host {
         invalidator: sourceInvalidator,
       ),
       authorizePrivacyWrite: authorizePrivacyWrite,
+      authorizeApiPolicyWrite: authorizeApiPolicyWrite,
       authorizePermissionPolicyWrite: authorizePermissionPolicyWrite,
       authorizeVisualAccess: authorizeVisualAccess,
       requestSqlServerTlsConsent: requestSqlServerTlsConsent,
@@ -224,6 +232,7 @@ final class AuthenticatedW02Host {
         profiles: profiles,
         vault: vault,
         authorizePrivacyWrite: _authorizePrivacyWrite,
+        authorizeApiPolicyWrite: _authorizeApiPolicyWrite,
         authorizePermissionPolicyWrite: _authorizePermissionPolicyWrite,
         authorizeVisualAccess: _authorizeVisualAccess,
         requestSqlServerTlsConsent: requestSqlServerTlsConsent,
@@ -279,6 +288,25 @@ final class AuthenticatedW02Host {
     }
     try {
       final granted = await authorizePrivacyWrite(generation, context);
+      return granted && _current(context);
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<bool> _authorizeApiPolicyWrite(
+    SourceGenerationStamp generation,
+    OperationContext context,
+  ) async {
+    if (!_current(context) ||
+        generation.projectId != context.projectId ||
+        generation.sourceId == null ||
+        context.sourceScope.length != 1 ||
+        context.sourceScope.single != generation.sourceId) {
+      return false;
+    }
+    try {
+      final granted = await authorizeApiPolicyWrite(generation, context);
       return granted && _current(context);
     } on Object {
       return false;

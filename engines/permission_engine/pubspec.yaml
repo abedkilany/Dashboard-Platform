@@ -9,4 +9,4 @@ dependencies:
   dashboard_contracts: {path: ../../core/contracts}
 
 dev_dependencies:
-  test: 1.27.0
+  test: 1.32.0

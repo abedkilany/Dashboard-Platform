@@ -22,15 +22,17 @@ final class _TransformQueryFolding {
       if (plan.schemaVersion != 2 ||
           plan.steps.length > 64 ||
           plan.declaredInputs.length != 1 ||
-          declaredInputSchemas.length != 1) {
+          declaredInputSchemas.length != 1 ||
+          context.sourceScope.length != 1) {
         return _failure('folding.unsupportedPlan');
       }
-      final sourceId = plan.declaredInputs.single;
-      final schema = declaredInputSchemas[sourceId];
+      final declaredInputId = plan.declaredInputs.single;
+      final sourceId = context.sourceScope.single;
+      final schema =
+          declaredInputSchemas[declaredInputId] ??
+          declaredInputSchemas[sourceId];
       if (schema == null ||
           schema.sourceId != sourceId ||
-          context.sourceScope.length != 1 ||
-          context.sourceScope.single != sourceId ||
           schema.schemaVersion != 2 ||
           schema.fingerprint.isEmpty ||
           schema.tables.length != 1 ||
@@ -38,6 +40,9 @@ final class _TransformQueryFolding {
         return _failure('folding.schemaUnavailable');
       }
       final table = schema.tables.single;
+      if (declaredInputId != sourceId && declaredInputId != table.id) {
+        return _failure('folding.schemaUnavailable');
+      }
       final columns = table.columns;
       if (columns.isEmpty ||
           columns.length > 256 ||
@@ -55,9 +60,9 @@ final class _TransformQueryFolding {
       };
       final parameters = <QueryParameter>[];
       final knownSteps = <String>{};
-      var currentInputId = sourceId;
+      var currentInputId = declaredInputId;
       var cumulativeProjectionWork = 0;
-      var foldedGlobalAggregate = false;
+      _FoldedGlobalAggregate? foldedAggregate;
       for (final step in plan.steps) {
         context.checkActive();
         if (!step.isStructured || step.inputRefs.length != 1) {
@@ -67,7 +72,7 @@ final class _TransformQueryFolding {
         final inputIsCurrent =
             input.id == currentInputId &&
             (input.kind == TransformInputKind.source
-                ? knownSteps.isEmpty
+                ? knownSteps.isEmpty && input.id == declaredInputId
                 : knownSteps.contains(input.id));
         if (!inputIsCurrent || knownSteps.contains(step.id)) {
           return _failure('folding.unsupportedSemantics');
@@ -113,7 +118,7 @@ final class _TransformQueryFolding {
             };
           }
         } else if (step.operator == 'filterRows') {
-          if (foldedGlobalAggregate) {
+          if (foldedAggregate != null) {
             return _failure('folding.unsupportedSemantics');
           }
           if (step.structuredArgs.length != 1 ||
@@ -136,7 +141,7 @@ final class _TransformQueryFolding {
             'predicate': folded,
           };
         } else if (step.operator == 'group') {
-          if (foldedGlobalAggregate) {
+          if (foldedAggregate != null) {
             return _failure('folding.unsupportedSemantics');
           }
           final folded = _globalAggregate(
@@ -144,16 +149,20 @@ final class _TransformQueryFolding {
             availableColumnTypes: <String, String>{
               for (final id in projection) id: columnsById[id]!.logicalType,
             },
+            maxRows: context.budget?.maxRows ?? 1000,
           );
-          if (folded == null) return _failure('folding.unsupportedSemantics');
+          if (folded == null) {
+            return _failure(_aggregateFallbackCode(step, context));
+          }
           relation = <String, Object?>{
             'op': 'aggregate',
             'input': relation,
-            'groups': const <String>[],
+            'groups': folded.groupIds,
             'measures': folded.measures,
+            if (folded.maxGroups != null) 'maxGroups': folded.maxGroups,
           };
-          projection = folded.outputIds;
-          foldedGlobalAggregate = true;
+          projection = <String>[...folded.groupIds, ...folded.outputIds];
+          foldedAggregate = folded;
         } else {
           return _failure('folding.unsupportedSemantics');
         }
@@ -172,7 +181,7 @@ final class _TransformQueryFolding {
       if (rowBudget < 1 || rowBudget > 1000) {
         return _failure('folding.invalidBudget');
       }
-      final requestedRows = foldedGlobalAggregate ? 1 : rowBudget;
+      final requestedRows = foldedAggregate?.sentinelLimit ?? rowBudget;
       context.checkActive();
       return EngineResult<QueryPlan>.success(
         QueryPlan(
@@ -203,6 +212,7 @@ final class _TransformQueryFolding {
   _FoldedGlobalAggregate? _globalAggregate(
     TransformStep step, {
     required Map<String, String> availableColumnTypes,
+    required int maxRows,
   }) {
     final args = step.structuredArgs;
     if (args.length != 3 ||
@@ -214,13 +224,27 @@ final class _TransformQueryFolding {
     final keys = (args['keyColumnIds']! as ListTransformArgument).values;
     final aggregates = (args['aggregates']! as ListTransformArgument).values;
     final maxGroupsArg = args['maxGroups']! as ScalarTransformArgument;
-    if (keys.isNotEmpty ||
-        aggregates.isEmpty ||
-        (maxGroupsArg.value is! NullValue &&
-            (maxGroupsArg.value is! IntegerValue ||
-                (maxGroupsArg.value as IntegerValue).value <= 0))) {
-      // Grouped output can exceed the row bound and the SQL plan cannot encode
-      // the local operator's maxGroups failure without changing semantics.
+    final groupIds = <String>[];
+    for (final raw in keys) {
+      if (raw is! ScalarTransformArgument || raw.value is! TextValue) {
+        return null;
+      }
+      final id = (raw.value as TextValue).value;
+      if (!availableColumnTypes.containsKey(id) || groupIds.contains(id)) {
+        return null;
+      }
+      groupIds.add(id);
+    }
+    final maxGroups = maxGroupsArg.value is IntegerValue
+        ? (maxGroupsArg.value as IntegerValue).value
+        : null;
+    if (aggregates.isEmpty ||
+        (maxGroupsArg.value is! NullValue && maxGroups == null) ||
+        (maxGroups != null && maxGroups <= 0) ||
+        (groupIds.isNotEmpty &&
+            (maxGroups == null ||
+                maxGroups + 1 > maxRows ||
+                maxGroups + 1 > 1000))) {
       return null;
     }
 
@@ -318,6 +342,14 @@ final class _TransformQueryFolding {
         });
         continue;
       }
+      if (operation == 'sum' &&
+          sourceType == 'integer' &&
+          outputType == 'integer') {
+        // SQL Server's integer SUM width follows the underlying provider type.
+        // SchemaSnapshot currently exposes only logicalType, so integer
+        // overflow parity with AdvancedValueSemantics is not established.
+        return null;
+      }
       // SQL numeric SUM can overflow or change decimal precision differently
       // from the exact typed local accumulator. Keep those operations local.
       return null;
@@ -325,7 +357,59 @@ final class _TransformQueryFolding {
     return _FoldedGlobalAggregate(
       measures: List<Map<String, Object?>>.unmodifiable(measures),
       outputIds: List<String>.unmodifiable(outputIds),
+      groupIds: List<String>.unmodifiable(groupIds),
+      maxGroups: groupIds.isEmpty ? null : maxGroups,
     );
+  }
+
+  String _aggregateFallbackCode(TransformStep step, OperationContext context) {
+    final args = step.structuredArgs;
+    final keys = args['keyColumnIds'];
+    if (keys is ListTransformArgument && keys.values.isNotEmpty) {
+      final maxGroups = args['maxGroups'];
+      final groupLimit =
+          maxGroups is ScalarTransformArgument &&
+              maxGroups.value is IntegerValue
+          ? (maxGroups.value as IntegerValue).value
+          : null;
+      final pageBudget = context.budget?.maxRows ?? 1000;
+      if (groupLimit != null &&
+          (groupLimit + 1 > pageBudget || groupLimit + 1 > 1000)) {
+        return 'folding.groupLimitExceedsPageBudget';
+      }
+      // The typed sentinel path exists. Remaining failures here mean key or
+      // aggregate semantics did not fit its provider-independent subset.
+      return 'folding.groupAggregateSemanticsUnavailable';
+    }
+    final aggregates = args['aggregates'];
+    if (aggregates is ListTransformArgument &&
+        aggregates.values.any((raw) {
+          if (raw is! RecordTransformArgument) return false;
+          final operation = raw.fields['operation'];
+          final output = raw.fields['output'];
+          final type = output is RecordTransformArgument
+              ? _textField(output.fields['logicalType'])
+              : null;
+          return operation is ScalarTransformArgument &&
+              operation.value is TextValue &&
+              (operation.value as TextValue).value == 'sum' &&
+              (type == 'decimal' || type == 'integer');
+        })) {
+      final integerOutput = aggregates.values.any((raw) {
+        if (raw is! RecordTransformArgument) return false;
+        final operation = raw.fields['operation'];
+        final output = raw.fields['output'];
+        return operation is ScalarTransformArgument &&
+            operation.value is TextValue &&
+            (operation.value as TextValue).value == 'sum' &&
+            output is RecordTransformArgument &&
+            _textField(output.fields['logicalType']) == 'integer';
+      });
+      return integerOutput
+          ? 'folding.integerSumProviderWidthUnavailable'
+          : 'folding.decimalSumPrecisionScaleUnavailable';
+    }
+    return 'folding.unsupportedSemantics';
   }
 
   String? _textField(Object? value) =>
@@ -382,7 +466,12 @@ final class _FoldedGlobalAggregate {
   const _FoldedGlobalAggregate({
     required this.measures,
     required this.outputIds,
+    required this.groupIds,
+    required this.maxGroups,
   });
   final List<Map<String, Object?>> measures;
   final List<String> outputIds;
+  final List<String> groupIds;
+  final int? maxGroups;
+  int? get sentinelLimit => maxGroups == null ? 1 : maxGroups! + 1;
 }

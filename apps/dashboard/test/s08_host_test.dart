@@ -40,6 +40,7 @@ AuthenticatedW02Host _host(
   profiles: _UnusedProfiles(),
   vault: _UnusedVault(),
   authorizePrivacyWrite: (_, _) async => true,
+  authorizeApiPolicyWrite: (_, _) async => true,
   authorizeVisualAccess: ({
     required operation,
     required visualId,

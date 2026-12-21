@@ -44,6 +44,7 @@ void main() {
         context: context(),
       );
       expect(ref.rows, 2);
+      expect(db.records[ref.id]?.datasetRevision, 1);
       expect(await store.readRows(ref, context()).toList(), [
         {'name': 'first', 'amount': 2},
         {'name': 'second', 'amount': 3},
@@ -100,6 +101,46 @@ void main() {
       {'name': 'second', 'amount': 3},
     ]);
   });
+
+  test(
+    'persists a source owner authority and privacy evidence atomically',
+    () async {
+      final db = _DatasetDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final port = DriftLocalDatasetSqlPort(db);
+      final expected = LocalDatasetSourceAuthorityRecord(
+        projectId: 'project',
+        sourceId: 'source',
+        ownerPrincipalId: 'user',
+        ownerRoleId: 'analyst',
+        incarnationId: '0123456789abcdef0123456789abcdef',
+        privacyEvidenceId: 'abcdef0123456789abcdef0123456789',
+        revision: 1,
+        label: 'restricted',
+        purposeId: 'local-import',
+        audienceId: 'owner-only',
+      );
+
+      final stored = await port.transaction((transaction) async {
+        await transaction.ensureSchema();
+        final authority = transaction as LocalDatasetSourceAuthorityTransaction;
+        await authority.insertSourceAuthority(expected);
+        return authority.findSourceAuthority('project', 'source');
+      });
+
+      expect(stored, isA<LocalDatasetSourceAuthorityRecord>());
+      expect(stored!.projectId, expected.projectId);
+      expect(stored.sourceId, expected.sourceId);
+      expect(stored.ownerPrincipalId, expected.ownerPrincipalId);
+      expect(stored.ownerRoleId, expected.ownerRoleId);
+      expect(stored.incarnationId, expected.incarnationId);
+      expect(stored.privacyEvidenceId, expected.privacyEvidenceId);
+      expect(stored.revision, 1);
+      expect(stored.label, 'restricted');
+      expect(stored.purposeId, 'local-import');
+      expect(stored.audienceId, 'owner-only');
+    },
+  );
 
   test('refuses persistent dataset writes without a protected key', () async {
     final directory = await Directory.systemTemp.createTemp('dataset-key-test');
@@ -260,6 +301,7 @@ final class _MemoryTx implements LocalDatasetSqlTransaction {
       projectId: r.projectId,
       sourceId: r.sourceId,
       rowCount: rowCount,
+      datasetRevision: r.datasetRevision,
       createdAtUtc: r.createdAtUtc,
     );
   }

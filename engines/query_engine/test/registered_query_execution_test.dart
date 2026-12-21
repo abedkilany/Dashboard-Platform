@@ -1,6 +1,8 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/src/current_query_authority_resolver.dart';
+import 'package:dashboard_query_engine/src/project_query_plan_authorizer.dart';
 import 'package:dashboard_query_engine/src/provider_execute_frame_binder.dart';
+import 'package:dashboard_query_engine/src/query_plan_snapshot.dart';
 import 'package:dashboard_query_engine/src/registered_query_execution.dart';
 import 'package:dashboard_query_engine/src/registered_query_results.dart';
 import 'package:dashboard_query_engine/src/trusted_query_plan_registry.dart';
@@ -72,6 +74,209 @@ void main() {
       ],
     );
   });
+
+  test(
+    'refresh invalidates scoped cache and reads the provider again',
+    () async {
+      final fixture = await _Fixture.create();
+      final cache = _QueryExecutionCache(hit: _cachedQueryBatch());
+      final invalidated = <String>[];
+      final output = await fixture
+          .execution(
+            cache: cache,
+            onInvalidate: ({required binding, required context}) async {
+              invalidated.add(binding.generation.sourceId!);
+            },
+          )
+          .execute(
+            fixture.authorized,
+            fixture.context,
+            (page, context) async => EngineResult.success(page.ref),
+            forceRefresh: true,
+          )
+          .toList();
+
+      expect(output, hasLength(1));
+      expect(output.single, isA<EngineSuccess<QueryResultRef>>());
+      expect(invalidated, <String>['source-1']);
+      expect(cache.lookupCalls, 0);
+      expect(cache.storeCalls, 1);
+      expect(fixture.providerRequestIds, hasLength(1));
+      expect(cache.stored?.rows.single.single, const IntegerValue(1));
+    },
+  );
+
+  test('registered fresh route keeps bound-plan result registration', () async {
+    final fixture = await _Fixture.create();
+    final cache = _QueryExecutionCache(hit: _cachedQueryBatch());
+    final invalidated = <String>[];
+    final results = fixture.results(
+      cache: cache,
+      onInvalidate: ({required binding, required context}) async {
+        invalidated.add(binding.generation.sourceId!);
+      },
+    );
+
+    final output = await results
+        .executeFreshWithProvenance(fixture.authorized, fixture.context)
+        .toList();
+
+    expect(output, hasLength(1));
+    expect(output.single, isA<EngineSuccess<QueryResultRef>>());
+    expect(invalidated, <String>['source-1']);
+    expect(cache.lookupCalls, 0);
+    expect(fixture.providerRequestIds, hasLength(1));
+  });
+
+  test(
+    'folded group overflow sentinel fails before any result registration',
+    () async {
+      final fixture = await _Fixture.create();
+      fixture.providerRowCount = 2;
+      fixture.providerProjectionOverride = const ['column-1', 'group-count'];
+      final plan = QueryPlan(
+        sourceScopes: const ['source-1'],
+        ast: RelationalQueryAst(
+          schemaVersion: 2,
+          fields: const {
+            'op': 'aggregate',
+            'input': {'op': 'scan', 'tableId': 'table-1'},
+            'groups': ['column-1'],
+            'measures': [
+              {'fn': 'countRows', 'alias': 'group-count'},
+            ],
+            'maxGroups': 1,
+          },
+        ),
+        parameterValues: const [],
+        projection: const ['column-1', 'group-count'],
+        filters: const [],
+        aggregates: const [],
+        order: const [],
+        limit: 2,
+        securityScope: const SecurityScope(
+          principalId: 'principal-1',
+          roleId: 'role-1',
+        ),
+        revision: 8,
+      );
+      final current = await fixture.authorityResolver.authorizeAndResolve(
+        session: fixture.session,
+        generation: fixture.generation,
+        databaseId: fixture.databaseId,
+        tableIds: const ['table-1'],
+        scopes: fixture.scopes,
+        context: fixture.context,
+      );
+      expect(current, isA<EngineSuccess<CurrentQueryAuthority>>());
+      final issued = await fixture.planRegistry.issueBound(
+        proposed: plan,
+        session: fixture.session,
+        generation: fixture.generation,
+        databaseId: fixture.databaseId,
+        tableIds: const ['table-1'],
+        page: const PageRequest(limit: 2),
+        authority: (current as EngineSuccess<CurrentQueryAuthority>).value,
+        authorityResolver: fixture.authorityResolver,
+        context: fixture.context,
+        foldedGroupOverflowGuard: const FoldedGroupOverflowGuard(maxGroups: 1),
+      );
+      expect(issued, isA<EngineSuccess<AuthorizedPlan>>());
+      final result = await fixture
+          .results()
+          .executeWithProvenance(
+            (issued as EngineSuccess<AuthorizedPlan>).value,
+            fixture.context,
+          )
+          .first;
+      expect(result, isA<EngineFailed<QueryResultRef>>());
+      expect(
+        (result as EngineFailed<QueryResultRef>).failure.code,
+        'query.folded_group_limit_exceeded',
+      );
+    },
+  );
+
+  test(
+    'global count and integer extrema use the secure aggregate issuer',
+    () async {
+      final fixture = await _Fixture.create();
+      final safePlan = _globalAggregatePlan(<Map<String, Object?>>[
+        const <String, Object?>{'fn': 'countRows', 'alias': 'rows-count'},
+        const <String, Object?>{
+          'fn': 'count',
+          'columnId': 'column-1',
+          'alias': 'values-count',
+        },
+        const <String, Object?>{
+          'fn': 'min',
+          'columnId': 'column-1',
+          'alias': 'minimum-id',
+        },
+        const <String, Object?>{
+          'fn': 'max',
+          'columnId': 'column-1',
+          'alias': 'maximum-id',
+        },
+      ]);
+      final authorizer = SingleTableQueryAuthorizer(
+        registry: fixture.planRegistry,
+        authorityResolver: fixture.authorityResolver,
+      );
+      final safe = await authorizer.issueGlobalAggregate(
+        plan: safePlan,
+        session: fixture.session,
+        generation: fixture.generation,
+        databaseId: fixture.databaseId,
+        tableId: 'table-1',
+        page: const PageRequest(limit: 1),
+        context: fixture.context,
+      );
+      expect(safe, isA<EngineSuccess<AuthorizedPlan>>());
+
+      final unsafe = await authorizer.issueGlobalAggregate(
+        plan: _globalAggregatePlan(<Map<String, Object?>>[
+          const <String, Object?>{
+            'fn': 'sum',
+            'columnId': 'column-1',
+            'alias': 'sum-id',
+          },
+        ]),
+        session: fixture.session,
+        generation: fixture.generation,
+        databaseId: fixture.databaseId,
+        tableId: 'table-1',
+        page: const PageRequest(limit: 1),
+        context: fixture.context,
+      );
+      expect(unsafe, isA<EngineFailed<AuthorizedPlan>>());
+    },
+  );
+
+  test(
+    'refresh fails closed when a configured cache cannot be invalidated',
+    () async {
+      final fixture = await _Fixture.create();
+      final cache = _QueryExecutionCache(hit: _cachedQueryBatch());
+      final output = await fixture
+          .execution(cache: cache)
+          .execute(
+            fixture.authorized,
+            fixture.context,
+            (page, context) async => EngineResult.success(page.ref),
+            forceRefresh: true,
+          )
+          .toList();
+
+      expect(output.single, isA<EngineFailed<QueryResultRef>>());
+      expect(
+        (output.single as EngineFailed<QueryResultRef>).failure.code,
+        'query.refresh_invalidation_unavailable',
+      );
+      expect(cache.lookupCalls, 0);
+      expect(fixture.providerRequestIds, isEmpty);
+    },
+  );
 
   test(
     'keeps the cache-hit lease published after a first-page consumer stops',
@@ -504,6 +709,8 @@ final class _Fixture {
     ),
   ];
   final _Authorization authorization = _Authorization();
+  int? providerRowCount;
+  List<String>? providerProjectionOverride;
   bool changePrivacyDuringProviderCall = false;
   bool revokePermissionDuringProviderCall = false;
   bool providerFailure = false;
@@ -543,7 +750,10 @@ final class _Fixture {
         ),
       );
 
-  RegisteredQueryExecution execution({RegisteredQueryExecutionCache? cache}) {
+  RegisteredQueryExecution execution({
+    RegisteredQueryExecutionCache? cache,
+    InvalidateRegisteredQueryCache? onInvalidate,
+  }) {
     final binder = ProviderExecuteFrameBinder(
       resolveBinding: (plan, context) => planRegistry.resolveExecutionBinding(
         authorized: plan,
@@ -592,10 +802,19 @@ final class _Fixture {
         yield EngineResult.success(
           QueryBatch(
             columns: [
-              QueryColumn(id: 'column-1', name: 'Id', logicalType: 'integer'),
+              for (final id in providerProjectionOverride ?? const ['column-1'])
+                QueryColumn(id: id, name: id, logicalType: 'integer'),
             ],
             rows: [
-              [IntegerValue(page.cursor == null ? 1 : 2)],
+              for (var index = 0; index < (providerRowCount ?? 1); index++)
+                [
+                  for (
+                    var column = 0;
+                    column < (providerProjectionOverride?.length ?? 1);
+                    column++
+                  )
+                    IntegerValue(page.cursor == null ? index + 1 : 2),
+                ],
             ],
             continuation: multiplePages && page.cursor == null
                 ? 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
@@ -606,12 +825,44 @@ final class _Fixture {
         );
       },
       cache: cache,
+      invalidateCache: onInvalidate,
     );
   }
 
-  RegisteredQueryResults results({RegisteredQueryExecutionCache? cache}) =>
-      RegisteredQueryResults(execution: execution(cache: cache));
+  RegisteredQueryResults results({
+    RegisteredQueryExecutionCache? cache,
+    InvalidateRegisteredQueryCache? onInvalidate,
+  }) => RegisteredQueryResults(
+    execution: execution(cache: cache, onInvalidate: onInvalidate),
+  );
 }
+
+QueryPlan _globalAggregatePlan(List<Map<String, Object?>> measures) =>
+    QueryPlan(
+      sourceScopes: const ['source-1'],
+      ast: RelationalQueryAst(
+        schemaVersion: 2,
+        fields: <String, Object?>{
+          'op': 'aggregate',
+          'input': const <String, Object?>{'op': 'scan', 'tableId': 'table-1'},
+          'groups': const <String>[],
+          'measures': measures,
+        },
+      ),
+      parameterValues: const [],
+      projection: <String>[
+        for (final measure in measures) measure['alias']! as String,
+      ],
+      filters: const [],
+      aggregates: const [],
+      order: const [],
+      limit: 1,
+      securityScope: const SecurityScope(
+        principalId: 'principal-1',
+        roleId: 'role-1',
+      ),
+      revision: 8,
+    );
 
 QueryBatch _cachedQueryBatch() => QueryBatch(
   columns: const [

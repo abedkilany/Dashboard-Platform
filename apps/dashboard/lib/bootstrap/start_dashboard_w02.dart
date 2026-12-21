@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dashboard_connector_sql_server/sql_server.dart';
+import 'package:dashboard_connector_web_api/web_api.dart'
+    show AuthorizeApiPolicyWrite;
 import 'package:dashboard_permission_engine/permission_engine.dart';
 import 'package:dashboard_security_engine/security_engine.dart';
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
@@ -10,7 +12,12 @@ import 'package:material_ui/material_ui.dart';
 import 'dashboard_w02_app.dart';
 import 'local_import_registration.dart';
 import 'local_import_workspace.dart';
+import 'native_local_import.dart';
+import 'project_source_workspace.dart';
 import 'project_visual_loader.dart';
+import 'source_privacy_router.dart';
+import 'sources/project_source_bundle.dart';
+import 'sources/project_sql_server_session_pool.dart';
 import 'sql_server_w02_composition.dart';
 
 typedef RequestSqlServerTlsConsent =
@@ -43,6 +50,7 @@ Future<void> startDashboardW02({
   required ConnectionProfilePort profiles,
   required CredentialVaultPort vault,
   required AuthorizePrivacyPolicyWrite authorizePrivacyWrite,
+  required AuthorizeApiPolicyWrite authorizeApiPolicyWrite,
   AuthorizeProjectPermissionPolicyWrite? authorizePermissionPolicyWrite,
   required AuthorizeVisualSpecAccess authorizeVisualAccess,
   RequestSqlServerTlsConsent? requestSqlServerTlsConsent,
@@ -83,40 +91,144 @@ Future<void> startDashboardW02({
           ownerContext: context,
           newContext: newContext,
         );
+  SqlServerW02Runtime? sql;
+  var importedResultRegistrationAvailable = false;
   final localWorkspace = importService == null
       ? null
       : LocalImportWorkspace(
           localImport: importService,
-          newContext: newContext,
+          newContext: () =>
+              _singleSourceContext(newContext(), localImport!.sourceId),
+          registerDataset: (datasetId, operation) async {
+            final runtime = sql;
+            if (runtime == null) {
+              return const EngineResult.failure(
+                EngineFailure(
+                  code: 'query.imported_source_unavailable',
+                  message: 'Current imported source query is unavailable.',
+                ),
+              );
+            }
+            return runtime.registerImportedDataset(datasetId, operation);
+          },
+          releaseRegisteredResult: (ref, operation) async {
+            final runtime = sql;
+            if (runtime != null) {
+              await runtime.results.releaseResult(ref, operation);
+            }
+          },
+          canRegisterDataset: () => importedResultRegistrationAvailable,
         );
+  final profilePrivacy = ProjectSourcePrivacyAuthority(
+    storage: storage,
+    profiles: profiles,
+    authorizeWrite: authorizePrivacyWrite,
+  );
+  final privacy = ProjectSourcePrivacyRouter(
+    profiles: profilePrivacy,
+    localImports: importService,
+  );
+  final localDatasetAuthority = importService == null
+      ? null
+      : NativeImportedDatasetAuthority(importService);
+  final sourceBundle = ProjectSourceBundle.compose(
+    storage: storage,
+    profiles: profiles,
+    vault: vault,
+    privacy: privacy,
+    authorizeRelationalSnapshot:
+        (generation, credential, schema, table, projection, operation) async {
+          if (!_exactSourceScope(generation, operation)) return false;
+          final profile = await _currentProfile(
+            profiles,
+            generation,
+            operation,
+          );
+          return profile != null &&
+              profile.providerId != 'sql_server' &&
+              profile.providerId != 'sqlite' &&
+              profile.providerId != 'web_api' &&
+              profile.credential?.id == credential.id &&
+              credential.providerId == profile.providerId;
+        },
+    authorizeRelationalCatalog: (generation, schema, operation) async {
+      if (!_exactSourceScope(generation, operation)) return false;
+      final profile = await _currentProfile(profiles, generation, operation);
+      return profile != null &&
+          const {
+            'postgresql',
+            'mysql',
+            'mariadb',
+            'oracle',
+          }.contains(profile.providerId) &&
+          profile.credential?.id.isNotEmpty == true;
+    },
+    relationalHostExecutablePath: File(hostExecutablePath).absolute.uri
+        .resolve('RelationalSnapshotHost.exe')
+        .toFilePath(),
+    authorizeApiPolicyWrite: authorizeApiPolicyWrite,
+    authorizeApiCredential: (credential, generation, operation) async {
+      if (!_exactSourceScope(generation, operation)) return false;
+      final profile = await _currentProfile(profiles, generation, operation);
+      if (profile == null ||
+          profile.providerId != 'web_api' ||
+          profile.credential?.id != credential.id ||
+          credential.providerId != 'web_api') {
+        return false;
+      }
+      SecretMaterial? material;
+      try {
+        material = await vault.read(credential, operation);
+        operation.checkActive();
+        return material != null;
+      } on Object {
+        return false;
+      } finally {
+        material?.dispose();
+      }
+    },
+    authorizeSqliteSnapshot: (generation, table, projection, operation) async {
+      if (!_exactSourceScope(generation, operation)) return false;
+      final profile = await _currentProfile(profiles, generation, operation);
+      return profile != null &&
+          profile.providerId == 'sqlite' &&
+          profile.credential == null &&
+          (table == null || table.isNotEmpty) &&
+          projection.every((column) => column.isNotEmpty);
+    },
+  );
   var handedOff = false;
   SecretMaterial? secret;
   SessionRef? session;
-  SqlServerW02Runtime? sql;
+  ProjectSqlServerSessionPool? sqlPool;
   try {
     if (profileId == null) {
-      if (localWorkspace == null ||
-          context.projectId?.isNotEmpty != true ||
+      if (context.projectId?.isNotEmpty != true ||
           context.principalId?.isNotEmpty != true ||
-          context.roleId?.isNotEmpty != true ||
-          !context.sourceScope.contains(localImport!.sourceId)) {
-        throw StateError('Current local source is unavailable.');
+          context.roleId?.isNotEmpty != true) {
+        throw StateError('Current project source context is unavailable.');
       }
       checkCurrentContext();
       runApp(
         _W02ResourceOwner(
           close: () async {
             try {
-              await importService!.close();
+              await importService?.close();
             } finally {
-              await closeOwnedHostResources?.call();
+              try {
+                sourceBundle.close();
+              } finally {
+                await closeOwnedHostResources?.call();
+              }
             }
           },
           child: MaterialApp(
             title: 'Dashboard',
-            home: Scaffold(
-              appBar: AppBar(title: const Text('Import local data')),
-              body: localWorkspace,
+            home: ProjectSourceWorkspace(
+              registry: sourceBundle.registry,
+              apiRoutes: sourceBundle.apiRoutes,
+              newContext: newContext,
+              localImport: localWorkspace,
             ),
           ),
         ),
@@ -125,6 +237,39 @@ Future<void> startDashboardW02({
       return;
     }
 
+    final profile = await profiles.getById(profileId, context);
+    checkCurrentContext();
+    if (profile == null || profile.projectId != context.projectId) {
+      throw StateError('Current connection profile is unavailable.');
+    }
+    if (profile.providerId != 'sql_server') {
+      runApp(
+        _W02ResourceOwner(
+          close: () async {
+            try {
+              await importService?.close();
+            } finally {
+              try {
+                sourceBundle.close();
+              } finally {
+                await closeOwnedHostResources?.call();
+              }
+            }
+          },
+          child: MaterialApp(
+            title: 'Dashboard',
+            home: ProjectSourceWorkspace(
+              registry: sourceBundle.registry,
+              apiRoutes: sourceBundle.apiRoutes,
+              newContext: newContext,
+              localImport: localWorkspace,
+            ),
+          ),
+        ),
+      );
+      handedOff = true;
+      return;
+    }
     final runtime = sql = SqlServerW02Composition.composeProject(
       storage: storage,
       profiles: profiles,
@@ -134,12 +279,14 @@ Future<void> startDashboardW02({
       authorizeVisualAccess: authorizeVisualAccess,
       hostExecutablePath: hostExecutablePath,
       appPrivateDataDirectory: appPrivateDataDirectory,
+      sourceBundle: sourceBundle,
+      projectPrivacyAuthority: privacy,
+      importedDatasetAuthority: localDatasetAuthority,
+      readImportedDataset: localDatasetAuthority?.readDataset,
+      localPermissionAuthority: localDatasetAuthority,
     );
-    final profile = await profiles.getById(profileId, context);
-    checkCurrentContext();
-    if (profile == null || profile.projectId != context.projectId) {
-      throw StateError('Current connection profile is unavailable.');
-    }
+    importedResultRegistrationAvailable =
+        runtime.importedDatasetExecution != null;
     if (requestSqlServerTlsConsent != null) {
       final consent = await requestSqlServerTlsConsent(profile, context);
       checkCurrentContext();
@@ -168,6 +315,20 @@ Future<void> startDashboardW02({
         !context.sourceScope.contains(generation.sourceId)) {
       throw StateError('Current source generation is unavailable.');
     }
+    sqlPool = ProjectSqlServerSessionPool(
+      lifecycle: RuntimeProjectSqlServerSessionLifecycle(runtime),
+      profiles: profiles,
+      vault: vault,
+      requestTlsConsent: requestSqlServerTlsConsent,
+      initial: ProjectSqlServerBinding(
+        profile: profile,
+        principalId: context.principalId!,
+        roleId: context.roleId,
+        sourceId: generation.sourceId!,
+        generation: generation,
+        session: ownedSession,
+      ),
+    );
     checkCurrentContext();
     final loadVisual = visualId == null
         ? null
@@ -195,18 +356,23 @@ Future<void> startDashboardW02({
       _W02ResourceOwner(
         close: () async {
           try {
-            await _closeSql(runtime, ownedSession, newContext);
+            await sqlPool!.closeAll(newContext);
           } finally {
             try {
               await importService?.close();
             } finally {
-              await closeOwnedHostResources?.call();
+              try {
+                sourceBundle.close();
+              } finally {
+                await closeOwnedHostResources?.call();
+              }
             }
           }
         },
         child: DashboardW02App(
           runtime: runtime,
           session: ownedSession,
+          sourceBundle: runtime.sourceBundle,
           generation: generation,
           profileId: profileId,
           visualId: visualId,
@@ -214,6 +380,7 @@ Future<void> startDashboardW02({
           localImport: localWorkspace,
           loadVisual: loadVisual,
           resolveTransformInputs: transformResolver,
+          sqlServerPool: sqlPool,
         ),
       ),
     );
@@ -222,12 +389,20 @@ Future<void> startDashboardW02({
     secret?.dispose();
     if (!handedOff) {
       try {
-        if (session != null) await _closeSql(sql!, session, newContext);
+        if (sqlPool != null) {
+          await sqlPool.closeAll(newContext);
+        } else if (session != null) {
+          await _closeSql(sql!, session, newContext);
+        }
       } finally {
         try {
           await importService?.close();
         } finally {
-          await closeOwnedHostResources?.call();
+          try {
+            sourceBundle.close();
+          } finally {
+            await closeOwnedHostResources?.call();
+          }
         }
       }
     }
@@ -240,6 +415,58 @@ Future<bool> _denyPermissionPolicyWrite({
   required RequiredScope scope,
   required OperationContext context,
 }) async => false;
+
+bool _exactSourceScope(
+  SourceGenerationStamp generation,
+  OperationContext context,
+) =>
+    generation.sourceId != null &&
+    context.projectId == generation.projectId &&
+    context.principalId?.isNotEmpty == true &&
+    context.roleId?.isNotEmpty == true &&
+    context.sourceScope.length == 1 &&
+    context.sourceScope.single == generation.sourceId;
+
+Future<ConnectionProfile?> _currentProfile(
+  ConnectionProfilePort profiles,
+  SourceGenerationStamp generation,
+  OperationContext context,
+) async {
+  context.checkActive();
+  if (!_exactSourceScope(generation, context)) return null;
+  final profile = await profiles.getById(generation.profileId, context);
+  context.checkActive();
+  if (profile == null ||
+      profile.id != generation.profileId ||
+      profile.projectId != generation.projectId ||
+      profile.incarnationId != generation.incarnationId ||
+      profile.revision != generation.profileRevision) {
+    return null;
+  }
+  return profile;
+}
+
+OperationContext _singleSourceContext(
+  OperationContext context,
+  String sourceId,
+) {
+  context.checkActive();
+  if (sourceId.isEmpty || !context.sourceScope.contains(sourceId)) {
+    throw StateError('Selected source is outside the authenticated scope.');
+  }
+  return OperationContext(
+    correlationId: context.correlationId,
+    requestId: context.requestId,
+    cancellation: context.cancellation,
+    deadline: context.deadline,
+    projectId: context.projectId,
+    principalId: context.principalId,
+    roleId: context.roleId,
+    sourceScope: <String>[sourceId],
+    budget: context.budget,
+    modelRevision: context.modelRevision,
+  );
+}
 
 Future<void> _closeSql(
   SqlServerW02Runtime runtime,

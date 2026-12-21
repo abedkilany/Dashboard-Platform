@@ -34,7 +34,12 @@ final class RegisteredQueryLineage {
       final result = await resolveCurrent(reference, context);
       if (result is! EngineSuccess<ResultPageLease>) return null;
       final parent = result.value;
-      if (parent.intent != ResultReadIntent.query ||
+      if ((parent.intent != ResultReadIntent.query &&
+              parent.intent != ResultReadIntent.importData) ||
+          (parent.intent == ResultReadIntent.importData &&
+              (parent.parentResults.isNotEmpty ||
+                  parent.queryPlanIdentity != null ||
+                  parent.transformPlanIdentity != null)) ||
           parent.projectId != child.projectId ||
           parent.principalId != child.principalId ||
           parent.roleId != child.roleId ||

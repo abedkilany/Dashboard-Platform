@@ -1,7 +1,8 @@
-import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_connection_engine/src/modes/query_mode_policy.dart';
 import 'package:dashboard_query_engine/src/authorized_derived_result_evaluator.dart';
 import 'package:dashboard_query_engine/src/current_transform_pipeline_resolver.dart';
 import 'package:dashboard_query_engine/src/registered_query_lineage.dart';
+import 'package:dashboard_security_engine/security_engine.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -232,6 +233,147 @@ void main() {
     },
   );
 
+  test('composite privacy denial prevents every input read', () async {
+    final stored = StoredTransformPipeline(
+      projectId: 'project-1',
+      pipelineId: 'pipeline-1',
+      projectRevision: 3,
+      plan: TransformPlan(
+        schemaVersion: 2,
+        revision: 1,
+        declaredInputs: const <String>['source-1', 'source-2'],
+        steps: const <TransformStep>[],
+      ),
+    );
+    final first = _inputLease();
+    final second = _inputLeaseForSecondSource();
+    final results = _Results()
+      ..lease = first
+      ..additionalLeases[second.ref.value] = second;
+    final transformation = _Transformation();
+    final authority = _compositeAuthority([
+      first,
+      second,
+    ], denyPrivacySource: 'source-2');
+    final evaluator = AuthorizedDerivedResultEvaluator(
+      pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+        repository: _Repository(stored),
+      ),
+      transformation: transformation,
+      compositeModePolicy: const QueryModePolicy(),
+      permissionAuthorization: authority.permissions,
+      sourcePrivacyPolicy: SourcePrivacyPolicy(authority.privacy),
+    );
+
+    final result = await evaluator.deriveAuthorized(
+      identity: stored.identity,
+      callerPlan: stored.plan,
+      declaredInputs: <String, List<ResultPageLease>>{
+        'source-1': <ResultPageLease>[first],
+        'source-2': <ResultPageLease>[second],
+      },
+      results: results,
+      context: _compositeContext(),
+    );
+
+    expect(result, isA<EngineFailed<DerivedResultDraft>>());
+    expect(
+      (result as EngineFailed<DerivedResultDraft>).failure.code,
+      'result.derived_materialization_denied',
+    );
+    expect(results.resolveCalls, 0);
+    expect(transformation.lastInput, isNull);
+  });
+
+  test('composite grant denial prevents every input read', () async {
+    final stored = StoredTransformPipeline(
+      projectId: 'project-1',
+      pipelineId: 'pipeline-1',
+      projectRevision: 3,
+      plan: _compositePlan(),
+    );
+    final first = _inputLease();
+    final second = _inputLeaseForSecondSource();
+    final results = _Results()
+      ..lease = first
+      ..additionalLeases[second.ref.value] = second;
+    final authority = _compositeAuthority([
+      first,
+      second,
+    ], denyGrantSource: 'source-2');
+    final evaluator = AuthorizedDerivedResultEvaluator(
+      pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+        repository: _Repository(stored),
+      ),
+      transformation: _Transformation(),
+      compositeModePolicy: const QueryModePolicy(),
+      permissionAuthorization: authority.permissions,
+      sourcePrivacyPolicy: SourcePrivacyPolicy(authority.privacy),
+    );
+
+    final result = await evaluator.deriveAuthorized(
+      identity: stored.identity,
+      callerPlan: stored.plan,
+      declaredInputs: <String, List<ResultPageLease>>{
+        'source-1': <ResultPageLease>[first],
+        'source-2': <ResultPageLease>[second],
+      },
+      results: results,
+      context: _compositeContext(),
+    );
+
+    expect(result, isA<EngineFailed<DerivedResultDraft>>());
+    expect(results.resolveCalls, 0);
+  });
+
+  test(
+    'composes current Import and DirectQuery leaves after privacy approval',
+    () async {
+      final stored = StoredTransformPipeline(
+        projectId: 'project-1',
+        pipelineId: 'pipeline-1',
+        projectRevision: 3,
+        plan: _compositePlan(),
+      );
+      final imported = _inputLeaseForSecondSource();
+      final direct = _inputLease();
+      final results = _Results()
+        ..lease = imported
+        ..additionalLeases[direct.ref.value] = direct;
+      final transformation = _Transformation();
+      final authority = _compositeAuthority([direct, imported]);
+      final evaluator = AuthorizedDerivedResultEvaluator(
+        pipelineResolver: RepositoryCurrentTransformPipelineResolver(
+          repository: _Repository(stored),
+        ),
+        transformation: transformation,
+        compositeModePolicy: const QueryModePolicy(),
+        permissionAuthorization: authority.permissions,
+        sourcePrivacyPolicy: SourcePrivacyPolicy(authority.privacy),
+        authorizeMaterialization: (schemas, context) async =>
+            EngineResult<void>.success(null),
+      );
+
+      final result = await evaluator.deriveAuthorized(
+        identity: stored.identity,
+        callerPlan: stored.plan,
+        declaredInputs: <String, List<ResultPageLease>>{
+          'source-1': <ResultPageLease>[direct],
+          'source-2': <ResultPageLease>[imported],
+        },
+        results: results,
+        context: _compositeContext(),
+      );
+
+      expect(result, isA<EngineSuccess<DerivedResultDraft>>());
+      expect(transformation.lastInputs?.keys, <String>['source-1', 'source-2']);
+      expect(
+        (result as EngineSuccess<DerivedResultDraft>).value.parents,
+        <QueryResultRef>[direct.ref, imported.ref],
+      );
+    },
+  );
+
   test(
     'combines a complete provider cursor chain before D04 evaluation',
     () async {
@@ -293,6 +435,13 @@ TransformPlan _plan({required String operator, int revision = 1}) =>
       ],
     );
 
+TransformPlan _compositePlan() => TransformPlan(
+  schemaVersion: 2,
+  revision: 1,
+  declaredInputs: const <String>['source-1', 'source-2'],
+  steps: const <TransformStep>[],
+);
+
 OperationContext _context() => OperationContext(
   correlationId: 'derive',
   cancellation: CancellationToken(),
@@ -300,6 +449,16 @@ OperationContext _context() => OperationContext(
   projectId: 'project-1',
   principalId: 'principal-1',
   sourceScope: const ['source-1'],
+  modelRevision: 1,
+);
+
+OperationContext _compositeContext() => OperationContext(
+  correlationId: 'derive-composite',
+  cancellation: CancellationToken(),
+  deadline: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+  projectId: 'project-1',
+  principalId: 'principal-1',
+  sourceScope: const <String>['source-1', 'source-2'],
   modelRevision: 1,
 );
 
@@ -391,6 +550,7 @@ final class _Results implements ErrorAwareQueryResultsPort {
 final class _Transformation implements ErrorAwareTransformationPort {
   void Function()? onEvaluate;
   ErrorAwareResultPage? lastInput;
+  Map<String, ErrorAwareResultPage>? lastInputs;
   ErrorAwareResultPage? output;
   @override
   Stream<EngineResult<ErrorAwareResultPage>> evaluateErrorAware(
@@ -399,7 +559,8 @@ final class _Transformation implements ErrorAwareTransformationPort {
     OperationContext context,
   ) async* {
     onEvaluate?.call();
-    lastInput = declaredInputs.values.single;
+    lastInputs = declaredInputs;
+    lastInput = declaredInputs.values.first;
     yield EngineResult.success(output ?? lastInput!);
   }
 }
@@ -495,5 +656,164 @@ ResultPageLease _nextInputLease(ResultPageLease first) {
     pageOrdinal: 1,
     requestedCursor: previous.continuation,
     queryPlanIdentity: first.queryPlanIdentity,
+  );
+}
+
+ResultPageLease _inputLeaseForSecondSource() {
+  const generation = SourceGenerationStamp(
+    projectId: 'project-1',
+    profileId: 'profile-2',
+    incarnationId: 'fedcba9876543210fedcba9876543210',
+    profileRevision: 1,
+    sourceId: 'source-2',
+  );
+  final privacy = SourcePrivacyStamp(
+    generation: generation,
+    label: SourcePrivacyLabel.internal,
+    policyRevision: 1,
+    labelRevision: 1,
+    purposeId: 'dashboard',
+    audienceId: 'analyst',
+    evidenceId: 'evidence-2',
+  );
+  return ResultPageLease(
+    ref: QueryResultRef('opaque_result_reference_002'),
+    requestId: 'request-2',
+    projectId: 'project-1',
+    principalId: 'principal-1',
+    roleId: null,
+    modelRevision: 1,
+    intent: ResultReadIntent.importData,
+    schemas: <ResultSchemaProvenance>[
+      ResultSchemaProvenance(
+        session: const SessionRef('opaque_session_reference_002'),
+        generation: generation,
+        databaseId: 'database-2',
+        schemaRevision: 1,
+        schemaFingerprint: 'fingerprint-2',
+        privacy: privacy,
+        grants: <PermissionGrantRef>[
+          PermissionGrantRef('opaque_grant_reference_002'),
+        ],
+      ),
+    ],
+    authorizedColumnIds: const <String>{'column-1'},
+    parentResults: const <QueryResultRef>[],
+    page: ErrorAwareResultPage(
+      maskedBatch: QueryBatch(
+        columns: const <QueryColumn>[
+          QueryColumn(id: 'column-1', name: 'Value', logicalType: 'text'),
+        ],
+        rows: const <List<TypedValue>>[
+          <TypedValue>[TextValue('ok')],
+        ],
+        partial: false,
+      ),
+      issues: const <ResultCellIssue>[],
+    ),
+    expiresAt: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+    executionId: 'execution-identifier-002',
+  );
+}
+
+_CompositeAuthority _compositeAuthority(
+  List<ResultPageLease> pages, {
+  String? denyGrantSource,
+  String? denyPrivacySource,
+}) {
+  final grants = <String, PermissionGrantSnapshot>{};
+  final privacy = <String, SourcePrivacyStamp>{};
+  for (final page in pages) {
+    for (final schema in page.schemas) {
+      final source = schema.generation.sourceId!;
+      privacy[source] = schema.privacy;
+      final operation = page.intent == ResultReadIntent.importData
+          ? ReadPermissionOperations.importRead
+          : ReadPermissionOperations.queryRead;
+      for (final ref in schema.grants) {
+        grants[ref.value] = PermissionGrantSnapshot(
+          ref: ref,
+          session: schema.session,
+          generation: schema.generation,
+          principalId: page.principalId,
+          roleId: page.roleId,
+          scope: RequiredScope(
+            schemaVersion: 1,
+            resource: SecurityResource(
+              kind: ReadPermissionOperations.tableResource,
+              id: 'table-$source',
+            ),
+            operations: <String>[operation],
+          ),
+          policyRevision: 1,
+          grantRevision: 1,
+          checkedAt: DateTime.now().toUtc(),
+          expiresAt: DateTime.now().toUtc().add(const Duration(seconds: 20)),
+        );
+      }
+    }
+  }
+  return _CompositeAuthority(
+    permissions: _CompositePermissions(grants, denyGrantSource),
+    privacy: _CompositePrivacy(privacy, denyPrivacySource),
+  );
+}
+
+final class _CompositeAuthority {
+  const _CompositeAuthority({required this.permissions, required this.privacy});
+  final _CompositePermissions permissions;
+  final _CompositePrivacy privacy;
+}
+
+final class _CompositePermissions implements PermissionAuthorizationPort {
+  _CompositePermissions(this.grants, this.denySource);
+  final Map<String, PermissionGrantSnapshot> grants;
+  final String? denySource;
+
+  @override
+  Future<EngineResult<PermissionGrantRef>> authorizeRead(
+    SessionRef session,
+    RequiredScope scope,
+    OperationContext context,
+  ) async => const EngineResult.failure(
+    EngineFailure(code: 'unused', message: 'unused'),
+  );
+
+  @override
+  Future<EngineResult<PermissionGrantSnapshot>> resolveCurrentGrant(
+    PermissionGrantRef grant,
+    OperationContext context,
+  ) async {
+    final snapshot = grants[grant.value];
+    if (snapshot == null || snapshot.generation.sourceId == denySource) {
+      return const EngineResult.failure(
+        EngineFailure(code: 'grant.denied', message: 'Denied.'),
+      );
+    }
+    return EngineResult.success(snapshot);
+  }
+}
+
+final class _CompositePrivacy implements SourcePrivacyAuthority {
+  const _CompositePrivacy(this.stamps, this.denySource);
+  final Map<String, SourcePrivacyStamp> stamps;
+  final String? denySource;
+
+  @override
+  Future<SourcePrivacyStamp?> resolveCurrent(
+    SourceGenerationStamp generation,
+    OperationContext context,
+  ) async => stamps[generation.sourceId];
+
+  @override
+  Future<SourcePrivacyAuthorization> authorizeMaterialization(
+    SourcePrivacyStamp stamp,
+    OperationContext context,
+  ) async => SourcePrivacyAuthorization(
+    state: stamp.generation.sourceId == denySource
+        ? SourcePrivacyAuthorizationState.denied
+        : SourcePrivacyAuthorizationState.granted,
+    evidenceId: stamp.evidenceId,
+    policyRevision: stamp.policyRevision,
   );
 }

@@ -42,6 +42,11 @@ typedef RecordQueryExecutionDiagnostic = Future<void> Function({
   required OperationContext context,
 });
 
+typedef InvalidateRegisteredQueryCache = Future<void> Function({
+  required RegisteredQueryExecutionBinding binding,
+  required OperationContext context,
+});
+
 /// Optional read-through cache boundary for one complete single-page query.
 /// Implementations must key every security and data identity component and
 /// reauthorize on both lookup and insertion. The executor never trusts a
@@ -68,6 +73,7 @@ final class RegisteredQueryExecution {
     required this.resolveFrame,
     required this.executeProviderPage,
     this.cache,
+    this.invalidateCache,
     this.recordDiagnostic,
     this.maxPageBytes = 1024 * 1024,
   }) {
@@ -81,6 +87,11 @@ final class RegisteredQueryExecution {
   final ResolveProviderExecuteFrame resolveFrame;
   final ExecuteProviderPage executeProviderPage;
   final RegisteredQueryExecutionCache? cache;
+
+  /// Refresh uses this authority-scoped invalidation before provider I/O.
+  /// When a cache is configured, a refresh fails closed if invalidation is
+  /// not wired; otherwise an older value could be served after refresh fails.
+  final InvalidateRegisteredQueryCache? invalidateCache;
   final RecordQueryExecutionDiagnostic? recordDiagnostic;
   final int maxPageBytes;
   final Random _random = Random.secure();
@@ -92,6 +103,7 @@ final class RegisteredQueryExecution {
     OperationContext parentContext,
     RegisterCurrentQueryPage registerPage, {
     RevokeCurrentQueryPage? revokePage,
+    bool forceRefresh = false,
   }) async* {
     final stopwatch = Stopwatch();
     var succeeded = false;
@@ -134,7 +146,21 @@ final class RegisteredQueryExecution {
 
       stopwatch.start();
       final queryCache = cache;
-      if (queryCache != null) {
+      if (forceRefresh && queryCache != null) {
+        final invalidate = invalidateCache;
+        if (invalidate == null) {
+          yield _denied('query.refresh_invalidation_unavailable');
+          return;
+        }
+        await invalidate(binding: binding, context: parentContext);
+        final current = await _reauthorize(binding, parentContext);
+        if (current is! EngineSuccess<CurrentQueryAuthority> ||
+            !_checks.sameAuthority(binding.authority, current.value)) {
+          yield _denied('query.current_authority_changed');
+          return;
+        }
+      }
+      if (queryCache != null && !forceRefresh) {
         final cached = await queryCache.lookup(
           binding: binding,
           context: parentContext,
@@ -148,6 +174,9 @@ final class RegisteredQueryExecution {
               cached.continuation != null ||
               cached.rows.length > binding.page.limit ||
               cached.rows.length > rowBudget ||
+              (binding.foldedGroupOverflowGuard != null &&
+                  cached.rows.length >
+                      binding.foldedGroupOverflowGuard!.maxGroups) ||
               !_checks.matchesProjection(cached, binding.plan.projection) ||
               measuredPage.measuredBytes > byteBudget) {
             yield _denied('query.cache_entry_invalid');
@@ -239,8 +268,16 @@ final class RegisteredQueryExecution {
           }
           batch = result.value;
         }
-        if (batch == null ||
-            (batch.continuation != null &&
+        if (batch == null) {
+          yield _denied('query.provider_page_incomplete');
+          return;
+        }
+        if (binding.foldedGroupOverflowGuard != null &&
+            batch.rows.length > binding.foldedGroupOverflowGuard!.maxGroups) {
+          yield _denied('query.folded_group_limit_exceeded');
+          return;
+        }
+        if ((batch.continuation != null &&
                 (!batch.partial || batch.rows.length != pageRequest.limit)) ||
             (batch.partial &&
                 batch.continuation == null &&

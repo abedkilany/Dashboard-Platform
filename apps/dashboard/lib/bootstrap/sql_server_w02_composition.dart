@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:dashboard_cache_engine/cache_engine.dart';
+import 'package:dashboard_connection_engine/src/modes/query_mode_policy.dart'
+    show QueryModePolicy;
 import 'package:dashboard_connector_sql_server/sql_server.dart';
 import 'package:dashboard_discovery_engine/discovery_engine.dart';
 import 'package:dashboard_permission_engine/permission_engine.dart';
@@ -9,7 +11,9 @@ import 'package:dashboard_security_engine/security_engine.dart';
 import 'package:dashboard_transformation_engine/transformation_engine.dart';
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
 
+import 'project_permission_router.dart';
 import 'scoped_registered_query_cache.dart';
+import 'sources/project_source_bundle.dart';
 
 /// Application composition for the available SQL Server, catalog and D03
 /// query paths. All authorization callbacks are backed by caller supplied
@@ -27,12 +31,19 @@ final class SqlServerW02Composition {
     required AuthorizeVisualSpecAccess authorizeVisualAccess,
     required String hostExecutablePath,
     required Directory appPrivateDataDirectory,
+    required ProjectSourceBundle sourceBundle,
+    SourcePrivacyAuthority? projectPrivacyAuthority,
+    ImportedDatasetAuthorityPort? importedDatasetAuthority,
+    ReadRegisteredImportedDataset? readImportedDataset,
+    LocalPermissionAuthorizationPort? localPermissionAuthority,
   }) {
-    final privacy = ProjectSourcePrivacyAuthority(
-      storage: storage,
-      profiles: profiles,
-      authorizeWrite: authorizePrivacyWrite,
-    );
+    final privacy =
+        projectPrivacyAuthority ??
+        ProjectSourcePrivacyAuthority(
+          storage: storage,
+          profiles: profiles,
+          authorizeWrite: authorizePrivacyWrite,
+        );
     final plans = ProjectQueryPlanAuthorizer(storage);
     final visuals = ProjectVisualSpecStore(
       storage: storage,
@@ -53,6 +64,11 @@ final class SqlServerW02Composition {
       visualSpecs: visuals,
       hostExecutablePath: hostExecutablePath,
       appPrivateDataDirectory: appPrivateDataDirectory,
+      sourceBundle: sourceBundle,
+      projectStorage: storage,
+      importedDatasetAuthority: importedDatasetAuthority,
+      readImportedDataset: readImportedDataset,
+      localPermissionAuthority: localPermissionAuthority,
     );
   }
 
@@ -62,10 +78,15 @@ final class SqlServerW02Composition {
     required AuthorizedPermissionPolicyProvisioner permissionProvisioner,
     required SourcePrivacyAuthority privacyAuthority,
     required AuthorizeTrustedQueryPlan authorizeQueryPlan,
-    required TransformPipelineRepositoryPort transformPipelines,
+    required MSourcePipelineRepositoryPort transformPipelines,
     required ProjectVisualSpecStore visualSpecs,
     required String hostExecutablePath,
     required Directory appPrivateDataDirectory,
+    required ProjectSourceBundle sourceBundle,
+    StoragePort? projectStorage,
+    ImportedDatasetAuthorityPort? importedDatasetAuthority,
+    ReadRegisteredImportedDataset? readImportedDataset,
+    LocalPermissionAuthorizationPort? localPermissionAuthority,
   }) {
     final generationGuard = SqlServerProfileGenerationGuard(profiles);
     final sessions = SqlServerSessionRegistry(generationGuard: generationGuard);
@@ -119,7 +140,7 @@ final class SqlServerW02Composition {
       ),
       caches: _W02PermissionCacheInvalidation(() => cache),
     );
-    final permissions = PermissionAuthorizationAdapter(
+    final providerPermissions = PermissionAuthorizationAdapter(
       connector: connector,
       profiles: profiles,
       policies: permissionPolicies,
@@ -137,6 +158,13 @@ final class SqlServerW02Composition {
       },
       invalidator: permissionInvalidation,
     );
+    final PermissionAuthorizationPort permissions =
+        localPermissionAuthority == null
+        ? providerPermissions
+        : ProjectPermissionAuthorizationRouter(
+            profiles: providerPermissions,
+            localImports: localPermissionAuthority,
+          );
     final permissionReports = PermissionPortAdapter(
       connector: connector,
       profiles: profiles,
@@ -248,6 +276,9 @@ final class SqlServerW02Composition {
       pipelineResolver: transformPipelineResolver,
       transformation: transformationAdapter,
       resolveOutputColumns: transformationAdapter.resolveOutputColumns,
+      compositeModePolicy: const QueryModePolicy(),
+      permissionAuthorization: permissions,
+      sourcePrivacyPolicy: materializationPolicy,
       authorizeMaterialization: (schemas, context) =>
           _authorizeDerivedMaterialization(
             schemas,
@@ -336,6 +367,26 @@ final class SqlServerW02Composition {
       executeProviderPage: (session, plan, page, context) =>
           connector.execute(session, plan, context, page: page),
       cache: SqlServerRegisteredQueryExecutionCache(cache),
+      invalidateCache: ({required binding, required context}) async {
+        context.checkActive();
+        final generation = binding.generation;
+        final sourceId = generation.sourceId;
+        if (sourceId == null ||
+            context.projectId != generation.projectId ||
+            context.sourceScope.length != 1 ||
+            context.sourceScope.single != sourceId ||
+            binding.authority.generation != generation ||
+            binding.authority.session.value != binding.session.value) {
+          throw StateError(
+            'Current registered query cache scope is unavailable.',
+          );
+        }
+        // The scoped cache only exposes source-profile invalidation. This
+        // clears every cached plan for the exact source profile before a
+        // refresh reaches the provider; it cannot touch another source.
+        cache.invalidateProfile(generation.projectId, generation.profileId);
+        context.checkActive();
+      },
     );
     final previewExecution = RegisteredCatalogPreviewExecution(
       previews: previews,
@@ -356,7 +407,19 @@ final class SqlServerW02Composition {
       catalogPreviews: previews,
       previewExecution: previewExecution,
       derivedEvaluator: derivedEvaluator,
+      importedDatasetAuthority: importedDatasetAuthority,
     );
+    if ((importedDatasetAuthority == null) != (readImportedDataset == null)) {
+      throw ArgumentError(
+        'Imported dataset authority and reader must be bound together.',
+      );
+    }
+    final importedDatasetExecution = importedDatasetAuthority == null
+        ? null
+        : RegisteredImportedDatasetExecution(
+            authority: importedDatasetAuthority,
+            readDataset: readImportedDataset!,
+          );
     qualityReports = RegisteredQualityReports(
       results: results,
       transformation: transformationAdapter,
@@ -420,6 +483,9 @@ final class SqlServerW02Composition {
       visuals: visuals,
       visualSpecs: visualSpecs,
       qualityReports: qualityReports,
+      sourceBundle: sourceBundle,
+      projectStorage: projectStorage,
+      importedDatasetExecution: importedDatasetExecution,
     );
   }
 }
@@ -497,11 +563,14 @@ final class SqlServerW02Runtime {
     required this.visuals,
     required this.visualSpecs,
     required this.qualityReports,
+    required this.sourceBundle,
+    required this.projectStorage,
+    required this.importedDatasetExecution,
   });
 
   final SqlServerConnectionClient connector;
   final SqlServerSessionRegistry sessions;
-  final PermissionAuthorizationAdapter permissions;
+  final PermissionAuthorizationPort permissions;
   final SourcePrivacyAuthority privacyAuthority;
   final AuthorizedPermissionPolicyProvisioner permissionProvisioner;
   final Future<EngineResult<PermissionReport>> Function(
@@ -526,10 +595,144 @@ final class SqlServerW02Runtime {
   final CatalogPreviewService catalogPreview;
   final StructuredTransformationEngine transformations;
   final TransformPlanFoldingAdapter transformFolding;
-  final TransformPipelineRepositoryPort transformPipelines;
+  final MSourcePipelineRepositoryPort transformPipelines;
   final RegisteredVisualRegistry visuals;
   final ProjectVisualSpecStore visualSpecs;
   final RegisteredQualityReports qualityReports;
+
+  /// Additional project-scoped source adapters owned by the authenticated
+  /// host. The SQL Server runtime remains its existing independent route.
+  final ProjectSourceBundle sourceBundle;
+  final StoragePort? projectStorage;
+  final RegisteredImportedDatasetExecution? importedDatasetExecution;
+
+  Future<EngineResult<QueryResultRef>> registerImportedDataset(
+    String datasetId,
+    OperationContext context,
+  ) async {
+    context.checkActive();
+    final importer = importedDatasetExecution;
+    if (importer == null) {
+      return const EngineResult.failure(
+        EngineFailure(
+          code: 'query.imported_source_unavailable',
+          message: 'Current imported source query is unavailable.',
+        ),
+      );
+    }
+    return importer.execute(
+      datasetId: datasetId,
+      context: context,
+      registerPage: results.registerCurrentImportedPage,
+    );
+  }
+
+  /// Returns the current persisted project revision for optimistic M-source
+  /// saves. Model revision is not a substitute for this storage CAS value.
+  Future<int?> resolveProjectRevision(OperationContext context) async {
+    context.checkActive();
+    final storage = projectStorage;
+    final projectId = context.projectId;
+    if (storage == null || projectId == null || projectId.isEmpty) return null;
+    final project = await storage.readProject(projectId, context);
+    context.checkActive();
+    if (project == null ||
+        project.id != projectId ||
+        project.schemaVersion != 1 ||
+        project.revision < 0) {
+      return null;
+    }
+    return project.revision;
+  }
+
+  /// Builds an M compiler only from an authorized current schema snapshot.
+  /// Duplicate names are kept in table-scoped maps so the parser/compiler can
+  /// distinguish same-named columns in separate selected source tables.
+  Future<MSourceCompiler?> resolveMSourceCompiler({
+    required SessionRef session,
+    required SourceGenerationStamp generation,
+    required DatabaseId databaseId,
+    required List<TableId> tableIds,
+    required OperationContext context,
+  }) async {
+    if (tableIds.isEmpty ||
+        tableIds.length > 64 ||
+        tableIds.toSet().length != tableIds.length) {
+      return null;
+    }
+    final orderedTableIds = List<TableId>.of(tableIds)..sort();
+    final resolved = await currentSchema.resolve(
+      session,
+      generation,
+      databaseId,
+      orderedTableIds,
+      context,
+    );
+    context.checkActive();
+    if (resolved is! EngineSuccess<SchemaSnapshot> ||
+        resolved.value.sourceId != generation.sourceId ||
+        resolved.value.databaseId != databaseId ||
+        resolved.value.schemaVersion != 2 ||
+        resolved.value.visibility != SchemaVisibility.authorizedSubset) {
+      return null;
+    }
+    final byTable = <String, Map<String, ColumnId>>{};
+    final typesByTable = <String, Map<String, String>>{};
+    final tableInputIds = <String, String>{};
+    final tablesById = <TableId, SchemaTable>{
+      for (final table in resolved.value.tables) table.id: table,
+    };
+    if (tablesById.length != orderedTableIds.length) return null;
+    for (var index = 0; index < orderedTableIds.length; index++) {
+      final tableId = orderedTableIds[index];
+      final table = tablesById[tableId];
+      final alias = index == 0 ? 'Source' : 'Source${index + 1}';
+      if (table == null ||
+          table.id.isEmpty ||
+          table.id.length > 256 ||
+          table.id.contains('\u0000')) {
+        return null;
+      }
+      final columns = <String, ColumnId>{};
+      final types = <String, String>{};
+      for (final column in table.columns) {
+        if (column.physicalName.isEmpty ||
+            column.id.isEmpty ||
+            columns.containsKey(column.physicalName)) {
+          return null;
+        }
+        columns[column.physicalName] = column.id;
+        types[column.physicalName] = column.logicalType;
+      }
+      if (columns.isEmpty) return null;
+      byTable[alias] = columns;
+      typesByTable[alias] = types;
+      tableInputIds[alias] = table.id;
+    }
+    if (byTable.length != orderedTableIds.length) return null;
+    return MSourceCompiler(
+      columnIdsByName: byTable.values.first,
+      logicalTypesByName: typesByTable.values.first,
+      sourceColumnIdsByName: byTable,
+      sourceLogicalTypesByName: typesByTable,
+      sourceIdsByName: tableInputIds,
+    );
+  }
+
+  /// Production DirectQuery refresh entry point. It preserves registered-plan
+  /// authorization while forcing cache invalidation and provider I/O.
+  Stream<EngineResult<QueryResultRef>> refreshRegisteredQuery(
+    AuthorizedPlan plan,
+    OperationContext context,
+    RegisterCurrentQueryPage registerPage, {
+    RevokeCurrentQueryPage? revokePage,
+  }) => queryExecution.execute(
+    plan,
+    context,
+    registerPage,
+    revokePage: revokePage,
+    forceRefresh: true,
+  );
 
   SingleTableQueryAuthorizer get queryAuthorizer => SingleTableQueryAuthorizer(
     registry: queryPlans,

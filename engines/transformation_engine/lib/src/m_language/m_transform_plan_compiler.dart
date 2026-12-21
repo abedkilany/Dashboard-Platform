@@ -20,6 +20,7 @@ final class MTransformPlanCompiler
     Map<String, String> logicalTypesByName = const {},
     Map<String, Map<String, ColumnId>> sourceColumnIdsByName = const {},
     Map<String, Map<String, String>> sourceLogicalTypesByName = const {},
+    Map<String, String> sourceIdsByName = const {},
   }) : columnIdsByName = Map.unmodifiable(columnIdsByName),
        logicalTypesByName = Map.unmodifiable(logicalTypesByName),
        sourceColumnIdsByName = _freezeColumnSchemas(
@@ -31,12 +32,16 @@ final class MTransformPlanCompiler
          sourceLogicalTypesByName.isEmpty
              ? {'Source': logicalTypesByName}
              : sourceLogicalTypesByName,
-       );
+       ),
+       sourceIdsByName = Map.unmodifiable(sourceIdsByName);
 
   final Map<String, ColumnId> columnIdsByName;
   final Map<String, String> logicalTypesByName;
   final Map<String, Map<String, ColumnId>> sourceColumnIdsByName;
   final Map<String, Map<String, String>> sourceLogicalTypesByName;
+
+  /// M-visible source names mapped to stable registered source identities.
+  final Map<String, String> sourceIdsByName;
 
   static Map<String, Map<String, ColumnId>> _freezeColumnSchemas(
     Map<String, Map<String, ColumnId>> values,
@@ -54,13 +59,29 @@ final class MTransformPlanCompiler
 
   MPlanCompilationResult compile(MQuery query, {required int revision}) {
     try {
+      final stableSourceIds = <String, String>{
+        for (final name in sourceColumnIdsByName.keys)
+          name: sourceIdsByName[name] ?? name,
+      };
       if (sourceColumnIdsByName.isEmpty ||
           sourceColumnIdsByName.keys.any((name) => name.isEmpty)) {
         return _failure('m.compileSourceInputsInvalid', _emptySpan);
       }
+      if (!sourceColumnIdsByName.keys.toSet().containsAll(
+            sourceIdsByName.keys,
+          ) ||
+          stableSourceIds.values.toSet().length != stableSourceIds.length ||
+          stableSourceIds.values.any(
+            (id) => id.isEmpty || id.length > 256 || id.contains('\u0000'),
+          )) {
+        return _failure('m.compileSourceInputsInvalid', _emptySpan);
+      }
       final refs = <String, TransformInputRef>{
         for (final name in sourceColumnIdsByName.keys)
-          name: TransformInputRef(kind: TransformInputKind.source, id: name),
+          name: TransformInputRef(
+            kind: TransformInputKind.source,
+            id: stableSourceIds[name]!,
+          ),
       };
       final steps = <TransformStep>[];
       final schemas = <String, _MCompileColumns>{
@@ -215,6 +236,7 @@ final class MTransformPlanCompiler
           schemaVersion: 2,
           revision: revision,
           declaredInputs: sourceColumnIdsByName.keys
+              .map((name) => stableSourceIds[name]!)
               .where(usedInputs.contains)
               .toList(),
           steps: steps.where((step) => neededSteps.contains(step.id)).toList(),

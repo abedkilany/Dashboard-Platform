@@ -84,6 +84,36 @@ void main() {
     expect(query.ast.fields['input'], containsPair('tableId', 'table-1'));
   });
 
+  test('binds a stable table alias to the exact provider source schema', () {
+    final plan = TransformPlan(
+      schemaVersion: 2,
+      revision: 3,
+      declaredInputs: const <String>['table-1'],
+      steps: <TransformStep>[
+        TransformStep.structured(
+          id: 'step-1',
+          operator: 'selectColumns',
+          inputRefs: const <TransformInputRef>[
+            TransformInputRef(kind: TransformInputKind.source, id: 'table-1'),
+          ],
+          structuredArgs: <String, TransformArgument>{
+            'columnIds': ListTransformArgument(<TransformArgument>[
+              const ScalarTransformArgument(TextValue('column-id')),
+            ]),
+          },
+        ),
+      ],
+    );
+
+    final result = foldTransformPlan(plan, <String, SchemaSnapshot>{
+      'table-1': schema,
+    }, context);
+    expect(result, isA<EngineSuccess<QueryPlan>>());
+    final query = (result as EngineSuccess<QueryPlan>).value;
+    expect(query.sourceScopes, const <String>['source-1']);
+    expect(query.projection, const <String>['column-id']);
+  });
+
   test('returns typed unsupported failure for nonfoldable operators', () {
     final plan = TransformPlan(
       schemaVersion: 2,
@@ -231,27 +261,69 @@ void main() {
     },
   );
 
-  test('keeps grouped and sum operations local when parity is not proven', () {
+  test('folds bounded integer-key groups with an overflow sentinel', () {
     final grouped = _globalGroupPlan(
       <TransformArgument>[
         _aggregate('countRows', 'rows-count', 'integer', null),
       ],
       keys: const <String>['column-id'],
+      maxGroups: 10,
     );
     final sum = _globalGroupPlan(<TransformArgument>[
       _aggregate('sum', 'sum-total', 'decimal', 'column-total'),
     ]);
 
-    for (final plan in <TransformPlan>[grouped, sum]) {
-      final result = foldTransformPlan(plan, <String, SchemaSnapshot>{
-        'source-1': schema,
-      }, context);
-      expect(result, isA<EngineFailed<QueryPlan>>());
-      expect(
-        (result as EngineFailed<QueryPlan>).failure.code,
-        'folding.unsupportedSemantics',
-      );
-    }
+    final groupedResult = foldTransformPlan(grouped, <String, SchemaSnapshot>{
+      'source-1': schema,
+    }, context);
+    expect(groupedResult, isA<EngineSuccess<QueryPlan>>());
+    final folded = (groupedResult as EngineSuccess<QueryPlan>).value;
+    expect(folded.limit, 11);
+    expect(folded.projection, <String>['column-id', 'rows-count']);
+    expect(folded.ast.fields, containsPair('op', 'aggregate'));
+    expect(folded.ast.fields['groups'], <String>['column-id']);
+    expect(folded.ast.fields['maxGroups'], 10);
+
+    final overBudgetGroups = _globalGroupPlan(
+      <TransformArgument>[
+        _aggregate('countRows', 'rows-count', 'integer', null),
+      ],
+      keys: const <String>['column-id'],
+      maxGroups: 50,
+    );
+    final overBudgetResult = foldTransformPlan(
+      overBudgetGroups,
+      <String, SchemaSnapshot>{'source-1': schema},
+      context,
+    );
+    expect(overBudgetResult, isA<EngineFailed<QueryPlan>>());
+    expect(
+      (overBudgetResult as EngineFailed<QueryPlan>).failure.code,
+      'folding.groupLimitExceedsPageBudget',
+    );
+
+    final sumResult = foldTransformPlan(sum, <String, SchemaSnapshot>{
+      'source-1': schema,
+    }, context);
+    expect(sumResult, isA<EngineFailed<QueryPlan>>());
+    expect(
+      (sumResult as EngineFailed<QueryPlan>).failure.code,
+      'folding.decimalSumPrecisionScaleUnavailable',
+    );
+
+    final integerSum = _globalGroupPlan(<TransformArgument>[
+      _aggregate('sum', 'sum-ids', 'integer', 'column-id'),
+    ]);
+    final integerSumResult = foldTransformPlan(
+      integerSum,
+      <String, SchemaSnapshot>{'source-1': schema},
+      context,
+    );
+    expect(integerSumResult, isA<EngineFailed<QueryPlan>>());
+    expect(
+      (integerSumResult as EngineFailed<QueryPlan>).failure.code,
+      'folding.integerSumProviderWidthUnavailable',
+    );
   });
 
   test('keeps non-integer and invalid-reference filters local', () {
@@ -367,6 +439,7 @@ void main() {
 TransformPlan _globalGroupPlan(
   List<TransformArgument> aggregates, {
   List<String> keys = const <String>[],
+  int maxGroups = 100,
 }) => TransformPlan(
   schemaVersion: 2,
   revision: 3,
@@ -383,7 +456,7 @@ TransformPlan _globalGroupPlan(
           for (final key in keys) ScalarTransformArgument(TextValue(key)),
         ]),
         'aggregates': ListTransformArgument(aggregates),
-        'maxGroups': const ScalarTransformArgument(IntegerValue(100)),
+        'maxGroups': ScalarTransformArgument(IntegerValue(maxGroups)),
       },
     ),
   ],

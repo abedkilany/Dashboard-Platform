@@ -10,11 +10,12 @@ import '../operator_protocol.dart';
 /// StoragePort project revision as the atomic compare-and-swap boundary and
 /// preserves unrelated project data, references and model revision.
 final class ProjectTransformPipelineRepository
-    implements TransformPipelineRepositoryPort {
+    implements MSourcePipelineRepositoryPort {
   ProjectTransformPipelineRepository({required this.storage});
 
   static const String storageKey = 'transform.pipelines.v2';
   static const int _maxPipelines = 256;
+  static const int _maxMSourceBytes = 64 * 1024;
 
   final StoragePort storage;
 
@@ -48,6 +49,7 @@ final class ProjectTransformPipelineRepository
           pipelineId: pipelineId,
           plan: plan,
           projectRevision: project.revision,
+          mSource: _readMSource(record),
         ),
       );
     } on TransformProtocolException catch (error) {
@@ -68,10 +70,44 @@ final class ProjectTransformPipelineRepository
     int? expectedPipelineRevision,
     int expectedProjectRevision,
     OperationContext context,
-  ) async {
+  ) => _savePipeline(
+    pipelineId,
+    plan,
+    expectedPipelineRevision,
+    expectedProjectRevision,
+    context,
+    mSource: null,
+  );
+
+  @override
+  Future<EngineResult<StoredTransformPipeline>> saveMSourcePipeline(
+    String pipelineId,
+    TransformPlan plan,
+    String mSource,
+    int? expectedPipelineRevision,
+    int expectedProjectRevision,
+    OperationContext context,
+  ) => _savePipeline(
+    pipelineId,
+    plan,
+    expectedPipelineRevision,
+    expectedProjectRevision,
+    context,
+    mSource: mSource,
+  );
+
+  Future<EngineResult<StoredTransformPipeline>> _savePipeline(
+    String pipelineId,
+    TransformPlan plan,
+    int? expectedPipelineRevision,
+    int expectedProjectRevision,
+    OperationContext context, {
+    required String? mSource,
+  }) async {
     try {
       context.checkActive();
       _validatePipelineId(pipelineId);
+      if (mSource != null) _validateMSource(mSource);
       if (plan.schemaVersion != 2) {
         return _failure('pipeline.legacyPlanNotPersistable');
       }
@@ -110,6 +146,7 @@ final class ProjectTransformPipelineRepository
       records[pipelineId] = <String, Object?>{
         'pipelineId': pipelineId,
         'plan': jsonDecode(encodedPlan),
+        'mSource': mSource,
       };
       if (records.length > _maxPipelines) {
         return _failure('pipeline.countLimit');
@@ -159,12 +196,17 @@ final class ProjectTransformPipelineRepository
       if (TransformPlanV2Codec.encode(readbackPlan) != encodedPlan) {
         return _failure('pipeline.saveReadbackMismatch');
       }
+      final readbackMSource = _readMSource(readbackRecord);
+      if (readbackMSource != mSource) {
+        return _failure('pipeline.saveReadbackMismatch');
+      }
       return EngineResult<StoredTransformPipeline>.success(
         StoredTransformPipeline(
           projectId: projectId,
           pipelineId: pipelineId,
           plan: readbackPlan,
           projectRevision: reopened.revision,
+          mSource: readbackMSource,
         ),
       );
     } on TransformProtocolException catch (error) {
@@ -193,7 +235,14 @@ final class ProjectTransformPipelineRepository
     final records = <String, Map<String, Object?>>{};
     for (final raw in rawRecords) {
       final record = _object(raw, 'pipelineRecord');
-      _exactKeys(record, const {'pipelineId', 'plan'});
+      if (record.length != 2 && record.length != 3 ||
+          record.keys.any(
+            (key) => !const {'pipelineId', 'plan', 'mSource'}.contains(key),
+          ) ||
+          !record.containsKey('pipelineId') ||
+          !record.containsKey('plan')) {
+        throw const TransformProtocolException('pipeline.invalidFields');
+      }
       final id = record['pipelineId'];
       if (id is! String ||
           id.isEmpty ||
@@ -208,6 +257,7 @@ final class ProjectTransformPipelineRepository
       if (plan.schemaVersion != 2) {
         throw const TransformProtocolException('pipeline.invalidPlanVersion');
       }
+      _readMSource(record);
       records[id] = record;
     }
     return records;
@@ -234,6 +284,24 @@ final class ProjectTransformPipelineRepository
         pipelineId.length > 256 ||
         pipelineId.contains('\u0000')) {
       throw const TransformProtocolException('pipeline.invalidId');
+    }
+  }
+
+  static String? _readMSource(Map<String, Object?> record) {
+    if (!record.containsKey('mSource') || record['mSource'] == null)
+      return null;
+    final value = record['mSource'];
+    if (value is! String) {
+      throw const TransformProtocolException('pipeline.invalidMSource');
+    }
+    _validateMSource(value);
+    return value;
+  }
+
+  static void _validateMSource(String value) {
+    if (value.contains('\u0000') ||
+        utf8.encode(value).length > _maxMSourceBytes) {
+      throw const TransformProtocolException('pipeline.invalidMSource');
     }
   }
 

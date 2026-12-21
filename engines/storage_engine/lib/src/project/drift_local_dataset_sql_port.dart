@@ -21,12 +21,14 @@ final class _DriftLocalDatasetSqlTransaction
     implements
         LocalDatasetSqlTransaction,
         LocalDatasetSchemaTransaction,
+        LocalDatasetSourceAuthorityTransaction,
         BoundedLocalDatasetRows {
   const _DriftLocalDatasetSqlTransaction(this.database);
   final GeneratedDatabase database;
   static const datasets = 'dashboard_local_datasets_v1';
   static const rows = 'dashboard_local_dataset_rows_v1';
   static const schemas = 'dashboard_local_dataset_schema_v1';
+  static const sourceAuthorities = 'dashboard_local_source_authority_v1';
 
   @override
   Future<void> ensureSchema() async {
@@ -36,9 +38,19 @@ final class _DriftLocalDatasetSqlTransaction
         project_id TEXT NOT NULL,
         source_id TEXT NOT NULL,
         row_count INTEGER NOT NULL CHECK (row_count >= 0),
+        dataset_revision INTEGER NOT NULL DEFAULT 1 CHECK (dataset_revision >= 1),
         created_at_utc TEXT NOT NULL
       )
     ''');
+    final datasetColumns = await database
+        .customSelect('PRAGMA table_info($datasets)')
+        .get();
+    if (!datasetColumns.any((row) => row.data['name'] == 'dataset_revision')) {
+      await database.customStatement(
+        'ALTER TABLE $datasets ADD COLUMN dataset_revision '
+        'INTEGER NOT NULL DEFAULT 1 CHECK (dataset_revision >= 1)',
+      );
+    }
     await database.customStatement('''
       CREATE TABLE IF NOT EXISTS $rows (
         dataset_id TEXT NOT NULL,
@@ -53,22 +65,48 @@ final class _DriftLocalDatasetSqlTransaction
         columns_json TEXT NOT NULL
       )
     ''');
+    await database.customStatement('''
+      CREATE TABLE IF NOT EXISTS $sourceAuthorities (
+        project_id TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        owner_principal_id TEXT NOT NULL,
+        owner_role_id TEXT NOT NULL,
+        incarnation_id TEXT NOT NULL,
+        privacy_evidence_id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK (revision >= 1),
+        privacy_label TEXT NOT NULL,
+        purpose_id TEXT NOT NULL,
+        audience_id TEXT NOT NULL,
+        PRIMARY KEY (project_id, source_id)
+      )
+    ''');
+    final authorityColumns = await database
+        .customSelect('PRAGMA table_info($sourceAuthorities)')
+        .get();
+    if (!authorityColumns.any(
+      (row) => row.data['name'] == 'privacy_evidence_id',
+    )) {
+      await database.customStatement(
+        'ALTER TABLE $sourceAuthorities ADD COLUMN privacy_evidence_id '
+        "TEXT NOT NULL DEFAULT ''",
+      );
+    }
   }
 
   @override
-  Future<void> insertDataset(
-    LocalDatasetSqlRecord record,
-  ) => database.customStatement(
-    'INSERT INTO $datasets (dataset_id, project_id, source_id, row_count, created_at_utc) '
-    'VALUES (?, ?, ?, ?, ?)',
-    [
-      record.id,
-      record.projectId,
-      record.sourceId,
-      record.rowCount,
-      record.createdAtUtc.toUtc().toIso8601String(),
-    ],
-  );
+  Future<void> insertDataset(LocalDatasetSqlRecord record) =>
+      database.customStatement(
+        'INSERT INTO $datasets (dataset_id, project_id, source_id, row_count, '
+        'dataset_revision, created_at_utc) VALUES (?, ?, ?, ?, ?, ?)',
+        [
+          record.id,
+          record.projectId,
+          record.sourceId,
+          record.rowCount,
+          record.datasetRevision,
+          record.createdAtUtc.toUtc().toIso8601String(),
+        ],
+      );
 
   @override
   Future<void> insertRow(
@@ -95,7 +133,8 @@ final class _DriftLocalDatasetSqlTransaction
   ) async {
     final result = await database
         .customSelect(
-          'SELECT dataset_id, project_id, source_id, row_count, created_at_utc FROM $datasets '
+          'SELECT dataset_id, project_id, source_id, row_count, dataset_revision, '
+          'created_at_utc FROM $datasets '
           'WHERE dataset_id = ? AND project_id = ?',
           variables: [
             Variable.withString(datasetId),
@@ -112,6 +151,8 @@ final class _DriftLocalDatasetSqlTransaction
         row['project_id'] is! String ||
         row['source_id'] is! String ||
         row['row_count'] is! int ||
+        row['dataset_revision'] is! int ||
+        (row['dataset_revision'] as int) < 1 ||
         created == null ||
         !created.isUtc) {
       throw StateError('Local dataset metadata is invalid.');
@@ -121,6 +162,7 @@ final class _DriftLocalDatasetSqlTransaction
       projectId: row['project_id'] as String,
       sourceId: row['source_id'] as String,
       rowCount: row['row_count'] as int,
+      datasetRevision: row['dataset_revision'] as int,
       createdAtUtc: created,
     );
   }
@@ -205,6 +247,95 @@ final class _DriftLocalDatasetSqlTransaction
     await database.customStatement(
       'DELETE FROM $datasets WHERE dataset_id = ? AND project_id = ?',
       [datasetId, projectId],
+    );
+  }
+
+  @override
+  Future<LocalDatasetSourceAuthorityRecord?> findSourceAuthority(
+    String projectId,
+    String sourceId,
+  ) async {
+    final rows = await database
+        .customSelect(
+          'SELECT owner_principal_id, owner_role_id, incarnation_id, '
+          'privacy_evidence_id, revision, '
+          'privacy_label, purpose_id, audience_id FROM $sourceAuthorities '
+          'WHERE project_id = ? AND source_id = ?',
+          variables: [
+            Variable.withString(projectId),
+            Variable.withString(sourceId),
+          ],
+        )
+        .get();
+    if (rows.isEmpty) return null;
+    if (rows.length != 1) {
+      throw StateError('Local source authority identity is ambiguous.');
+    }
+    final row = rows.single.data;
+    if (row['owner_principal_id'] is! String ||
+        row['owner_role_id'] is! String ||
+        row['incarnation_id'] is! String ||
+        row['privacy_evidence_id'] is! String ||
+        row['revision'] is! int ||
+        row['privacy_label'] is! String ||
+        row['purpose_id'] is! String ||
+        row['audience_id'] is! String) {
+      throw StateError('Local source authority record is invalid.');
+    }
+    return LocalDatasetSourceAuthorityRecord(
+      projectId: projectId,
+      sourceId: sourceId,
+      ownerPrincipalId: row['owner_principal_id'] as String,
+      ownerRoleId: row['owner_role_id'] as String,
+      incarnationId: row['incarnation_id'] as String,
+      privacyEvidenceId: row['privacy_evidence_id'] as String,
+      revision: row['revision'] as int,
+      label: row['privacy_label'] as String,
+      purposeId: row['purpose_id'] as String,
+      audienceId: row['audience_id'] as String,
+    );
+  }
+
+  @override
+  Future<bool> hasDatasetsForSource(String projectId, String sourceId) async {
+    final row = await database
+        .customSelect(
+          'SELECT COUNT(*) AS count FROM $datasets '
+          'WHERE project_id = ? AND source_id = ?',
+          variables: [
+            Variable.withString(projectId),
+            Variable.withString(sourceId),
+          ],
+        )
+        .getSingle();
+    final count = row.data['count'];
+    if (count is! int || count < 0) {
+      throw StateError('Local dataset count is invalid.');
+    }
+    return count > 0;
+  }
+
+  @override
+  Future<void> insertSourceAuthority(
+    LocalDatasetSourceAuthorityRecord record,
+  ) async {
+    await database.customStatement(
+      'INSERT INTO $sourceAuthorities '
+      '(project_id, source_id, owner_principal_id, owner_role_id, '
+      'incarnation_id, privacy_evidence_id, revision, privacy_label, '
+      'purpose_id, audience_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        record.projectId,
+        record.sourceId,
+        record.ownerPrincipalId,
+        record.ownerRoleId,
+        record.incarnationId,
+        record.privacyEvidenceId,
+        record.revision,
+        record.label,
+        record.purposeId,
+        record.audienceId,
+      ],
     );
   }
 }

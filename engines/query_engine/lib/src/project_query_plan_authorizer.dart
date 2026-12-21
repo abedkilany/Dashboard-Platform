@@ -41,22 +41,30 @@ final class ProjectQueryPlanAuthorizer {
           plan.projection.any(
             (id) => id.isEmpty || id.length > 4096 || id.contains('\u0000'),
           ) ||
-          plan.parameterValues.isNotEmpty ||
+          (plan.parameterValues.isNotEmpty &&
+              !_containsAggregate(plan.ast.fields)) ||
           plan.filters.isNotEmpty ||
           plan.aggregates.isNotEmpty ||
-          plan.order.isNotEmpty) {
+          plan.order.isNotEmpty ||
+          !_isBoundedReadShape(plan.ast.fields)) {
         return _denied();
       }
       final input = plan.ast.fields['input'];
-      if (input is! Map<String, Object?> ||
-          input['tableId'] is! String ||
-          (input['tableId'] as String).isEmpty ||
-          !const QueryPlanBindingChecks().singleTableScanProject(
+      final root = plan.ast.fields;
+      final ordinaryProject =
+          root['op'] == 'project' &&
+          input is Map<String, Object?> &&
+          input['tableId'] is String &&
+          (input['tableId'] as String).isNotEmpty &&
+          const QueryPlanBindingChecks().singleTableScanProject(
             plan,
             input['tableId'] as String,
-          ) ||
-          (plan.ast.fields['columns'] as List).length !=
-              plan.projection.length) {
+          ) &&
+          (root['columns'] as List).length == plan.projection.length;
+      final foldedAggregate =
+          root['op'] == 'aggregate' ||
+          root['op'] == 'project' && _containsAggregate(root['input']);
+      if (!ordinaryProject && !foldedAggregate) {
         return _denied();
       }
       final current = await storage.readProject(project, context);
@@ -84,6 +92,37 @@ final class ProjectQueryPlanAuthorizer {
       message: 'Current project query authority is unavailable.',
     ),
   );
+
+  bool _isBoundedReadShape(Map<String, Object?> node) {
+    final op = node['op'];
+    if (op == 'scan') return node.length == 2 && node['tableId'] is String;
+    if (op == 'project') {
+      return node.length == 3 &&
+          node['columns'] is List &&
+          (node['columns'] as List).isNotEmpty &&
+          _isBoundedReadShape(node['input'] as Map<String, Object?>);
+    }
+    if (op == 'filter') {
+      return node.length == 3 &&
+          node['predicate'] is Map<String, Object?> &&
+          _isBoundedReadShape(node['input'] as Map<String, Object?>);
+    }
+    if (op == 'aggregate') {
+      return (node.length == 4 || node.length == 5) &&
+          node['groups'] is List<String> &&
+          node['measures'] is List &&
+          (node['measures'] as List).isNotEmpty &&
+          (!node.containsKey('maxGroups') ||
+              node['maxGroups'] is int && (node['maxGroups'] as int) > 0) &&
+          _isBoundedReadShape(node['input'] as Map<String, Object?>);
+    }
+    return false;
+  }
+
+  bool _containsAggregate(Object? node) {
+    if (node is! Map<String, Object?>) return false;
+    return node['op'] == 'aggregate' || _containsAggregate(node['input']);
+  }
 }
 
 /// Creates the only supported W02 query shape from typed selections. The
@@ -95,6 +134,184 @@ final class SingleTableQueryAuthorizer {
   });
   final TrustedQueryPlanRegistry registry;
   final CurrentQueryAuthorityResolver authorityResolver;
+
+  /// Issues an ungrouped one-row aggregate after resolving the exact current
+  /// single-table session, grant, generation, schema, and privacy authority.
+  Future<EngineResult<AuthorizedPlan>> issueGlobalAggregate({
+    required QueryPlan plan,
+    required SessionRef session,
+    required SourceGenerationStamp generation,
+    required DatabaseId databaseId,
+    required TableId tableId,
+    required PageRequest page,
+    required OperationContext context,
+  }) async {
+    try {
+      context.checkActive();
+      final source = generation.sourceId;
+      if (source == null ||
+          source.isEmpty ||
+          generation.projectId != context.projectId ||
+          context.sourceScope.length != 1 ||
+          context.sourceScope.single != source ||
+          plan.sourceScopes.length != 1 ||
+          plan.sourceScopes.single != source ||
+          plan.revision != context.modelRevision ||
+          plan.securityScope.principalId != context.principalId ||
+          plan.securityScope.roleId != context.roleId ||
+          plan.limit != 1 ||
+          page.limit != 1 ||
+          page.cursor != null ||
+          (context.budget != null && context.budget!.maxRows < 1)) {
+        return _denied();
+      }
+      final scopes = <RequiredScope>[
+        RequiredScope(
+          schemaVersion: 1,
+          resource: SecurityResource(
+            kind: ReadPermissionOperations.sourceResource,
+            id: source,
+          ),
+          operations: const [ReadPermissionOperations.catalogRead],
+        ),
+        RequiredScope(
+          schemaVersion: 1,
+          resource: SecurityResource(
+            kind: ReadPermissionOperations.databaseResource,
+            id: databaseId,
+          ),
+          operations: const [ReadPermissionOperations.catalogRead],
+        ),
+        RequiredScope(
+          schemaVersion: 1,
+          resource: SecurityResource(
+            kind: ReadPermissionOperations.tableResource,
+            id: tableId,
+          ),
+          operations: const [ReadPermissionOperations.queryRead],
+        ),
+      ];
+      final authority = await authorityResolver.authorizeAndResolve(
+        session: session,
+        generation: generation,
+        databaseId: databaseId,
+        tableIds: [tableId],
+        scopes: scopes,
+        context: context,
+      );
+      context.checkActive();
+      if (authority is! EngineSuccess<CurrentQueryAuthority> ||
+          authority.value.schema.tables.length != 1 ||
+          authority.value.schema.tables.single.id != tableId) {
+        return _denied();
+      }
+      return await registry.issueBound(
+        proposed: plan,
+        session: session,
+        generation: generation,
+        databaseId: databaseId,
+        tableIds: [tableId],
+        page: page,
+        authority: authority.value,
+        authorityResolver: authorityResolver,
+        context: context,
+        globalAggregate: true,
+      );
+    } on Object {
+      return _denied();
+    }
+  }
+
+  /// Issues a transformation fold only after resolving its exact one-table
+  /// authority. The registry validates the relational grammar against this
+  /// current schema and binds the maxGroups + 1 overflow sentinel.
+  Future<EngineResult<AuthorizedPlan>> issueFolded({
+    required QueryPlan plan,
+    required int maxGroups,
+    required SessionRef session,
+    required SourceGenerationStamp generation,
+    required DatabaseId databaseId,
+    required TableId tableId,
+    required PageRequest page,
+    required OperationContext context,
+  }) async {
+    try {
+      context.checkActive();
+      final source = generation.sourceId;
+      if (source == null ||
+          generation.projectId != context.projectId ||
+          context.sourceScope.length != 1 ||
+          context.sourceScope.single != source ||
+          plan.sourceScopes.length != 1 ||
+          plan.sourceScopes.single != source ||
+          plan.revision != context.modelRevision ||
+          plan.securityScope.principalId != context.principalId ||
+          plan.securityScope.roleId != context.roleId ||
+          maxGroups < 1 ||
+          maxGroups + 1 > 1000 ||
+          (context.budget != null && maxGroups + 1 > context.budget!.maxRows) ||
+          page.limit != maxGroups + 1 ||
+          page.cursor != null) {
+        return _denied();
+      }
+      final scopes = <RequiredScope>[
+        RequiredScope(
+          schemaVersion: 1,
+          resource: SecurityResource(
+            kind: ReadPermissionOperations.sourceResource,
+            id: source,
+          ),
+          operations: const [ReadPermissionOperations.catalogRead],
+        ),
+        RequiredScope(
+          schemaVersion: 1,
+          resource: SecurityResource(
+            kind: ReadPermissionOperations.databaseResource,
+            id: databaseId,
+          ),
+          operations: const [ReadPermissionOperations.catalogRead],
+        ),
+        RequiredScope(
+          schemaVersion: 1,
+          resource: SecurityResource(
+            kind: ReadPermissionOperations.tableResource,
+            id: tableId,
+          ),
+          operations: const [ReadPermissionOperations.queryRead],
+        ),
+      ];
+      final authority = await authorityResolver.authorizeAndResolve(
+        session: session,
+        generation: generation,
+        databaseId: databaseId,
+        tableIds: [tableId],
+        scopes: scopes,
+        context: context,
+      );
+      context.checkActive();
+      if (authority is! EngineSuccess<CurrentQueryAuthority> ||
+          authority.value.schema.tables.length != 1 ||
+          authority.value.schema.tables.single.id != tableId) {
+        return _denied();
+      }
+      return await registry.issueBound(
+        proposed: plan,
+        session: session,
+        generation: generation,
+        databaseId: databaseId,
+        tableIds: [tableId],
+        page: page,
+        authority: authority.value,
+        authorityResolver: authorityResolver,
+        context: context,
+        foldedGroupOverflowGuard: FoldedGroupOverflowGuard(
+          maxGroups: maxGroups,
+        ),
+      );
+    } on Object {
+      return _denied();
+    }
+  }
 
   Future<EngineResult<AuthorizedPlan>> issue({
     required SessionRef session,

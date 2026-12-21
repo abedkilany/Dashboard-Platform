@@ -191,6 +191,8 @@ final class RelationalPlanValidator {
     }
 
     final root = _node(plan.ast.fields, schema, params, depth: 1, count: count);
+    final foldedGroupLimit = _foldedGroupLimit(plan.ast.fields);
+    if (foldedGroupLimit != null && plan.limit != foldedGroupLimit + 1) _fail();
     if (plan.projection.toSet().length != plan.projection.length ||
         plan.projection.any((id) => !root.columns.contains(id)))
       _fail();
@@ -323,11 +325,26 @@ final class RelationalPlanValidator {
           input.limit,
         );
       case 'aggregate':
-        _keys(value, {'op', 'input', 'groups', 'measures'});
+        _keys(
+          value,
+          value.containsKey('maxGroups')
+              ? {'op', 'input', 'groups', 'measures', 'maxGroups'}
+              : {'op', 'input', 'groups', 'measures'},
+        );
         final input = _child(value['input'], schema, params, depth, count);
         final groups = _strings(value['groups']);
         final measures = _list(value['measures']);
-        if (groups.toSet().length != groups.length || measures.isEmpty) _fail();
+        final hasMaxGroups = value.containsKey('maxGroups');
+        final maxGroups = value['maxGroups'];
+        if (groups.toSet().length != groups.length ||
+            measures.isEmpty ||
+            (hasMaxGroups &&
+                (groups.isEmpty ||
+                    maxGroups is! int ||
+                    maxGroups < 1 ||
+                    maxGroups >= maxLimit))) {
+          _fail();
+        }
         for (final id in groups) {
           if (!input.columns.contains(id)) _fail();
           _columnForScope(id, schema, input.tables);
@@ -346,6 +363,7 @@ final class RelationalPlanValidator {
             'input': input.ast,
             'groups': List<String>.unmodifiable(groups),
             'measures': List<Map<String, Object?>>.unmodifiable(checked),
+            if (hasMaxGroups) 'maxGroups': maxGroups,
           },
           input.tables,
           output,
@@ -606,6 +624,18 @@ final class RelationalPlanValidator {
     if (m.keys.toSet().length != expected.length ||
         !m.keys.toSet().containsAll(expected))
       _fail();
+  }
+
+  int? _foldedGroupLimit(Map<String, Object?> node) {
+    if (node.containsKey('maxGroups') && node['maxGroups'] is! int) _fail();
+    final value = node['maxGroups'];
+    final nested = node['input'];
+    final child = nested is Map<String, Object?>
+        ? _foldedGroupLimit(nested)
+        : null;
+    if (value == null) return child;
+    if (value is! int || child != null) _fail();
+    return value;
   }
 
   List<Object?> _list(Object? v) {

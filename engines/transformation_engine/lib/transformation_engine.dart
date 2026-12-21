@@ -12,6 +12,8 @@ export 'src/m_language/m_evaluator.dart'
         MTableOperatorResolver,
         MQueryEvaluator;
 export 'src/m_language/m_parser.dart' show MParser;
+export 'src/m_language/m_source_compiler.dart'
+    show MSourceCompiler, MSourceCompilationResult;
 export 'src/m_language/m_syntax.dart'
     show MSourceSpan, MParseDiagnostic, MParseResult, MQuery;
 export 'src/m_language/m_transform_plan_compiler.dart'

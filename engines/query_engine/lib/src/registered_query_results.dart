@@ -5,10 +5,12 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'authorized_derived_result_evaluator.dart';
 import 'registered_catalog_preview.dart';
 import 'registered_catalog_preview_execution.dart';
+import 'registered_import_dataset_execution.dart';
 import 'registered_query_derivation.dart';
 import 'registered_query_execution.dart';
 import 'registered_query_lineage.dart';
 import 'result_ownership_registry.dart';
+import 'result_page_authority_metadata.dart';
 
 typedef ReauthorizeResultPage = Future<EngineResult<void>> Function(
   ResultPageLease page,
@@ -18,13 +20,14 @@ typedef ReauthorizeResultPage = Future<EngineResult<void>> Function(
 /// Process-local R2 registry with current authority and exact lineage.
 final class RegisteredQueryResults
     with ResultOwnershipOperations
-    implements ErrorAwareQueryResultsPort {
+    implements ErrorAwareQueryResultsPort, ResultAuthorityMetadataResolverPort {
   RegisteredQueryResults({
     this.reauthorize,
     this.execution,
     this.catalogPreviews,
     this.previewExecution,
     this.derivedEvaluator,
+    this.importedDatasetAuthority,
     this.maxEntries = 128,
     this.maxBytes = 128 * 1024 * 1024,
   }) {
@@ -38,6 +41,7 @@ final class RegisteredQueryResults
   final RegisteredCatalogPreviews? catalogPreviews;
   final RegisteredCatalogPreviewExecution? previewExecution;
   final AuthorizedDerivedResultEvaluator? derivedEvaluator;
+  final ImportedDatasetAuthorityPort? importedDatasetAuthority;
   final int maxEntries;
   final int maxBytes;
   final RegisteredQueryLineage _lineage = const RegisteredQueryLineage();
@@ -50,6 +54,37 @@ final class RegisteredQueryResults
       StreamController<QueryResultRevocation>.broadcast(sync: true);
   int _retainedBytes = 0;
   int get retainedBytes => _retainedBytes;
+
+  /// Returns only identity, scope, grant, privacy and expiry metadata. This
+  /// method does not return or copy the stored result page payload.
+  @override
+  Future<EngineResult<ResultPageAuthorityMetadata>>
+  resolveCurrentResultAuthorityMetadata(
+    QueryResultRef ref,
+    OperationContext context,
+  ) async {
+    context.checkActive();
+    final stored = _pages[ref.value];
+    final page = stored?.page;
+    final sources = page?.schemas
+        .map((schema) => schema.generation.sourceId)
+        .toSet();
+    if (page == null ||
+        page.ref.value != ref.value ||
+        context.projectId != page.projectId ||
+        context.principalId != page.principalId ||
+        context.roleId != page.roleId ||
+        context.modelRevision != page.modelRevision ||
+        sources == null ||
+        sources.isEmpty ||
+        sources.contains(null) ||
+        context.sourceScope.toSet().length != context.sourceScope.length ||
+        !context.sourceScope.toSet().containsAll(sources) ||
+        !page.expiresAt.isAfter(DateTime.now().toUtc())) {
+      return _denied('result.input_authority_unavailable');
+    }
+    return EngineResult.success(ResultPageAuthorityMetadata.fromLease(page));
+  }
 
   /// Revokes session-owned pages and their descendants after a permission or
   /// profile-generation transition. The invalidation scope must be current.
@@ -88,6 +123,22 @@ final class RegisteredQueryResults
     context,
     allowDerived: false,
     requiresBoundPlan: false,
+  );
+
+  /// Registers a leaf emitted by RegisteredImportedDatasetExecution. Its
+  /// current dataset authority is re-resolved during registration and every
+  /// subsequent result lookup; generic callers cannot register import leaves.
+  Future<EngineResult<QueryResultRef>> registerCurrentImportedPage(
+    ResultPageLease page,
+    ImportedDatasetAuthoritySnapshot authority,
+    OperationContext context,
+  ) => _registerPage(
+    page,
+    context,
+    allowDerived: false,
+    requiresBoundPlan: false,
+    allowImported: true,
+    importAuthority: authority,
   );
 
   Future<EngineResult<QueryResultRef>> registerCurrentPreviewPage(
@@ -145,12 +196,86 @@ final class RegisteredQueryResults
     ) is EngineSuccess<void>;
   }
 
+  Future<EngineResult<void>> _reauthorizeImported(
+    ImportedDatasetAuthoritySnapshot expected,
+    OperationContext context, {
+    ResultPageLease? page,
+  }) async {
+    final port = importedDatasetAuthority;
+    if (port == null) return _denied('result.import_authority_unavailable');
+    final scoped = page == null
+        ? context
+        : _lineage.scopeForInput(page, context);
+    if (scoped == null) return _denied('result.import_authority_unavailable');
+    final current = await port.reauthorize(expected: expected, context: scoped);
+    if (current is! EngineSuccess<ImportedDatasetAuthoritySnapshot> ||
+        !expected.sameAuthorityAs(current.value)) {
+      return _denied('result.import_authority_changed');
+    }
+    return const EngineResult.success(null);
+  }
+
+  bool _matchesImportedPage(
+    ResultPageLease page,
+    ImportedDatasetAuthoritySnapshot authority,
+  ) {
+    final expectedColumns = authority.schema.tables.single.columns;
+    final batch = page.page.maskedBatchForErrorAwareProcessing;
+    if (page.intent != ResultReadIntent.importData ||
+        page.schemas.length != 1 ||
+        page.authorizedColumnIds.length != expectedColumns.length ||
+        batch.partial ||
+        batch.continuation != null ||
+        batch.rows.length != authority.rowCount ||
+        batch.columns.length != expectedColumns.length ||
+        !List<bool>.generate(
+          expectedColumns.length,
+          (index) =>
+              batch.columns[index].id == expectedColumns[index].id &&
+              batch.columns[index].name ==
+                  expectedColumns[index].physicalName &&
+              batch.columns[index].logicalType ==
+                  expectedColumns[index].logicalType &&
+              batch.columns[index].nullable == expectedColumns[index].nullable,
+        ).every((matches) => matches)) {
+      return false;
+    }
+    final schema = page.schemas.single;
+    final grant = authority.grants.single;
+    return page.projectId == authority.generation.projectId &&
+        page.principalId == authority.principalId &&
+        page.roleId == authority.roleId &&
+        page.modelRevision == authority.modelRevision &&
+        schema.session.value == authority.session.value &&
+        schema.generation == authority.generation &&
+        schema.databaseId == authority.datasetId &&
+        schema.schemaRevision == authority.datasetRevision &&
+        schema.schemaFingerprint == authority.schema.fingerprint &&
+        _samePrivacyStamp(schema.privacy, authority.privacy) &&
+        schema.grants.length == authority.grants.length &&
+        schema.grants.single.value == grant.ref.value &&
+        page.authorizedColumnIds.containsAll(
+          authority.schema.tables.single.columns.map((column) => column.id),
+        );
+  }
+
+  bool _samePrivacyStamp(SourcePrivacyStamp left, SourcePrivacyStamp right) =>
+      left.generation == right.generation &&
+      left.label == right.label &&
+      left.policyRevision == right.policyRevision &&
+      left.labelRevision == right.labelRevision &&
+      left.purposeId == right.purposeId &&
+      left.audienceId == right.audienceId &&
+      left.evidenceId == right.evidenceId;
+
   Future<EngineResult<QueryResultRef>> _registerPage(
     ResultPageLease page,
     OperationContext context, {
     required bool allowDerived,
     required bool requiresBoundPlan,
     bool allowPreview = false,
+    bool allowImported = false,
+    ImportedDatasetAuthoritySnapshot? importAuthority,
   }) async {
     try {
       context.checkActive();
@@ -163,6 +288,14 @@ final class RegisteredQueryResults
           (allowDerived && page.parentResults.isEmpty) ||
           (requiresBoundPlan && page.queryPlanIdentity == null) ||
           (page.intent == ResultReadIntent.preview && !allowPreview) ||
+          (page.intent == ResultReadIntent.importData &&
+              (!allowImported ||
+                  importAuthority == null ||
+                  page.queryPlanIdentity != null ||
+                  page.transformPlanIdentity != null ||
+                  page.parentResults.isNotEmpty)) ||
+          (page.intent != ResultReadIntent.importData &&
+              (allowImported || importAuthority != null)) ||
           (allowPreview &&
               (page.intent != ResultReadIntent.preview ||
                   page.queryPlanIdentity == null ||
@@ -187,6 +320,9 @@ final class RegisteredQueryResults
           page.expiresAt.isAfter(context.deadlineUtc)) {
         return _denied('result.registration_denied');
       }
+      if (allowImported && !_matchesImportedPage(page, importAuthority!)) {
+        return _denied('result.import_authority_unavailable');
+      }
       if (page.parentResults.isNotEmpty) {
         parents = await _lineage.resolveParents(
           child: page,
@@ -197,10 +333,16 @@ final class RegisteredQueryResults
           return _denied('result.derived_parent_unavailable');
       }
       final authority = reauthorize;
+      if (allowImported &&
+          await _reauthorizeImported(importAuthority!, context, page: page)
+              is! EngineSuccess<void>) {
+        return _denied('result.import_authority_unavailable');
+      }
       if (allowPreview && !await _reauthorizePreviewPage(page, context)) {
         return _denied('result.preview_authority_unavailable');
       }
       if (!allowPreview &&
+          !allowImported &&
           !requiresBoundPlan &&
           (authority == null ||
               await authority(page, context) is! EngineSuccess<void>)) {
@@ -240,6 +382,11 @@ final class RegisteredQueryResults
       if (allowPreview && !await _reauthorizePreviewPage(page, context)) {
         return _denied('result.preview_authority_changed');
       }
+      if (allowImported &&
+          await _reauthorizeImported(importAuthority!, context, page: page)
+              is! EngineSuccess<void>) {
+        return _denied('result.import_authority_changed');
+      }
       context.checkActive();
       if (_pages.containsKey(page.ref.value) ||
           !_sameStringList(initialScope, context.sourceScope) ||
@@ -264,6 +411,7 @@ final class RegisteredQueryResults
       final stored = _StoredPage(
         page: page,
         requiresBoundPlan: requiresBoundPlan,
+        importAuthority: importAuthority,
       );
       _pages[page.ref.value] = stored;
       for (final parent in page.parentResults) {
@@ -337,6 +485,44 @@ final class RegisteredQueryResults
     );
   }
 
+  /// Executes a registered DirectQuery plan against current provider state.
+  /// The registered execution cache is invalidated and bypassed before reads;
+  /// output pages still use the same private bound-plan registration route.
+  Stream<EngineResult<QueryResultRef>> executeFreshWithProvenance(
+    AuthorizedPlan plan,
+    OperationContext context,
+  ) async* {
+    final previews = catalogPreviews;
+    if (previews != null && previews.containsPlan(plan)) {
+      context.checkActive();
+      yield const EngineResult.failure(
+        EngineFailure(
+          code: 'query.refresh_preview_unsupported',
+          message: 'Current source refresh is unavailable for this plan.',
+        ),
+      );
+      return;
+    }
+    final executor = execution;
+    if (executor == null) {
+      context.checkActive();
+      yield const EngineResult.failure(
+        EngineFailure(
+          code: 'query.plan_registry_unavailable',
+          message: 'Authorized query plan resolution is unavailable.',
+        ),
+      );
+      return;
+    }
+    yield* executor.execute(
+      plan,
+      context,
+      _registerExecutionPage,
+      revokePage: _revokeExecutionPage,
+      forceRefresh: true,
+    );
+  }
+
   @override
   Future<EngineResult<QueryResultLease>> resolveCurrentResult(
     QueryResultRef ref,
@@ -370,8 +556,17 @@ final class RegisteredQueryResults
     }
     final authority = reauthorize;
     final isPreview = stored.page.intent == ResultReadIntent.preview;
+    final isImport = stored.page.intent == ResultReadIntent.importData;
     final authorized = isPreview
         ? await _reauthorizePreviewPage(stored.page, context)
+        : isImport
+        ? stored.importAuthority != null &&
+              _matchesImportedPage(stored.page, stored.importAuthority!) &&
+              await _reauthorizeImported(
+                stored.importAuthority!,
+                context,
+                page: stored.page,
+              ) is EngineSuccess<void>
         : stored.requiresBoundPlan ||
               authority != null &&
                   await authority(stored.page, context) is EngineSuccess<void>;
@@ -610,9 +805,14 @@ final class RegisteredQueryResults
 }
 
 final class _StoredPage {
-  _StoredPage({required this.page, this.requiresBoundPlan = false});
+  _StoredPage({
+    required this.page,
+    this.requiresBoundPlan = false,
+    this.importAuthority,
+  });
   final ResultPageLease page;
   final bool requiresBoundPlan;
+  final ImportedDatasetAuthoritySnapshot? importAuthority;
   final Set<String> children = <String>{};
 }
 

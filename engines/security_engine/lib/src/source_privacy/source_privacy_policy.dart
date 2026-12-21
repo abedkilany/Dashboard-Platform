@@ -177,7 +177,7 @@ final class SourcePrivacyPolicy {
       );
       context.checkActive();
       if (decision.policyRevision != stamp.policyRevision ||
-          decision.evidenceId.isEmpty ||
+          decision.evidenceId != stamp.evidenceId ||
           decision.state != SourcePrivacyAuthorizationState.granted) {
         throw SourcePrivacyPolicyException(
           decision.state == SourcePrivacyAuthorizationState.denied

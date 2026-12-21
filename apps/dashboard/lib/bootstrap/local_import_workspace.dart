@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dashboard_storage_engine/storage_engine.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,10 +12,21 @@ final class LocalImportWorkspace extends StatefulWidget {
     super.key,
     required this.localImport,
     required this.newContext,
+    this.registerDataset,
+    this.releaseRegisteredResult,
+    this.canRegisterDataset,
   });
 
   final NativeLocalImport localImport;
   final OperationContext Function() newContext;
+  final Future<EngineResult<QueryResultRef>> Function(
+    String datasetId,
+    OperationContext context,
+  )?
+  registerDataset;
+  final Future<void> Function(QueryResultRef, OperationContext)?
+  releaseRegisteredResult;
+  final bool Function()? canRegisterDataset;
 
   @override
   State<LocalImportWorkspace> createState() => _LocalImportWorkspaceState();
@@ -31,6 +44,8 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
   bool _busy = false;
   String? _status;
   OperationContext? _active;
+  QueryResultRef? _registered;
+  OperationContext? _registeredContext;
 
   Future<void> _import() async {
     final context = widget.newContext();
@@ -108,6 +123,51 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
     }
   }
 
+  Future<void> _register() async {
+    final dataset = _dataset;
+    final register = widget.registerDataset;
+    if (dataset == null || register == null || _busy) return;
+    final context = widget.newContext();
+    _active = context;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    QueryResultRef? produced;
+    try {
+      final result = await register(dataset.id, context);
+      context.checkActive();
+      if (result is! EngineSuccess<QueryResultRef>) {
+        setState(() => _status = 'Import result registration was denied.');
+        return;
+      }
+      produced = result.value;
+      final old = _registered;
+      final oldContext = _registeredContext;
+      _registered = produced;
+      produced = null;
+      _registeredContext = context;
+      if (old != null && oldContext != null) {
+        await widget.releaseRegisteredResult?.call(old, oldContext);
+      }
+      if (mounted) {
+        setState(
+          () => _status = 'Import registered for authorized composite queries.',
+        );
+      }
+    } on Object {
+      if (mounted) {
+        setState(() => _status = 'Import result registration is unavailable.');
+      }
+    } finally {
+      if (produced != null) {
+        await widget.releaseRegisteredResult?.call(produced, context);
+      }
+      _active = null;
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   String _previewText(QueryBatch batch) {
     final columns = batch.columns.take(12).toList(growable: false);
     final lines = <String>[
@@ -142,6 +202,15 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
     final dataset = _dataset;
     if (dataset != null) _source.unregister(dataset.id);
     _source.clear();
+    final registered = _registered;
+    final registeredContext = _registeredContext;
+    _registered = null;
+    _registeredContext = null;
+    if (registered != null && registeredContext != null) {
+      unawaited(
+        widget.releaseRegisteredResult?.call(registered, registeredContext),
+      );
+    }
     if (mounted) {
       setState(() {
         _dataset = null;
@@ -157,6 +226,13 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
   void dispose() {
     _active?.cancellation.cancel();
     _source.clear();
+    final registered = _registered;
+    final registeredContext = _registeredContext;
+    if (registered != null && registeredContext != null) {
+      unawaited(
+        widget.releaseRegisteredResult?.call(registered, registeredContext),
+      );
+    }
     super.dispose();
   }
 
@@ -189,6 +265,13 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
           FilledButton(
             onPressed: _busy ? null : _query,
             child: const Text('Query imported data'),
+          ),
+        if (_dataset != null &&
+            widget.registerDataset != null &&
+            (widget.canRegisterDataset?.call() ?? true))
+          FilledButton(
+            onPressed: _busy ? null : _register,
+            child: const Text('Register for authorized composite queries'),
           ),
         if (_busy) const LinearProgressIndicator(),
         if (_status case final status?)

@@ -225,6 +225,96 @@ void main() {
       expect(value.projectRevision, 1);
     });
 
+    test('saves M source and compiled plan in the same project CAS', () async {
+      final storage = _MemoryStorage();
+      final repository = ProjectTransformPipelineRepository(storage: storage);
+      final context = _context(projectId: 'project-1');
+      const source = 'let\n    Source = "orders"\nin\n    Source';
+
+      final saved = await repository.saveMSourcePipeline(
+        'pipeline-1',
+        _plan(),
+        source,
+        null,
+        0,
+        context,
+      );
+      expect(saved, isA<EngineSuccess<StoredTransformPipeline>>());
+      final loaded = await repository.loadPipeline('pipeline-1', context);
+      expect(loaded, isA<EngineSuccess<StoredTransformPipeline>>());
+      final value = (loaded as EngineSuccess<StoredTransformPipeline>).value;
+      expect(value.mSource, source);
+      expect(value.projectRevision, 1);
+      expect(
+        storage._projects['project-1']?.data['transform.pipelines.v2'],
+        isNotNull,
+      );
+    });
+
+    test(
+      'structured save clears M source to avoid plan/source drift',
+      () async {
+        final repository = ProjectTransformPipelineRepository(
+          storage: _MemoryStorage(),
+        );
+        final context = _context(projectId: 'project-1');
+        const source = 'let Source = 1 in Source';
+        await repository.saveMSourcePipeline(
+          'pipeline-1',
+          _plan(),
+          source,
+          null,
+          0,
+          context,
+        );
+        final updated = await repository.savePipeline(
+          'pipeline-1',
+          _plan(revision: 1),
+          0,
+          1,
+          context,
+        );
+        expect(updated, isA<EngineSuccess<StoredTransformPipeline>>());
+        expect(
+          (updated as EngineSuccess<StoredTransformPipeline>).value.mSource,
+          isNull,
+        );
+      },
+    );
+
+    test('legacy records reopen with no editable M source', () async {
+      final repository = ProjectTransformPipelineRepository(
+        storage: _MemoryStorage(),
+      );
+      final saved = await repository.savePipeline(
+        'pipeline-1',
+        _plan(),
+        null,
+        0,
+        _context(projectId: 'project-1'),
+      );
+      expect(saved, isA<EngineSuccess<StoredTransformPipeline>>());
+      expect(
+        (saved as EngineSuccess<StoredTransformPipeline>).value.mSource,
+        isNull,
+      );
+    });
+
+    test('rejects oversized M text before project mutation', () async {
+      final storage = _MemoryStorage();
+      final repository = ProjectTransformPipelineRepository(storage: storage);
+      final saved = await repository.saveMSourcePipeline(
+        'pipeline-1',
+        _plan(),
+        'a' * (64 * 1024 + 1),
+        null,
+        0,
+        _context(projectId: 'project-1'),
+      );
+      expect(saved, isA<EngineFailed<StoredTransformPipeline>>());
+      expect(storage._projects['project-1'], isNull);
+    });
+
     test(
       'rejects stale project revisions and create over an existing ID',
       () async {
@@ -325,9 +415,9 @@ void main() {
   });
 }
 
-TransformPlan _plan() => TransformPlan(
+TransformPlan _plan({int revision = 0}) => TransformPlan(
   schemaVersion: 2,
-  revision: 0,
+  revision: revision,
   declaredInputs: const ['Source'],
   steps: [
     TransformStep.structured(

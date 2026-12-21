@@ -1,7 +1,9 @@
-import 'package:dashboard_contracts/dashboard_contracts.dart';
+import 'package:dashboard_connection_engine/src/modes/query_mode_policy.dart';
+import 'package:dashboard_security_engine/security_engine.dart';
 
 import 'current_transform_pipeline_resolver.dart';
 import 'registered_query_lineage.dart';
+import 'result_page_authority_metadata.dart';
 
 typedef AuthorizeDerivedMaterialization = Future<EngineResult<void>> Function(
   List<ResultSchemaProvenance> schemas,
@@ -50,12 +52,18 @@ final class AuthorizedDerivedResultEvaluator {
     required this.transformation,
     this.authorizeMaterialization,
     this.resolveOutputColumns,
+    this.compositeModePolicy,
+    this.permissionAuthorization,
+    this.sourcePrivacyPolicy,
   });
 
   final RepositoryCurrentTransformPipelineResolver pipelineResolver;
   final ErrorAwareTransformationPort transformation;
   final AuthorizeDerivedMaterialization? authorizeMaterialization;
   final ResolveTransformOutputColumns? resolveOutputColumns;
+  final QueryModePolicy? compositeModePolicy;
+  final PermissionAuthorizationPort? permissionAuthorization;
+  final SourcePrivacyPolicy? sourcePrivacyPolicy;
   static const _lineage = RegisteredQueryLineage();
 
   Future<EngineResult<DerivedResultDraft>> deriveAuthorized({
@@ -94,6 +102,21 @@ final class AuthorizedDerivedResultEvaluator {
           !declared.toSet().containsAll(declaredInputs.keys)) {
         return _denied('result.declared_inputs_mismatch');
       }
+      if (context.sourceScope.length > 1) {
+        final preflight = await authorizeCompositeInputsBeforeRead(
+          declaredInputs.values
+              .expand((pages) => pages)
+              .map(ResultPageAuthorityMetadata.fromLease)
+              .toList(),
+          context,
+        );
+        context.checkActive();
+        if (preflight is! EngineSuccess<void>) {
+          return EngineResult.failure(
+            (preflight as EngineFailed<void>).failure,
+          );
+        }
+      }
       final pages = <String, ErrorAwareResultPage>{};
       final inputLeases = <ResultPageLease>[];
       final inputRefs = <String>{};
@@ -123,7 +146,8 @@ final class AuthorizedDerivedResultEvaluator {
           final current = currentResult.value;
           if (current.ref.value != requested.ref.value ||
               !inputRefs.add(current.ref.value) ||
-              current.intent != ResultReadIntent.query ||
+              (current.intent != ResultReadIntent.query &&
+                  current.intent != ResultReadIntent.importData) ||
               current.projectId != context.projectId ||
               current.principalId != context.principalId ||
               current.roleId != context.roleId ||
@@ -157,6 +181,12 @@ final class AuthorizedDerivedResultEvaluator {
       final lineage = _flattenLineage(inputLeases, context);
       if (lineage == null) return _denied('result.input_lineage_invalid');
       final materialization = authorizeMaterialization;
+      final sourceIds = lineage
+          .map((schema) => schema.generation.sourceId!)
+          .toSet();
+      if (sourceIds.length > 1 && materialization == null) {
+        return _denied('result.derived_materialization_denied');
+      }
       if (materialization != null &&
           await materialization(lineage, context) is! EngineSuccess<void>) {
         return _denied('result.derived_materialization_denied');
@@ -239,6 +269,189 @@ final class AuthorizedDerivedResultEvaluator {
     }
   }
 
+  Future<EngineResult<void>> authorizeCompositeInputsBeforeRead(
+    List<ResultPageAuthorityMetadata> requestedPages,
+    OperationContext context,
+  ) async {
+    final modePolicy = compositeModePolicy;
+    final authorization = permissionAuthorization;
+    final privacy = sourcePrivacyPolicy;
+    if (modePolicy == null || authorization == null || privacy == null) {
+      return _denied('result.derived_materialization_denied');
+    }
+    final modes = <String, QueryExecutionMode>{};
+    final sessions = <String, SessionRef>{};
+    final generations = <String, SourceGenerationStamp>{};
+    final scopesBySource = <String, Map<String, RequiredScope>>{};
+    final grantsBySource = <String, Map<String, PermissionGrantRef>>{};
+    final privacyBySource = <String, SourcePrivacyStamp>{};
+    for (final page in requestedPages) {
+      context.checkActive();
+      if (page.projectId != context.projectId ||
+          page.principalId != context.principalId ||
+          page.roleId != context.roleId ||
+          page.modelRevision != context.modelRevision ||
+          !page.expiresAt.isAfter(DateTime.now().toUtc()) ||
+          page.schemas.isEmpty) {
+        return _denied('result.derived_materialization_denied');
+      }
+      final intentMode = page.intent == ResultReadIntent.importData
+          ? QueryExecutionMode.import
+          : (page.intent == ResultReadIntent.query
+                ? QueryExecutionMode.directQuery
+                : null);
+      if (intentMode == null) {
+        return _denied('result.derived_materialization_denied');
+      }
+      for (final schema in page.schemas) {
+        final sourceId = schema.generation.sourceId;
+        if (sourceId == null ||
+            schema.generation.projectId != context.projectId ||
+            !context.sourceScope.contains(sourceId) ||
+            schema.grants.isEmpty ||
+            schema.schemaRevision < 0 ||
+            schema.schemaFingerprint.isEmpty) {
+          return _denied('result.derived_materialization_denied');
+        }
+        final previousMode = modes[sourceId];
+        final previousSession = sessions[sourceId];
+        final previousGeneration = generations[sourceId];
+        final previousPrivacy = privacyBySource[sourceId];
+        if ((previousMode != null && previousMode != intentMode) ||
+            (previousSession != null &&
+                previousSession.value != schema.session.value) ||
+            (previousGeneration != null &&
+                previousGeneration != schema.generation) ||
+            (previousPrivacy != null &&
+                !_samePrivacy(previousPrivacy, schema.privacy))) {
+          return _denied('result.derived_materialization_denied');
+        }
+        modes[sourceId] = intentMode;
+        sessions[sourceId] = schema.session;
+        generations[sourceId] = schema.generation;
+        privacyBySource[sourceId] = schema.privacy;
+        final sourceContext = _sourceContext(context, sourceId);
+        final sourceScopes = scopesBySource.putIfAbsent(
+          sourceId,
+          () => <String, RequiredScope>{},
+        );
+        final sourceGrants = grantsBySource.putIfAbsent(
+          sourceId,
+          () => <String, PermissionGrantRef>{},
+        );
+        for (final reference in schema.grants) {
+          sourceContext.checkActive();
+          final result = await authorization.resolveCurrentGrant(
+            reference,
+            sourceContext,
+          );
+          if (result is! EngineSuccess<PermissionGrantSnapshot>) {
+            return _denied('result.derived_materialization_denied');
+          }
+          final grant = result.value;
+          final operation = intentMode == QueryExecutionMode.import
+              ? ReadPermissionOperations.importRead
+              : ReadPermissionOperations.queryRead;
+          if (grant.ref.value != reference.value ||
+              grant.session.value != schema.session.value ||
+              grant.generation != schema.generation ||
+              grant.principalId != context.principalId ||
+              grant.roleId != context.roleId ||
+              grant.scope.resource.kind !=
+                  ReadPermissionOperations.tableResource ||
+              grant.scope.resource.id.isEmpty ||
+              grant.scope.operations.length != 1 ||
+              grant.scope.operations.single != operation) {
+            return _denied('result.derived_materialization_denied');
+          }
+          final tableId = grant.scope.resource.id;
+          final previousScope = sourceScopes[tableId];
+          final previousGrant = sourceGrants[tableId];
+          if (previousScope != null &&
+              (previousScope.schemaVersion != grant.scope.schemaVersion ||
+                  previousScope.resource.kind != grant.scope.resource.kind ||
+                  previousScope.resource.id != grant.scope.resource.id ||
+                  previousScope.operations
+                      .toSet()
+                      .difference(grant.scope.operations.toSet())
+                      .isNotEmpty ||
+                  grant.scope.operations
+                      .toSet()
+                      .difference(previousScope.operations.toSet())
+                      .isNotEmpty ||
+                  previousGrant?.value != reference.value)) {
+            return _denied('result.derived_materialization_denied');
+          }
+          sourceScopes[tableId] = grant.scope;
+          sourceGrants[tableId] = reference;
+        }
+      }
+    }
+    if (modes.length != context.sourceScope.length ||
+        !modes.keys.toSet().containsAll(context.sourceScope)) {
+      return _denied('result.derived_materialization_denied');
+    }
+    final sourceGrantSets = <String, CompositeSourceGrantSet>{};
+    for (final sourceId in context.sourceScope) {
+      final mode = modes[sourceId];
+      final generation = generations[sourceId];
+      final session = sessions[sourceId];
+      final sourceScopes = scopesBySource[sourceId];
+      final sourceGrants = grantsBySource[sourceId];
+      if (mode == null ||
+          generation == null ||
+          session == null ||
+          sourceScopes == null ||
+          sourceGrants == null ||
+          sourceScopes.length != sourceGrants.length) {
+        return _denied('result.derived_materialization_denied');
+      }
+      sourceGrantSets[sourceId] = CompositeSourceGrantSet(
+        sourceId: sourceId,
+        mode: mode,
+        session: session,
+        generation: generation,
+        tableScopes: sourceScopes.values.toList(growable: false),
+        grants: sourceGrants.values.toList(growable: false),
+      );
+    }
+    try {
+      await modePolicy.validateCompositeAuthorized(
+        sources: sourceGrantSets,
+        privacyEvidence: privacyBySource.values.toList(growable: false),
+        authorization: authorization,
+        privacyPolicy: privacy,
+        context: context,
+      );
+      return const EngineResult<void>.success(null);
+    } on Object {
+      return _denied('result.derived_materialization_denied');
+    }
+  }
+
+  bool _samePrivacy(SourcePrivacyStamp left, SourcePrivacyStamp right) =>
+      left.generation == right.generation &&
+      left.label == right.label &&
+      left.policyRevision == right.policyRevision &&
+      left.labelRevision == right.labelRevision &&
+      left.purposeId == right.purposeId &&
+      left.audienceId == right.audienceId &&
+      left.evidenceId == right.evidenceId;
+
+  OperationContext _sourceContext(OperationContext context, String sourceId) =>
+      OperationContext(
+        correlationId: context.correlationId,
+        requestId: context.requestId,
+        cancellation: context.cancellation,
+        deadline: context.deadline,
+        projectId: context.projectId,
+        principalId: context.principalId,
+        roleId: context.roleId,
+        sourceScope: <String>[sourceId],
+        budget: context.budget,
+        modelRevision: context.modelRevision,
+      );
+
   ErrorAwareResultPage? _combineInputPages(
     List<ResultPageLease> pages,
     OperationContext context,
@@ -247,7 +460,14 @@ final class AuthorizedDerivedResultEvaluator {
     final first = pages.first;
     final identity = first.queryPlanIdentity;
     final transformIdentity = first.transformPlanIdentity;
-    if ((identity == null &&
+    final isImportLeaf = first.intent == ResultReadIntent.importData;
+    if ((isImportLeaf &&
+            (identity != null ||
+                transformIdentity != null ||
+                first.parentResults.isNotEmpty ||
+                pages.length != 1)) ||
+        (!isImportLeaf &&
+            identity == null &&
             (transformIdentity == null || first.parentResults.isEmpty)) ||
         first.pageOrdinal != 0 ||
         first.requestedCursor != null) {
@@ -271,7 +491,8 @@ final class AuthorizedDerivedResultEvaluator {
     for (var index = 0; index < pages.length; index++) {
       final lease = pages[index];
       final batch = lease.page.maskedBatchForErrorAwareProcessing;
-      if (lease.pageOrdinal != index ||
+      if (lease.intent != first.intent ||
+          lease.pageOrdinal != index ||
           !_sameQueryIdentity(identity, lease.queryPlanIdentity) ||
           !_sameTransformIdentity(
             transformIdentity,

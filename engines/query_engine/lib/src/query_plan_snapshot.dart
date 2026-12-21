@@ -287,6 +287,15 @@ final class QueryPlanBindingChecks {
 
 enum RegisteredQueryPlanIntent { query, preview }
 
+/// Private execution guard for grouped folds. The query plan requests one
+/// extra group so the executor can detect overflow before publishing a page.
+final class FoldedGroupOverflowGuard {
+  const FoldedGroupOverflowGuard({required this.maxGroups})
+    : assert(maxGroups > 0);
+  final int maxGroups;
+  int get sentinelLimit => maxGroups + 1;
+}
+
 final class RegisteredQueryPlanBinding {
   RegisteredQueryPlanBinding({
     required this.plan,
@@ -298,6 +307,7 @@ final class RegisteredQueryPlanBinding {
     required this.authority,
     required this.planIdentity,
     this.intent = RegisteredQueryPlanIntent.query,
+    this.foldedGroupOverflowGuard,
   }) : tableIds = List<TableId>.unmodifiable(tableIds);
 
   final QueryPlan plan;
@@ -309,6 +319,7 @@ final class RegisteredQueryPlanBinding {
   final CurrentQueryAuthority authority;
   final String planIdentity;
   final RegisteredQueryPlanIntent intent;
+  final FoldedGroupOverflowGuard? foldedGroupOverflowGuard;
 }
 
 final class RegisteredQueryPlanEntry {

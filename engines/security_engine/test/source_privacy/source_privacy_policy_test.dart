@@ -109,6 +109,27 @@ void main() {
     );
   });
 
+  test(
+    'denies a materialization decision for different privacy evidence',
+    () async {
+      final a = stamp(generationA);
+      await expectLater(
+        SourcePrivacyPolicy(
+          _FakeAuthority({
+            'source-a': a,
+          }, materializationEvidenceId: 'different-evidence'),
+        ).authorizeMaterialization([a], context(scope: const ['source-a'])),
+        throwsA(
+          isA<SourcePrivacyPolicyException>().having(
+            (error) => error.code,
+            'code',
+            SourcePrivacyDecisionCode.authorizationUnknown,
+          ),
+        ),
+      );
+    },
+  );
+
   test('denies a missing, duplicated, or out-of-project source', () async {
     final a = stamp(generationA);
     final policy = SourcePrivacyPolicy(_FakeAuthority({'source-a': a}));
@@ -145,8 +166,9 @@ void main() {
 }
 
 final class _FakeAuthority implements SourcePrivacyAuthority {
-  _FakeAuthority(this.stamps);
+  _FakeAuthority(this.stamps, {this.materializationEvidenceId});
   final Map<String, SourcePrivacyStamp> stamps;
+  final String? materializationEvidenceId;
   void Function()? onAuthorize;
 
   @override
@@ -163,7 +185,7 @@ final class _FakeAuthority implements SourcePrivacyAuthority {
     onAuthorize?.call();
     return SourcePrivacyAuthorization(
       state: SourcePrivacyAuthorizationState.granted,
-      evidenceId: 'materialization-${stamp.generation.sourceId}',
+      evidenceId: materializationEvidenceId ?? stamp.evidenceId,
       policyRevision: stamp.policyRevision,
     );
   }

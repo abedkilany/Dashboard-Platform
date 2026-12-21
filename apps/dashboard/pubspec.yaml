@@ -32,7 +32,9 @@ dependencies:
   dashboard_platform_foundation: {path: ../../platforms/foundation}
 
 dev_dependencies:
-  test: 1.27.0
+  flutter_test:
+    sdk: flutter
+  test: 1.32.0
 hooks:
   user_defines:
     sqlite3:

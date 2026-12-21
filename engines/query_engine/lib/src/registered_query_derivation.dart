@@ -5,6 +5,15 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 import 'authorized_derived_result_evaluator.dart';
 import 'registered_query_lineage.dart';
+import 'result_page_authority_metadata.dart';
+
+abstract interface class ResultAuthorityMetadataResolverPort {
+  Future<EngineResult<ResultPageAuthorityMetadata>>
+  resolveCurrentResultAuthorityMetadata(
+    QueryResultRef ref,
+    OperationContext context,
+  );
+}
 
 typedef RegisterDerivedResultPage =
     Future<EngineResult<QueryResultRef>> Function(
@@ -100,6 +109,32 @@ final class RegisteredQueryDerivation {
       );
     }
     final inputs = validated.value;
+    if (context.sourceScope.length > 1) {
+      if (results is! ResultAuthorityMetadataResolverPort) {
+        return _denied('result.input_authority_unavailable');
+      }
+      final metadataResolver = results as ResultAuthorityMetadataResolverPort;
+      final metadata = <ResultPageAuthorityMetadata>[];
+      for (final refs in inputs.values) {
+        for (final ref in refs) {
+          final current = await metadataResolver
+              .resolveCurrentResultAuthorityMetadata(ref, context);
+          context.checkActive();
+          if (current is! EngineSuccess<ResultPageAuthorityMetadata>) {
+            return _denied('result.input_authority_unavailable');
+          }
+          metadata.add(current.value);
+        }
+      }
+      final preflight = await evaluator.authorizeCompositeInputsBeforeRead(
+        metadata,
+        context,
+      );
+      context.checkActive();
+      if (preflight is! EngineSuccess<void>) {
+        return EngineResult.failure((preflight as EngineFailed<void>).failure);
+      }
+    }
     final inputLeases = <String, List<ResultPageLease>>{};
     for (final entry in inputs.entries) {
       final leases = <ResultPageLease>[];

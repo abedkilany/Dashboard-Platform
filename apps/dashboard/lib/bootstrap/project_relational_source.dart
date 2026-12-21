@@ -141,6 +141,16 @@ final class ProjectRelationalSource {
   final Map<String, _RelationalCatalogCursor> _catalogCursors = {};
   final math.Random _cursorRandom = math.Random.secure();
 
+  /// Invalidates outstanding app-side continuations for one source generation.
+  /// Provider work is short lived and owns no session after its operation ends.
+  void invalidateSource(String sourceId) {
+    _catalogCursors.removeWhere((_, cursor) => cursor.sourceId == sourceId);
+  }
+
+  /// Clears every retained continuation when the authenticated project owner
+  /// closes this adapter.
+  void close() => _catalogCursors.clear();
+
   /// Reads one schema catalog page under a fresh catalog grant and privacy
   /// check. Continuations are app-issued, single-use references; the host is
   /// asked to re-read the provider catalog on every page and return its stable

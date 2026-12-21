@@ -104,6 +104,7 @@ final class SqliteLocalDatasetStore {
             projectId: project,
             sourceId: sourceId,
             rowCount: 0,
+            datasetRevision: 1,
             createdAtUtc: DateTime.now().toUtc(),
           ),
         );
