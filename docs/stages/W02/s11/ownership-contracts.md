@@ -14,14 +14,16 @@
 | Package | F-IDs | Exclusive implementation ownership |
 |---|---|---|
 | A — multi-source production integration | F003, F012, F113 | `connectors/{postgresql,mysql,mariadb,oracle,sqlite}/**`; `engines/security_engine/lib/src/source_privacy/**`; `apps/dashboard/lib/bootstrap/**`; matching connector, security, dashboard bootstrap and `s09_sources` tests. |
-| B — query execution and composite models | F008, F010, F124; review F125 | `engines/query_engine/**`; `engines/connection_engine/lib/src/modes/**` and matching tests; `engines/transformation_engine/lib/src/pipeline/**` and matching tests. |
-| C — M production editor | F035 | `engines/transformation_engine/lib/src/m_language/**` and matching tests; `apps/dashboard/lib/features/transformation/m_editor/**` and matching tests. Other app transformation files need an explicit path-specific handoff before editing. |
+| B — query execution and composite models | F008, F010, F124; review F125 | `engines/query_engine/**`; `engines/connection_engine/lib/src/modes/**` and matching tests; `engines/transformation_engine/lib/src/pipeline/**` and matching tests. B implements the M-source persistence subtype in the project pipeline repository. |
+| C — M production editor | F035 | `engines/transformation_engine/lib/src/m_language/**` and matching tests; `apps/dashboard/lib/features/transformation/**` and matching tests; additive `core/contracts/lib/src/engine/structured_transformation_ports.dart`, its existing public barrel export, and focused contract-surface tests. |
 | Architect integration | traceability and closure evidence | `docs/stages/W02/s11/**`, the S11 evidence matrix, package integration/decision/security reports, and final review. |
 
 No worker may edit another package's paths. Root package manifests/lockfiles,
-public barrels/shared contracts, central app route registries, CI, and G0
-acceptance criteria are reserved and require an explicit serialized integration
-handoff. Cross-package source/API changes must be additive and reported before
+central app route registries, CI, and G0 acceptance criteria are reserved and
+require an explicit serialized integration handoff. Package C has the
+path-specific contract assignment shown above; its M-source repository subtype
+must preserve existing repository implementers and use the same project/pipeline
+revision CAS as plan persistence. Cross-package source/API changes must be additive and reported before
 implementation; no worker may relax existing authorization or privacy checks.
 
 ## Shared contracts and security invariants
