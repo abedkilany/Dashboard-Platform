@@ -7,3 +7,6 @@ environment:
   sdk: '>=3.14.0 <4.0.0'
 dependencies:
   dashboard_contracts: {path: ../../core/contracts}
+
+dev_dependencies:
+  test: 1.32.0
