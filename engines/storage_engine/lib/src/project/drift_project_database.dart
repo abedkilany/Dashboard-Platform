@@ -158,15 +158,15 @@ final class _DriftProjectTransaction implements ProjectTransaction {
     return changed == 1;
   }
 
-  List<Variable<Object>> _variables(StoredProject project) => [
-    Variable.withString(project.id),
-    Variable.withString(project.name),
-    Variable.withInt(project.schemaVersion),
-    Variable.withInt(project.revision),
-    Variable.withInt(project.modelRevision),
-    Variable.withString(project.updatedAt.toUtc().toIso8601String()),
-    Variable.withString(jsonEncode(project.data)),
-    Variable.withString(jsonEncode(_encodeRefs(project.refs))),
+  List<Object?> _variables(StoredProject project) => [
+    project.id,
+    project.name,
+    project.schemaVersion,
+    project.revision,
+    project.modelRevision,
+    project.updatedAt.toUtc().toIso8601String(),
+    jsonEncode(project.data),
+    jsonEncode(_encodeRefs(project.refs)),
   ];
 
   StoredProject _decode(Map<String, Object?> row) {

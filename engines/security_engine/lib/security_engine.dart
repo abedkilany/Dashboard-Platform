@@ -4,6 +4,8 @@ import 'package:dashboard_contracts/dashboard_contracts.dart';
 
 export 'package:dashboard_contracts/dashboard_contracts.dart';
 
+export 'src/source_privacy/project_source_privacy_authority.dart';
+export 'src/source_privacy/source_privacy_policy.dart';
 export 'src/vault/credential_vault_adapter.dart';
 export 'src/vault/secure_secret_store.dart';
 

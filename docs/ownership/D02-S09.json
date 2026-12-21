@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "stage": "D02",
+  "session": "S09",
+  "baselineSha": "4838a037da04b1067ad56945968ea47b093d6188",
+  "pinnedParentSha": "4838a037da04b1067ad56945968ea47b093d6188",
+  "contractVersion": "W02 S08 public contracts",
+  "reservationAuthority": "Owner W02 closure",
+  "requiredWorkers": [
+    "W1",
+    "W2"
+  ],
+  "expiresAtUtc": "2026-12-20T18:03:00Z",
+  "reservedPaths": [
+    "docs/**",
+    ".github/**",
+    "core/**",
+    "tools/**",
+    "pubspec.lock",
+    "pubspec.yaml"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "engines/permission_engine/**",
+        "apps/dashboard/lib/main.dart",
+        "apps/dashboard/lib/bootstrap/host/**",
+        "apps/dashboard/lib/bootstrap/authenticated_w02_host.dart",
+        "apps/dashboard/lib/bootstrap/start_dashboard_w02.dart",
+        "apps/dashboard/lib/bootstrap/sql_server_w02_composition.dart",
+        "apps/dashboard/pubspec.yaml",
+        "apps/dashboard/test/s09_host/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "connectors/sql_server/**"
+      ]
+    }
+  ]
+}
