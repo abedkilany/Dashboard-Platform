@@ -34,4 +34,4 @@ Remaining review limits: provider-backed non-SQL routes expose typed bounded sou
 
 ## GitHub handoff
 
-The branch is `codex/w02-s11`. The final integrated SHA and PR/Issue checkpoint are recorded after commit and push. The PR remains draft and targets `main`; no merge is performed.
+The branch is `codex/w02-s11`. The source-and-test integration commit reviewed in this report is `1bf2932c5442d71a7a5a5e13c013e410fb0c7f71`. The PR remains draft and targets `main`; no merge is performed. The final documentation checkpoint commit and pushed PR head are recorded in the GitHub handoff.
