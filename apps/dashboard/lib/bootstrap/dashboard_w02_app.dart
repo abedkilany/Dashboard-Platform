@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:material_ui/material_ui.dart' hide Page;
@@ -59,8 +60,10 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
   SchemaSnapshot? schema;
   final columns = <ColumnId>{};
   QueryBatch? preview;
+  String? previewCursor;
   QueryResultRef? ref;
   OperationContext? previewContext;
+  OperationContext? activePreviewRequest;
   StreamSubscription<QueryResultRevocation>? revocations;
   bool busy = false;
   int epoch = 0;
@@ -74,6 +77,8 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
   bool current(int version) => mounted && epoch == version;
 
   void releasePreview() {
+    activePreviewRequest?.cancellation.cancel();
+    activePreviewRequest = null;
     final old = ref;
     final context = previewContext;
     ref = null;
@@ -81,6 +86,7 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
     unawaited(revocations?.cancel());
     revocations = null;
     preview = null;
+    previewCursor = null;
     if (old != null && context != null) {
       unawaited(
         widget.app.runtime.catalogPreview.releasePreviewResult(old, context),
@@ -196,7 +202,7 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
     });
   }
 
-  Future<void> loadPreview() async {
+  Future<void> loadPreview({String? cursor}) async {
     final db = database, object = table, snapshot = schema;
     if (db == null || object == null || snapshot == null || columns.isEmpty)
       return;
@@ -204,12 +210,16 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
     releasePreview();
     final app = widget.app;
     final context = app.newContext();
+    activePreviewRequest = context;
     final projection = Projection(
       schemaVersion: 2,
       columns: columns.toList(growable: false),
       schemaFingerprint: snapshot.fingerprint,
     );
-    const page = PageRequest(limit: 100);
+    final page = PageRequest(
+      limit: min(100, context.budget?.maxRows ?? 100),
+      cursor: cursor,
+    );
     QueryResultRef? produced;
     setState(() {
       busy = true;
@@ -258,6 +268,7 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
             });
         setState(() {
           preview = resolved.value.page.maskedBatchForErrorAwareProcessing;
+          previewCursor = preview?.continuation;
         });
         break;
       }
@@ -267,6 +278,9 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
           error = 'Preview is unavailable.';
         });
     } finally {
+      if (identical(activePreviewRequest, context)) {
+        activePreviewRequest = null;
+      }
       if (produced != null)
         await app.runtime.catalogPreview.releasePreviewResult(
           produced,
@@ -393,37 +407,56 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
         ),
       ],
     ),
-    body: SingleChildScrollView(
-      child: CatalogSelectionPanel(
-        databases: databases,
-        selectedDatabaseId: database,
-        schema: schema,
-        selectedObjectId: table,
-        selectedColumns: columns,
-        preview: preview,
-        previewAllowed: table != null && columns.isNotEmpty,
-        busy: busy,
-        errorMessage: error,
-        onDatabaseChanged: selectDatabase,
-        onObjectChanged: selectTable,
-        onColumnChanged: selectColumn,
-        onPreview: loadPreview,
-        onNextDatabases: switch (databaseCursor) {
-          final cursor? => () => loadDatabases(cursor: cursor),
-          null => null,
-        },
-        onNextObjects: switch ((database, schema?.nextCursor)) {
-          (final id?, final cursor?) => () => selectDatabase(
-            id,
-            cursor: cursor,
+    body: Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            child: CatalogSelectionPanel(
+              databases: databases,
+              selectedDatabaseId: database,
+              schema: schema,
+              selectedObjectId: table,
+              selectedColumns: columns,
+              preview: preview,
+              previewAllowed: table != null && columns.isNotEmpty,
+              busy: busy,
+              errorMessage: error,
+              onDatabaseChanged: selectDatabase,
+              onObjectChanged: selectTable,
+              onColumnChanged: selectColumn,
+              onPreview: () => loadPreview(),
+              onNextDatabases: switch (databaseCursor) {
+                final cursor? => () => loadDatabases(cursor: cursor),
+                null => null,
+              },
+              onNextObjects: switch ((database, schema?.nextCursor)) {
+                (final id?, final cursor?) => () => selectDatabase(
+                  id,
+                  cursor: cursor,
+                ),
+                _ => null,
+              },
+              onFirstObjects: switch ((database, onLaterObjectPage)) {
+                (final id?, true) => () => selectDatabase(id),
+                _ => null,
+              },
+            ),
           ),
-          _ => null,
-        },
-        onFirstObjects: switch ((database, onLaterObjectPage)) {
-          (final id?, true) => () => selectDatabase(id),
-          _ => null,
-        },
-      ),
+        ),
+        if (previewCursor != null)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 16, bottom: 8),
+              child: TextButton(
+                onPressed: busy
+                    ? null
+                    : () => loadPreview(cursor: previewCursor),
+                child: const Text('Next preview page'),
+              ),
+            ),
+          ),
+      ],
     ),
   );
 }

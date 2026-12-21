@@ -193,4 +193,107 @@ void main() {
       containsAll(<String>{'column', 'line', 'combo', 'map'}),
     );
   });
+
+  test('registers a current authorized declarative visual', () async {
+    final custom = _customVisualSpec(<String, Object?>{
+      'schemaVersion': 1,
+      'profile': 'basic_marks_v1',
+      'accessibilityLabel': 'Bound value mark',
+      'encodings': <String, Object?>{},
+      'marks': <Map<String, Object?>>[
+        <String, Object?>{
+          'shape': 'rect',
+          'x': 0.5,
+          'y': 0.5,
+          'width': 0.25,
+          'height': 0.25,
+          'fill': 'theme:primary',
+        },
+      ],
+    });
+    currentSpecs[custom.id] = custom;
+    results.pages[resultRef.value] = testSupport.visualRegistryLease(resultRef);
+
+    final registered = await registry.prepareRegistered(
+      custom,
+      Stream<QueryResultRef>.value(resultRef),
+      context,
+    );
+    expect(registered, isA<EngineSuccess<RegisteredVisualRef>>());
+    final ref = (registered as EngineSuccess<RegisteredVisualRef>).value;
+    final resolved = await registry.resolveCurrentVisual(ref, context);
+    expect(resolved, isA<EngineSuccess<RegisteredVisualLease>>());
+    final lease = (resolved as EngineSuccess<RegisteredVisualLease>).value;
+    expect(lease.visualId, custom.id);
+    expect(lease.visualRevision, custom.revision);
+    expect(lease.data.fields['kind'], 'custom_declarative');
+    expect(lease.data.fields['state'], 'ready');
+    expect(
+      lease.data.fields['customVisual'],
+      custom.style.fields['customVisual'],
+    );
+    await registry.releaseVisual(ref, context);
+  });
+
+  test('rejects executable or external declarative visual content', () async {
+    for (final (id, forbidden) in <(String, Map<String, Object?>)>[
+      (
+        'custom-code',
+        <String, Object?>{
+          'shape': 'circle',
+          'x': 0.5,
+          'y': 0.5,
+          'radius': 0.1,
+          'code': 'return fetch("https://example.invalid")',
+        },
+      ),
+      (
+        'custom-external',
+        <String, Object?>{
+          'shape': 'circle',
+          'x': 0.5,
+          'y': 0.5,
+          'radius': 0.1,
+          'url': 'https://example.invalid/visual.js',
+        },
+      ),
+    ]) {
+      final custom = _customVisualSpec(<String, Object?>{
+        'schemaVersion': 1,
+        'profile': 'basic_marks_v1',
+        'accessibilityLabel': 'Rejected unsafe mark',
+        'encodings': <String, Object?>{},
+        'marks': <Map<String, Object?>>[forbidden],
+      }, id: id);
+      currentSpecs[custom.id] = custom;
+      results.pages[resultRef.value] = testSupport.visualRegistryLease(
+        resultRef,
+      );
+      final result = await registry.prepareRegistered(
+        custom,
+        Stream<QueryResultRef>.value(resultRef),
+        context,
+      );
+      expect(result, isA<EngineFailed<RegisteredVisualRef>>(), reason: id);
+    }
+  });
 }
+
+VisualSpec _customVisualSpec(
+  Map<String, Object?> customVisual, {
+  String id = 'visual-custom',
+}) => VisualSpec(
+  id: id,
+  type: 'custom_declarative',
+  bindings: const <VisualBinding>[],
+  format: FormatSpec(schemaVersion: 1, fields: <String, Object?>{}),
+  style: VisualStyle(
+    schemaVersion: 1,
+    fields: <String, Object?>{'customVisual': customVisual},
+  ),
+  interaction: VisualInteraction(
+    schemaVersion: 1,
+    fields: <String, Object?>{'selectionEnabled': false},
+  ),
+  revision: 1,
+);

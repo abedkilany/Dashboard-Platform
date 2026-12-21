@@ -1,5 +1,6 @@
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_visualization_engine/src/advanced/advanced_visual_fixture_projector.dart';
+import 'package:dashboard_visualization_engine/src/advanced/offline_region_geometry.dart';
 import 'package:test/test.dart';
 
 import 'advanced_visual_fixtures.dart';
@@ -61,6 +62,30 @@ void main() {
       unknown,
     ) as EngineFailed<VisualData>;
     expect(rejected.failure.code, 'unknownGeography');
+  });
+
+  // Provenance: docs/stages/W02/s06/natural-earth.md pins Natural Earth
+  // Admin-0 1:110m v5.1.1 at upstream commit
+  // 9380cca83db5f9aef52d5e762765100745f84b27, with GeoJSON SHA-256
+  // 6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f.
+  // This checks generated offline rings, not upstream artifact verification.
+  test('Natural Earth v5.1.1 known region resolves a bounded closed ring', () {
+    expect(OfflineRegionGeometry.attribution, contains('Natural Earth'));
+    expect(OfflineRegionGeometry.attribution, contains('De facto boundaries'));
+    expect(OfflineRegionGeometry.contains('LBN'), isTrue);
+    final rings = OfflineRegionGeometry.rings('LBN').toList();
+    expect(rings, isNotEmpty);
+    for (final ring in rings) {
+      expect(ring.length, greaterThanOrEqualTo(4));
+      expect(ring.length, lessThanOrEqualTo(10000));
+      expect(ring.first.longitude, ring.last.longitude);
+      expect(ring.first.latitude, ring.last.latitude);
+      for (final point in ring) {
+        expect(point.longitude, inInclusiveRange(-180, 180));
+        expect(point.latitude, inInclusiveRange(-90, 90));
+      }
+    }
+    expect(OfflineRegionGeometry.rings('Atlantis'), isEmpty);
   });
 
   test(

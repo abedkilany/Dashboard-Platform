@@ -18,6 +18,9 @@ final class RegisteredCatalogPreview {
     required this.page,
     required this.authority,
     required this.expiresAt,
+    required this.executionId,
+    required this.pageOrdinal,
+    required this.requestedCursor,
   });
 
   final QueryPlan canonicalPlan;
@@ -27,6 +30,65 @@ final class RegisteredCatalogPreview {
   final TableId tableId;
   final List<String> projection;
   final PageRequest page;
+  final CurrentQueryAuthority authority;
+  final DateTime expiresAt;
+  final String executionId;
+  final int pageOrdinal;
+
+  /// The app-issued cursor passed to this request. `page.cursor` is the
+  /// provider cursor and never crosses the app boundary.
+  final String? requestedCursor;
+}
+
+/// Provider request details recovered from an opaque, current-authority plan.
+final class RegisteredCatalogPreviewPage {
+  const RegisteredCatalogPreviewPage({
+    required this.page,
+    required this.executionId,
+    required this.pageOrdinal,
+    required this.requestedCursor,
+    required this.expiresAt,
+  });
+  final PageRequest page;
+  final String executionId;
+  final int pageOrdinal;
+  final String? requestedCursor;
+  final DateTime expiresAt;
+}
+
+final class _PreviewContinuation {
+  const _PreviewContinuation({
+    required this.providerCursor,
+    required this.executionId,
+    required this.pageOrdinal,
+    required this.projectId,
+    required this.principalId,
+    required this.roleId,
+    required this.sourceId,
+    required this.session,
+    required this.generation,
+    required this.databaseId,
+    required this.tableId,
+    required this.projection,
+    required this.limit,
+    required this.plan,
+    required this.authority,
+    required this.expiresAt,
+  });
+  final String providerCursor;
+  final String executionId;
+  final int pageOrdinal;
+  final String projectId;
+  final String principalId;
+  final String? roleId;
+  final String sourceId;
+  final SessionRef session;
+  final SourceGenerationStamp generation;
+  final DatabaseId databaseId;
+  final TableId tableId;
+  final List<String> projection;
+  final int limit;
+  final QueryPlan plan;
   final CurrentQueryAuthority authority;
   final DateTime expiresAt;
 }
@@ -46,6 +108,7 @@ final class RegisteredCatalogPreviews {
   final int maxEntries;
   final Random _random = Random.secure();
   final Map<String, RegisteredCatalogPreview> _entries = {};
+  final Map<String, _PreviewContinuation> _continuations = {};
 
   Future<EngineResult<AuthorizedPlan>> issueCatalogPreview({
     required QueryPlan canonicalPlan,
@@ -82,7 +145,7 @@ final class RegisteredCatalogPreviews {
             databaseId,
             tableId,
             projection,
-            page,
+            PageRequest(limit: page.limit),
             authority.schema,
             context,
           ) ||
@@ -106,18 +169,50 @@ final class RegisteredCatalogPreviews {
           context.modelRevision != modelRevision) {
         return _denied('preview.current_authority_unavailable');
       }
+      _continuations.removeWhere(
+        (_, entry) => !entry.expiresAt.isAfter(DateTime.now().toUtc()),
+      );
+      final publicCursor = page.cursor;
+      final continuation = publicCursor == null
+          ? null
+          : _continuations[publicCursor];
+      if ((publicCursor == null) != (continuation == null) ||
+          (continuation != null &&
+              !_matchesContinuation(
+                continuation,
+                canonicalPlan: canonicalPlan,
+                session: session,
+                generation: generation,
+                databaseId: databaseId,
+                tableId: tableId,
+                projection: projection,
+                limit: page.limit,
+                publicCursor: publicCursor!,
+                authority: authority,
+                context: context,
+              ))) {
+        return _denied('preview.continuation_unavailable');
+      }
       _entries.removeWhere(
         (_, entry) => !entry.expiresAt.isAfter(DateTime.now().toUtc()),
       );
       if (_entries.length >= maxEntries)
         return _denied('preview.registry_capacity');
-      final expiresAt = _expiry(context, authority.grants);
+      var expiresAt = _expiry(context, authority.grants);
+      if (continuation != null && continuation.expiresAt.isBefore(expiresAt)) {
+        expiresAt = continuation.expiresAt;
+      }
       if (!expiresAt.isAfter(DateTime.now().toUtc()))
         return _denied('preview.expired');
       String token;
       do {
         token = _newToken();
       } while (_entries.containsKey(token));
+      if (continuation != null &&
+          !identical(_continuations[publicCursor!], continuation)) {
+        return _denied('preview.continuation_replayed');
+      }
+      if (continuation != null) _continuations.remove(publicCursor);
       _entries[token] = RegisteredCatalogPreview(
         canonicalPlan: _snapshotPlan(canonicalPlan),
         session: session,
@@ -125,9 +220,15 @@ final class RegisteredCatalogPreviews {
         databaseId: databaseId,
         tableId: tableId,
         projection: List<String>.unmodifiable(projection),
-        page: PageRequest(limit: page.limit, cursor: page.cursor),
+        page: PageRequest(
+          limit: page.limit,
+          cursor: continuation?.providerCursor,
+        ),
         authority: authority,
         expiresAt: expiresAt,
+        executionId: continuation?.executionId ?? _newToken(),
+        pageOrdinal: continuation?.pageOrdinal ?? 0,
+        requestedCursor: publicCursor,
       );
       return EngineResult.success(
         AuthorizedPlan(schemaVersion: 2, fields: {'authorizationRef': token}),
@@ -135,6 +236,81 @@ final class RegisteredCatalogPreviews {
     } on Object {
       return _denied('preview.issuance_denied');
     }
+  }
+
+  /// Rechecks and consumes the registered page binding used by one provider
+  /// call. The provider cursor is only returned to the trusted executor.
+  Future<EngineResult<RegisteredCatalogPreviewPage>> resolveExecutionPage(
+    AuthorizedPlan plan,
+    OperationContext context,
+  ) async {
+    final current = await resolveCurrentPreview(plan, context);
+    if (current is! EngineSuccess<RegisteredCatalogPreview>) {
+      return EngineResult<RegisteredCatalogPreviewPage>.failure(
+        (current as EngineFailed<RegisteredCatalogPreview>).failure,
+      );
+    }
+    final preview = current.value;
+    return EngineResult.success(
+      RegisteredCatalogPreviewPage(
+        page: preview.page,
+        executionId: preview.executionId,
+        pageOrdinal: preview.pageOrdinal,
+        requestedCursor: preview.requestedCursor,
+        expiresAt: preview.expiresAt,
+      ),
+    );
+  }
+
+  /// Returns a fresh, single-use app cursor for the next provider page.
+  Future<EngineResult<String>> registerContinuation({
+    required AuthorizedPlan plan,
+    required String providerCursor,
+    required OperationContext context,
+  }) async {
+    final resolved = await resolveCurrentPreview(plan, context);
+    if (resolved is! EngineSuccess<RegisteredCatalogPreview>) {
+      return EngineResult<String>.failure(
+        (resolved as EngineFailed<RegisteredCatalogPreview>).failure,
+      );
+    }
+    if (!_validProviderCursor(providerCursor) ||
+        resolved.value.pageOrdinal >= 255) {
+      return _denied('preview.continuation_invalid');
+    }
+    final preview = resolved.value;
+    final now = DateTime.now().toUtc();
+    _continuations.removeWhere((_, entry) => !entry.expiresAt.isAfter(now));
+    if (_continuations.length >= maxEntries) {
+      return _denied('preview.continuation_capacity');
+    }
+    String token;
+    do {
+      token = _newToken();
+    } while (_continuations.containsKey(token));
+    _continuations[token] = _PreviewContinuation(
+      providerCursor: providerCursor,
+      executionId: preview.executionId,
+      pageOrdinal: preview.pageOrdinal + 1,
+      projectId: context.projectId!,
+      principalId: context.principalId!,
+      roleId: context.roleId,
+      sourceId: preview.generation.sourceId!,
+      session: preview.session,
+      generation: preview.generation,
+      databaseId: preview.databaseId,
+      tableId: preview.tableId,
+      projection: preview.projection,
+      limit: preview.page.limit,
+      plan: preview.canonicalPlan,
+      authority: preview.authority,
+      expiresAt: preview.expiresAt,
+    );
+    return EngineResult.success(token);
+  }
+
+  void invalidateContinuation(String cursor) {
+    _continuations.remove(cursor);
   }
 
   Future<EngineResult<RegisteredCatalogPreview>> resolveCurrentPreview(
@@ -236,8 +412,6 @@ final class RegisteredCatalogPreviews {
         page.queryPlanIdentity!.revision != identity.revision ||
         page.queryPlanIdentity!.schemaFingerprint !=
             identity.schemaFingerprint ||
-        page.pageOrdinal != 0 ||
-        page.requestedCursor != null ||
         page.parentResults.isNotEmpty) {
       return _denied('preview.result_identity_unavailable');
     }
@@ -252,6 +426,11 @@ final class RegisteredCatalogPreviews {
       );
     }
     final preview = resolved.value;
+    if (page.pageOrdinal != preview.pageOrdinal ||
+        page.executionId != preview.executionId ||
+        page.requestedCursor != preview.requestedCursor) {
+      return _denied('preview.result_identity_unavailable');
+    }
     final schema = preview.authority.schema;
     final provenance = page.schemas.length == 1 ? page.schemas.single : null;
     final batch = page.page.maskedBatchForErrorAwareProcessing;
@@ -287,7 +466,13 @@ final class RegisteredCatalogPreviews {
         !page.authorizedColumnIds.containsAll(preview.projection) ||
         page.authorizedColumnIds.length != preview.projection.length ||
         batch.rows.length > preview.page.limit ||
-        batch.continuation != null ||
+        (batch.continuation != null &&
+            !_continuationMatchesPage(
+              batch.continuation!,
+              preview,
+              page,
+              context,
+            )) ||
         batch.columns.length != preview.projection.length ||
         !List<bool>.generate(
           batch.columns.length,
@@ -442,6 +627,7 @@ final class RegisteredCatalogPreviews {
       left.schema.revision == right.schema.revision &&
       left.schema.fingerprint == right.schema.fingerprint &&
       left.privacy.generation == right.privacy.generation &&
+      left.privacy.label == right.privacy.label &&
       left.privacy.policyRevision == right.privacy.policyRevision &&
       left.privacy.labelRevision == right.privacy.labelRevision &&
       left.privacy.purposeId == right.privacy.purposeId &&
@@ -456,6 +642,86 @@ final class RegisteredCatalogPreviews {
             left.grants[i].policyRevision == right.grants[i].policyRevision &&
             left.grants[i].expiresAt == right.grants[i].expiresAt,
       ).every((same) => same);
+
+  bool _matchesContinuation(
+    _PreviewContinuation continuation, {
+    required QueryPlan canonicalPlan,
+    required SessionRef session,
+    required SourceGenerationStamp generation,
+    required String databaseId,
+    required String tableId,
+    required List<String> projection,
+    required int limit,
+    required String publicCursor,
+    required CurrentQueryAuthority authority,
+    required OperationContext context,
+  }) =>
+      _validCursor(publicCursor) &&
+      continuation.projectId == context.projectId &&
+      continuation.principalId == context.principalId &&
+      continuation.roleId == context.roleId &&
+      continuation.sourceId == generation.sourceId &&
+      continuation.session.value == session.value &&
+      continuation.generation == generation &&
+      continuation.databaseId == databaseId &&
+      continuation.tableId == tableId &&
+      continuation.limit == limit &&
+      continuation.expiresAt.isAfter(DateTime.now().toUtc()) &&
+      _sameStrings(continuation.projection, projection) &&
+      _samePlan(continuation.plan, canonicalPlan) &&
+      _sameAuthority(continuation.authority, authority) &&
+      _matchesContext(
+        RegisteredCatalogPreview(
+          canonicalPlan: continuation.plan,
+          session: continuation.session,
+          generation: continuation.generation,
+          databaseId: continuation.databaseId,
+          tableId: continuation.tableId,
+          projection: continuation.projection,
+          page: PageRequest(limit: continuation.limit),
+          authority: continuation.authority,
+          expiresAt: continuation.expiresAt,
+          executionId: continuation.executionId,
+          pageOrdinal: continuation.pageOrdinal,
+          requestedCursor: null,
+        ),
+        context,
+      );
+
+  bool _samePlan(QueryPlan left, QueryPlan right) =>
+      const QueryPlanSnapshot().same(left, right);
+
+  bool _continuationMatchesPage(
+    String cursor,
+    RegisteredCatalogPreview preview,
+    ResultPageLease page,
+    OperationContext context,
+  ) {
+    final continuation = _continuations[cursor];
+    if (continuation == null) return false;
+    return continuation.executionId == preview.executionId &&
+        continuation.pageOrdinal == preview.pageOrdinal + 1 &&
+        continuation.projectId == page.projectId &&
+        continuation.principalId == page.principalId &&
+        continuation.roleId == page.roleId &&
+        continuation.sourceId == preview.generation.sourceId &&
+        continuation.session.value == preview.session.value &&
+        continuation.generation == preview.generation &&
+        continuation.databaseId == preview.databaseId &&
+        continuation.tableId == preview.tableId &&
+        continuation.limit == preview.page.limit &&
+        _sameStrings(continuation.projection, preview.projection) &&
+        _samePlan(continuation.plan, preview.canonicalPlan) &&
+        _sameAuthority(continuation.authority, preview.authority) &&
+        continuation.expiresAt.isAfter(DateTime.now().toUtc()) &&
+        continuation.expiresAt.isAfter(context.deadlineUtc) == false;
+  }
+
+  bool _validCursor(String cursor) =>
+      cursor.length == 43 && RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(cursor);
+
+  bool _validProviderCursor(String cursor) =>
+      cursor.isNotEmpty && cursor.length <= 2048 && !cursor.contains('\u0000');
 
   bool _matchesContext(
     RegisteredCatalogPreview preview,

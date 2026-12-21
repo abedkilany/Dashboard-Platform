@@ -62,19 +62,165 @@ void main() {
   });
 
   test(
-    'rejects authority changed while the provider page is in flight',
+    'rejects changed privacy authority before result registration',
     () async {
       final fixture = await _Fixture.create();
       fixture.changePrivacyDuringProviderCall = true;
-      final result = await fixture
-          .results()
-          .executeWithProvenance(fixture.authorized, fixture.context)
-          .first;
-      expect(result, isA<EngineFailed<QueryResultRef>>());
+      var registrationCalls = 0;
+
+      final results = await fixture.execution().execute(
+        fixture.authorized,
+        fixture.context,
+        (page, context) async {
+          registrationCalls++;
+          return EngineResult.success(page.ref);
+        },
+      ).toList();
+
+      expect(results, hasLength(1));
+      expect(results.single, isA<EngineFailed<QueryResultRef>>());
+      expect(registrationCalls, 0);
       expect(
-        (result as EngineFailed<QueryResultRef>).failure.code,
+        (results.single as EngineFailed<QueryResultRef>).failure.code,
         'query.current_authority_changed',
       );
+    },
+  );
+
+  test('rejects revoked permission before result registration', () async {
+    final fixture = await _Fixture.create();
+    fixture.revokePermissionDuringProviderCall = true;
+    var registrationCalls = 0;
+    final result = await fixture.execution().execute(
+      fixture.authorized,
+      fixture.context,
+      (page, context) async {
+        registrationCalls++;
+        return EngineResult.success(page.ref);
+      },
+    ).toList();
+    expect(result, hasLength(1));
+    expect(result.single, isA<EngineFailed<QueryResultRef>>());
+    expect(registrationCalls, 0);
+    expect(
+      (result.single as EngineFailed<QueryResultRef>).failure.code,
+      'query.current_authority_changed',
+    );
+  });
+
+  test('provider failure leaves no registered result pages', () async {
+    final fixture = await _Fixture.create();
+    fixture.providerFailure = true;
+    var registrationCalls = 0;
+
+    final results = await fixture.execution().execute(
+      fixture.authorized,
+      fixture.context,
+      (page, context) async {
+        registrationCalls++;
+        return EngineResult.success(page.ref);
+      },
+    ).toList();
+
+    expect(results, hasLength(1));
+    expect(results.single, isA<EngineFailed<QueryResultRef>>());
+    expect(registrationCalls, 0);
+  });
+
+  test(
+    'cancellation during provider I/O leaves no registered result pages',
+    () async {
+      final fixture = await _Fixture.create();
+      fixture.cancelDuringProviderCall = true;
+      var registrationCalls = 0;
+
+      final results = await fixture.execution().execute(
+        fixture.authorized,
+        fixture.context,
+        (page, context) async {
+          registrationCalls++;
+          return EngineResult.success(page.ref);
+        },
+      ).toList();
+
+      expect(results, hasLength(1));
+      expect(results.single, isA<EngineFailed<QueryResultRef>>());
+      expect(registrationCalls, 0);
+    },
+  );
+
+  test(
+    'expired execution deadline leaves no registered result pages',
+    () async {
+      final fixture = await _Fixture.create();
+      final expiredContext = OperationContext(
+        correlationId: fixture.context.correlationId,
+        requestId: fixture.context.requestId,
+        cancellation: fixture.context.cancellation,
+        deadline: DateTime.now().toUtc().subtract(const Duration(seconds: 1)),
+        projectId: fixture.context.projectId,
+        principalId: fixture.context.principalId,
+        roleId: fixture.context.roleId,
+        sourceScope: fixture.context.sourceScope,
+        budget: fixture.context.budget,
+        modelRevision: fixture.context.modelRevision,
+      );
+      var registrationCalls = 0;
+
+      final results = await fixture.execution().execute(
+        fixture.authorized,
+        expiredContext,
+        (page, context) async {
+          registrationCalls++;
+          return EngineResult.success(page.ref);
+        },
+      ).toList();
+
+      expect(results, hasLength(1));
+      expect(results.single, isA<EngineFailed<QueryResultRef>>());
+      expect(fixture.providerRequestIds, isEmpty);
+      expect(registrationCalls, 0);
+    },
+  );
+
+  test(
+    'mid-registration failure revokes earlier pages before publication',
+    () async {
+      final fixture = await _Fixture.create();
+      fixture.multiplePages = true;
+      final registered = <QueryResultRef>[];
+      final revoked = <QueryResultRef>[];
+      var registrationCalls = 0;
+
+      final results = await fixture
+          .execution()
+          .execute(
+            fixture.authorized,
+            fixture.context,
+            (page, context) async {
+              registrationCalls++;
+              if (registrationCalls == 2) {
+                return const EngineResult<QueryResultRef>.failure(
+                  EngineFailure(
+                    code: 'test.registration_failed',
+                    message: 'Injected registration failure.',
+                  ),
+                );
+              }
+              registered.add(page.ref);
+              return EngineResult.success(page.ref);
+            },
+            revokePage: (ref, context) async {
+              revoked.add(ref);
+            },
+          )
+          .toList();
+
+      expect(results, hasLength(1));
+      expect(results.single, isA<EngineFailed<QueryResultRef>>());
+      expect(registrationCalls, 2);
+      expect(registered, hasLength(1));
+      expect(revoked, registered);
     },
   );
 
@@ -229,6 +375,9 @@ final class _Fixture {
   ];
   final _Authorization authorization = _Authorization();
   bool changePrivacyDuringProviderCall = false;
+  bool revokePermissionDuringProviderCall = false;
+  bool providerFailure = false;
+  bool cancelDuringProviderCall = false;
   bool multiplePages = false;
   bool privacyChanged = false;
   final providerRequestIds = <String>[];
@@ -264,7 +413,7 @@ final class _Fixture {
         ),
       );
 
-  RegisteredQueryResults results() {
+  RegisteredQueryExecution execution() {
     final binder = ProviderExecuteFrameBinder(
       resolveBinding: (plan, context) => planRegistry.resolveExecutionBinding(
         authorized: plan,
@@ -272,13 +421,40 @@ final class _Fixture {
         context: context,
       ),
     );
-    final execution = RegisteredQueryExecution(
+    return RegisteredQueryExecution(
       planRegistry: planRegistry,
       authorityResolver: authorityResolver,
       resolveFrame: binder.resolveFrame,
       executeProviderPage: (session, plan, page, context) async* {
         providerRequestIds.add(context.requestId);
         providerTimeouts.add(context.budget!.timeout.inMilliseconds);
+        if (providerFailure) {
+          yield const EngineResult<QueryBatch>.failure(
+            EngineFailure(
+              code: 'test.provider_failed',
+              message: 'Injected provider failure.',
+            ),
+          );
+          return;
+        }
+        if (cancelDuringProviderCall) {
+          context.cancellation.cancel();
+          yield EngineResult.success(
+            QueryBatch(
+              columns: const [
+                QueryColumn(id: 'column-1', name: 'Id', logicalType: 'integer'),
+              ],
+              rows: const [
+                <TypedValue>[IntegerValue(1)],
+              ],
+              partial: false,
+            ),
+          );
+          return;
+        }
+        if (revokePermissionDuringProviderCall) {
+          authorization.revoked = true;
+        }
         if (changePrivacyDuringProviderCall) {
           // The current privacy resolver changes after frame creation.
           privacyChanged = true;
@@ -300,12 +476,15 @@ final class _Fixture {
         );
       },
     );
-    return RegisteredQueryResults(execution: execution);
   }
+
+  RegisteredQueryResults results() =>
+      RegisteredQueryResults(execution: execution());
 }
 
 final class _Authorization implements PermissionAuthorizationPort {
   int _next = 0;
+  bool revoked = false;
   final Map<String, RequiredScope> _scopes = {};
   final Map<String, PermissionGrantSnapshot> _snapshots = {};
 
@@ -325,6 +504,14 @@ final class _Authorization implements PermissionAuthorizationPort {
     PermissionGrantRef grant,
     OperationContext context,
   ) async {
+    if (revoked) {
+      return const EngineResult<PermissionGrantSnapshot>.failure(
+        EngineFailure(
+          code: 'test.grant_revoked',
+          message: 'Injected grant revocation.',
+        ),
+      );
+    }
     final existing = _snapshots[grant.value];
     if (existing != null) return EngineResult.success(existing);
     final scope = _scopes[grant.value];

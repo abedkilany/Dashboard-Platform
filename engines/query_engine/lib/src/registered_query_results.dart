@@ -166,8 +166,12 @@ final class RegisteredQueryResults
           (allowPreview &&
               (page.intent != ResultReadIntent.preview ||
                   page.queryPlanIdentity == null ||
-                  page.pageOrdinal != 0 ||
-                  page.requestedCursor != null ||
+                  page.pageOrdinal < 0 ||
+                  page.pageOrdinal > 255 ||
+                  (page.pageOrdinal == 0 && page.requestedCursor != null) ||
+                  (page.pageOrdinal > 0 &&
+                      (page.executionId == null ||
+                          page.requestedCursor == null)) ||
                   page.parentResults.isNotEmpty))) {
         return _denied('result.registration_denied');
       }
@@ -306,7 +310,12 @@ final class RegisteredQueryResults
         );
         return;
       }
-      yield* preview.execute(plan, context, registerCurrentPreviewPage);
+      yield* preview.execute(
+        plan,
+        context,
+        registerCurrentPreviewPage,
+        revokePreviewPage: _revokeExecutionPage,
+      );
       return;
     }
     final executor = execution;

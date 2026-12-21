@@ -28,6 +28,19 @@ final class AdvancedDecompositionTree extends StatefulWidget {
 final class _AdvancedDecompositionTreeState
     extends State<AdvancedDecompositionTree> {
   final Set<String> _expanded = <String>{};
+  final DecompositionTreeFilterState _filterState =
+      DecompositionTreeFilterState();
+
+  @override
+  void didUpdateWidget(covariant AdvancedDecompositionTree oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data != widget.data ||
+        oldWidget.spec.id != widget.spec.id ||
+        oldWidget.spec.revision != widget.spec.revision) {
+      _filterState.clear();
+      _expanded.clear();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,10 +82,16 @@ final class _AdvancedDecompositionTreeState
     if (emptyMessage != null) {
       return _TreeStatus(emptyMessage, warnings: presentation.warnings);
     }
-    final visible = points
+    final selected = _filterState.selected;
+    final scopedPoints = selected?.restrict(points) ?? points;
+    final visible = scopedPoints
         .where((point) {
+          if (selected != null && point['nodeKey'] == selected.nodeKey) {
+            return true;
+          }
           final parent = point['parentKey'];
-          return parent == null ||
+          return (selected == null && parent == null) ||
+              (selected != null && parent == selected.nodeKey) ||
               (parent is String && _expanded.contains(parent));
         })
         .toList(growable: false);
@@ -97,6 +116,19 @@ final class _AdvancedDecompositionTreeState
             child: Padding(
               padding: const EdgeInsets.all(8),
               child: Text(presentation.warningSummary),
+            ),
+          ),
+        if (selected != null)
+          Semantics(
+            liveRegion: true,
+            label: 'Selected decomposition context: ${selected.pathLabel}',
+            child: ListTile(
+              dense: true,
+              title: Text('Context: ${selected.pathLabel}'),
+              trailing: TextButton(
+                onPressed: () => setState(_filterState.clear),
+                child: const Text('Clear context'),
+              ),
             ),
           ),
         for (final point in visible)
@@ -154,21 +186,121 @@ final class _AdvancedDecompositionTreeState
                 }
               });
             }
-            final registered = widget.onNodeSelected;
-            if (registered != null && key is String) {
-              registered(key);
-            } else {
-              final intent = _filterIntent(point);
-              if (intent != null) widget.onFilterIntent?.call(intent);
+            final selected = _filterState.select(
+              spec: widget.spec,
+              point: point,
+              points: all,
+            );
+            if (selected != null) {
+              setState(() {});
+              widget.onFilterIntent?.call(selected.intent);
             }
+            final registered = widget.onNodeSelected;
+            if (registered != null && key is String) registered(key);
           },
         ),
       ),
     );
   }
+}
 
-  FilterIntent? _filterIntent(Map<String, Object?> point) =>
-      DecompositionTreeIntent.fromNode(spec: widget.spec, node: point);
+/// Small local interaction state used by the tree and its state tests.
+final class DecompositionTreeFilterState {
+  DecompositionTreeFilterContext? selected;
+
+  DecompositionTreeFilterContext? select({
+    required VisualSpec spec,
+    required Map<String, Object?> point,
+    required List<Map<String, Object?>> points,
+  }) {
+    final next = DecompositionTreeFilterContext.fromNode(
+      spec: spec,
+      point: point,
+      points: points,
+    );
+    if (next != null) selected = next;
+    return next;
+  }
+
+  void clear() => selected = null;
+
+  List<Map<String, Object?>> restrict(List<Map<String, Object?>> points) =>
+      selected?.restrict(points) ?? points;
+}
+
+/// Validated local filter state for the selected node and its descendants.
+/// It only changes this tree's display; applying the intent to page filters is
+/// still the responsibility of the caller's authorized filter boundary.
+final class DecompositionTreeFilterContext {
+  const DecompositionTreeFilterContext._({
+    required this.intent,
+    required this.nodeKey,
+    required this.pathLabel,
+  });
+
+  final FilterIntent intent;
+  final String nodeKey;
+  final String pathLabel;
+
+  static DecompositionTreeFilterContext? fromNode({
+    required VisualSpec spec,
+    required Map<String, Object?> point,
+    required List<Map<String, Object?>> points,
+  }) {
+    final intent = DecompositionTreeIntent.fromNode(spec: spec, node: point);
+    if (intent == null ||
+        !VisualSelectionIntent.isValidResolvedIntent(
+          intent,
+          visualId: spec.id,
+        )) {
+      return null;
+    }
+    final key = point['nodeKey'];
+    if (key is! String ||
+        points.where((candidate) => candidate['nodeKey'] == key).length != 1) {
+      return null;
+    }
+    final rawPath = point['path'];
+    final path =
+        rawPath is List &&
+            rawPath.isNotEmpty &&
+            rawPath.length <= 8 &&
+            rawPath.every((part) => part is String && part.length <= 256)
+        ? rawPath.cast<String>().join(' › ')
+        : (point['category'] is String ? point['category'] as String : 'node');
+    return DecompositionTreeFilterContext._(
+      intent: intent,
+      nodeKey: key,
+      pathLabel: path.length <= 2048 ? path : path.substring(0, 2048),
+    );
+  }
+
+  List<Map<String, Object?>> restrict(List<Map<String, Object?>> points) {
+    final byKey = <String, Map<String, Object?>>{};
+    for (final point in points) {
+      final key = point['nodeKey'];
+      if (key is! String || byKey.containsKey(key)) return const [];
+      byKey[key] = point;
+    }
+    if (!byKey.containsKey(nodeKey)) return const [];
+    return points.where((point) => _isInSubtree(point, byKey)).toList();
+  }
+
+  bool _isInSubtree(
+    Map<String, Object?> point,
+    Map<String, Map<String, Object?>> byKey,
+  ) {
+    var current = point;
+    for (var depth = 0; depth <= byKey.length; depth++) {
+      if (current['nodeKey'] == nodeKey) return true;
+      final parent = current['parentKey'];
+      if (parent is! String) return false;
+      final next = byKey[parent];
+      if (next == null) return false;
+      current = next;
+    }
+    return false;
+  }
 }
 
 final class _TreeStatus extends StatelessWidget {

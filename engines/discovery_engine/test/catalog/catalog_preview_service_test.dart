@@ -86,6 +86,73 @@ void main() {
       },
     );
 
+    test(
+      'forwards one opaque continuation into the next authorized page',
+      () async {
+        const cursor = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+        PageRequest? authorizedPage;
+        final resultsPort = TestAuthorizedQueryResults(
+          _lease(
+            requestedCursor: cursor,
+            executionId: 'preview-execution-0001',
+            pageOrdinal: 1,
+          ),
+        );
+        final service = _authorizedService(
+          resultsPort,
+          _authorize((page, _) => authorizedPage = page),
+        );
+
+        final refs = await service
+            .previewAuthorized(
+              profileId: 'profile-1',
+              generation: testGeneration,
+              session: const SessionRef('session-1'),
+              databaseId: 'database-1',
+              tableId: 'table-1',
+              projection: _projection,
+              page: const PageRequest(limit: 10, cursor: cursor),
+              context: testContext(),
+            )
+            .toList();
+
+        expect(refs.single, isA<EngineSuccess<QueryResultRef>>());
+        expect(authorizedPage?.cursor, cursor);
+        expect(resultsPort.releases, 0);
+      },
+    );
+
+    test(
+      'rejects a malformed oversized app cursor before authorization',
+      () async {
+        var planCalls = 0;
+        final service = _authorizedService(
+          TestAuthorizedQueryResults(_lease()),
+          _authorize((_, __) {
+            planCalls++;
+          }),
+        );
+        final refs = await service
+            .previewAuthorized(
+              profileId: 'profile-1',
+              generation: testGeneration,
+              session: const SessionRef('session-1'),
+              databaseId: 'database-1',
+              tableId: 'table-1',
+              projection: _projection,
+              page: PageRequest(
+                limit: 10,
+                cursor: List<String>.filled(2049, 'x').join(),
+              ),
+              context: testContext(),
+            )
+            .toList();
+
+        expect(refs.single, isA<EngineFailed<QueryResultRef>>());
+        expect(planCalls, 0);
+      },
+    );
+
     test('rechecks catalog grants before authorizing a preview plan', () async {
       final resultsPort = TestAuthorizedQueryResults(_lease());
       var planCalls = 0;
@@ -277,7 +344,12 @@ AuthorizeCatalogPreview _authorize([
       );
     };
 
-ResultPageLease _lease({String columnId = 'column-1'}) {
+ResultPageLease _lease({
+  String columnId = 'column-1',
+  String? requestedCursor,
+  String? executionId,
+  int pageOrdinal = 0,
+}) {
   final now = DateTime.now().toUtc();
   final ref = QueryResultRef('registered-preview-result-ref-0001');
   final privacy = SourcePrivacyStamp(
@@ -317,6 +389,9 @@ ResultPageLease _lease({String columnId = 'column-1'}) {
       revision: 1,
       schemaFingerprint: 'sha256:one',
     ),
+    executionId: executionId,
+    pageOrdinal: pageOrdinal,
+    requestedCursor: requestedCursor,
     page: ErrorAwareResultPage(
       maskedBatch: QueryBatch(
         columns: <QueryColumn>[

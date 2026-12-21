@@ -88,6 +88,7 @@ final class RegisteredAdvancedVisualView extends StatelessWidget {
       return _AdvancedVisualContent(
         data: lease.data,
         spec: spec,
+        onFilterIntent: onFilterIntent,
         selectNode: (nodeKey) {
           final selection = selections[jsonEncode(['node', nodeKey])];
           if (selection != null) select(selection);

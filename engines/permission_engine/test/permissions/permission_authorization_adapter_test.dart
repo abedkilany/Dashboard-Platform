@@ -219,6 +219,76 @@ void main() {
     },
   );
 
+  test(
+    'retries failed invalidation before issuing a grant for changed evidence',
+    () async {
+      final h = await harness();
+      final first = (await h.adapter.authorizeRead(
+        const SessionRef('session-1'),
+        scope,
+        authContext(),
+      ) as EngineSuccess<PermissionGrantRef>).value;
+      h.connector.observed = ObservedGrants(
+        schemaVersion: 1,
+        resource: scope.resource,
+        operations: const <PermissionItem>[
+          PermissionItem(
+            operation: 'query.read',
+            state: PermissionState.granted,
+          ),
+        ],
+        evidence: <PermissionEvidence>[
+          PermissionEvidence(
+            kind: 'grant:query.read',
+            reference: 'sqlserver:updated-current-evidence',
+            observedAt: DateTime.utc(2026, 1, 2),
+          ),
+        ],
+      );
+      h.invalidator.failNext = true;
+
+      final deniedDuringInvalidation = await h.adapter.authorizeRead(
+        const SessionRef('session-1'),
+        scope,
+        authContext(),
+      );
+
+      expect(deniedDuringInvalidation, isA<EngineFailed<PermissionGrantRef>>());
+      expect(
+        (deniedDuringInvalidation as EngineFailed<PermissionGrantRef>)
+            .failure
+            .code,
+        'permission.invalidation_pending',
+      );
+      expect(h.invalidator.calls, [(previousRevision: 1, currentRevision: 2)]);
+      expect(
+        await h.adapter.resolveCurrentGrant(first, authContext()),
+        isA<EngineFailed<PermissionGrantSnapshot>>(),
+      );
+
+      final retried = await h.adapter.authorizeRead(
+        const SessionRef('session-1'),
+        scope,
+        authContext(),
+      );
+
+      expect(retried, isA<EngineSuccess<PermissionGrantRef>>());
+      final renewed = (retried as EngineSuccess<PermissionGrantRef>).value;
+      expect(h.invalidator.calls, [
+        (previousRevision: 1, currentRevision: 2),
+        (previousRevision: 1, currentRevision: 2),
+      ]);
+      expect(
+        (await h.adapter.resolveCurrentGrant(renewed, authContext())),
+        isA<EngineSuccess<PermissionGrantSnapshot>>(),
+      );
+      expect(
+        await h.adapter.resolveCurrentGrant(first, authContext()),
+        isA<EngineFailed<PermissionGrantSnapshot>>(),
+      );
+    },
+  );
+
   test('expired references fail after authoritative reread', () async {
     var now = DateTime.utc(2026, 1, 2);
     final h = await harness(clock: () => now);

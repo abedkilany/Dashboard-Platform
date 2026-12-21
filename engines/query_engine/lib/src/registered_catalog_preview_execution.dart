@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -8,8 +9,8 @@ import 'registered_catalog_preview.dart';
 import 'registered_query_execution.dart';
 import 'trusted_query_plan_registry.dart';
 
-/// Executes one registered B02 preview page under its original preview grant.
-/// It never requests query.read and never accepts provider continuations.
+/// Executes exactly one registered B02 preview page under its original
+/// preview grant. Provider cursors are exchanged for single-use app cursors.
 final class RegisteredCatalogPreviewExecution {
   RegisteredCatalogPreviewExecution({
     required this.previews,
@@ -31,8 +32,12 @@ final class RegisteredCatalogPreviewExecution {
   Stream<EngineResult<QueryResultRef>> execute(
     AuthorizedPlan plan,
     OperationContext parentContext,
-    RegisterCurrentQueryPage registerPreviewPage,
-  ) async* {
+    RegisterCurrentQueryPage registerPreviewPage, {
+    RevokeCurrentQueryPage? revokePreviewPage,
+  }) async* {
+    String? pendingContinuation;
+    QueryResultRef? registeredRef;
+    var transferred = false;
     try {
       parentContext.checkActive();
       if (parentContext.projectId == null ||
@@ -53,7 +58,6 @@ final class RegisteredCatalogPreviewExecution {
       }
       final binding = initial.value;
       if (binding.intent != RegisteredQueryPlanIntent.preview ||
-          binding.page.cursor != null ||
           binding.page.limit < 1 ||
           binding.page.limit != binding.plan.limit ||
           binding.page.limit > 1000 ||
@@ -61,30 +65,48 @@ final class RegisteredCatalogPreviewExecution {
         yield _denied('preview.execution_binding_invalid');
         return;
       }
+      final resolvedPage = await previews.resolveExecutionPage(
+        plan,
+        parentContext,
+      );
+      if (resolvedPage is! EngineSuccess<RegisteredCatalogPreviewPage>) {
+        yield _denied('preview.execution_page_unavailable');
+        return;
+      }
+      final pageBinding = resolvedPage.value;
+      final page = pageBinding.page;
+      if (page.limit != binding.plan.limit ||
+          pageBinding.pageOrdinal < 0 ||
+          pageBinding.pageOrdinal > 255 ||
+          (pageBinding.pageOrdinal == 0 &&
+              pageBinding.requestedCursor != null) ||
+          (pageBinding.pageOrdinal > 0 &&
+              (pageBinding.requestedCursor == null ||
+                  !_validCursor(pageBinding.requestedCursor!)))) {
+        yield _denied('preview.execution_page_invalid');
+        return;
+      }
       final context = _childContext(
         parentContext,
-        binding.page.limit,
+        page.limit,
         binding.authority.grants,
       );
-      final frame = await resolveFrame(
-        binding.session,
-        plan,
-        binding.page,
-        context,
-      );
+      final frame = await resolveFrame(binding.session, plan, page, context);
       if (frame is! EngineSuccess<ContractPayload> ||
-          !_validPreviewFrame(frame.value, context, binding)) {
+          !_validPreviewFrame(frame.value, context, binding, page)) {
         yield _denied('preview.execute_frame_denied');
         return;
       }
 
       QueryBatch? batch;
-      await for (final result in executeProviderPage(
-        binding.session,
-        plan,
-        binding.page,
-        context,
-      )) {
+      final providerResults =
+          executeProviderPage(binding.session, plan, page, context).timeout(
+            context.budget!.timeout,
+            onTimeout: (sink) => sink.addError(
+              TimeoutException('Provider preview page exceeded its deadline.'),
+            ),
+          );
+      await for (final result in providerResults) {
         context.checkActive();
         if (result is! EngineSuccess<QueryBatch> || batch != null) {
           yield _denied('preview.provider_page_denied');
@@ -92,11 +114,17 @@ final class RegisteredCatalogPreviewExecution {
         }
         batch = result.value;
       }
+      context.checkActive();
       if (batch == null ||
-          batch.continuation != null ||
-          (batch.partial && !batch.warnings.contains('query_limit_reached')) ||
+          (batch.continuation != null &&
+              (!_validProviderCursor(batch.continuation!) ||
+                  !batch.partial ||
+                  batch.rows.length != page.limit)) ||
+          (batch.partial &&
+              batch.continuation == null &&
+              !batch.warnings.contains('query_limit_reached')) ||
           (batch.partial && batch.rows.isEmpty) ||
-          batch.rows.length > binding.page.limit ||
+          batch.rows.length > page.limit ||
           batch.columns.length != binding.plan.projection.length ||
           !List<bool>.generate(
             batch.columns.length,
@@ -106,25 +134,61 @@ final class RegisteredCatalogPreviewExecution {
         yield _denied('preview.provider_page_invalid');
         return;
       }
-      final page = ErrorAwareResultPage(
-        maskedBatch: batch,
-        issues: const <ResultCellIssue>[],
-      );
-      final byteBudget = parentContext.budget == null
-          ? maxPageBytes
-          : min(maxPageBytes, parentContext.budget!.maxBytes);
-      if (page.measuredBytes > byteBudget) {
-        yield _denied('preview.provider_page_bounds');
-        return;
-      }
       final current = await previews.resolveProviderBinding(plan, context);
       if (current is! EngineSuccess<RegisteredQueryPlanBinding> ||
           !_sameBinding(binding, current.value)) {
         yield _denied('preview.current_authority_changed');
         return;
       }
+      final nextCursor = batch.continuation;
+      String? appCursor;
+      if (nextCursor != null) {
+        final issued = await previews.registerContinuation(
+          plan: plan,
+          providerCursor: nextCursor,
+          context: context,
+        );
+        if (issued is! EngineSuccess<String>) {
+          yield _denied('preview.continuation_denied');
+          return;
+        }
+        appCursor = issued.value;
+        pendingContinuation = appCursor;
+      }
+      final visibleBatch = appCursor == null
+          ? batch
+          : QueryBatch(
+              columns: batch.columns,
+              rows: batch.rows,
+              continuation: appCursor,
+              partial: batch.partial,
+              warnings: batch.warnings,
+            );
+      final resultPage = ErrorAwareResultPage(
+        maskedBatch: visibleBatch,
+        issues: const <ResultCellIssue>[],
+      );
+      final byteBudget = parentContext.budget == null
+          ? maxPageBytes
+          : min(maxPageBytes, parentContext.budget!.maxBytes);
+      if (resultPage.measuredBytes > byteBudget) {
+        if (appCursor != null) previews.invalidateContinuation(appCursor);
+        pendingContinuation = null;
+        yield _denied('preview.provider_page_bounds');
+        return;
+      }
 
       final schema = binding.authority.schema;
+      var leaseExpiry = _leaseExpiry(parentContext, binding.authority.grants);
+      if (pageBinding.expiresAt.isBefore(leaseExpiry)) {
+        leaseExpiry = pageBinding.expiresAt;
+      }
+      if (!leaseExpiry.isAfter(DateTime.now().toUtc())) {
+        if (appCursor != null) previews.invalidateContinuation(appCursor);
+        pendingContinuation = null;
+        yield _denied('preview.expired');
+        return;
+      }
       final lease = ResultPageLease(
         ref: QueryResultRef(_newReference()),
         requestId: parentContext.requestId,
@@ -146,26 +210,55 @@ final class RegisteredCatalogPreviewExecution {
         ],
         authorizedColumnIds: binding.plan.projection.toSet(),
         parentResults: const <QueryResultRef>[],
-        page: page,
-        expiresAt: _leaseExpiry(parentContext, binding.authority.grants),
-        executionId: _newReference(),
-        pageOrdinal: 0,
+        page: resultPage,
+        expiresAt: leaseExpiry,
+        executionId: pageBinding.executionId,
+        pageOrdinal: pageBinding.pageOrdinal,
+        requestedCursor: pageBinding.requestedCursor,
         queryPlanIdentity: QueryPlanIdentity(
           planId: binding.planIdentity,
           revision: binding.plan.revision,
           schemaFingerprint: schema.fingerprint,
         ),
       );
+      registeredRef = lease.ref;
       final registered = await registerPreviewPage(lease, parentContext);
       if (registered is! EngineSuccess<QueryResultRef>) {
+        if (appCursor != null) previews.invalidateContinuation(appCursor);
+        pendingContinuation = null;
         yield EngineResult<QueryResultRef>.failure(
           (registered as EngineFailed<QueryResultRef>).failure,
         );
         return;
       }
-      yield EngineResult<QueryResultRef>.success(registered.value);
+      registeredRef = registered.value;
+      pendingContinuation = null;
+      transferred = true;
+      yield EngineResult<QueryResultRef>.success(registeredRef);
+    } on OperationCancelled {
+      if (pendingContinuation != null) {
+        previews.invalidateContinuation(pendingContinuation);
+      }
+      yield _denied('operation.cancelled');
+    } on OperationDeadlineExceeded {
+      if (pendingContinuation != null) {
+        previews.invalidateContinuation(pendingContinuation);
+      }
+      yield _denied('operation.deadline');
+    } on TimeoutException {
+      if (pendingContinuation != null) {
+        previews.invalidateContinuation(pendingContinuation);
+      }
+      yield _denied('preview.provider_timeout');
     } on Object {
+      if (pendingContinuation != null) {
+        previews.invalidateContinuation(pendingContinuation);
+      }
       yield _denied('preview.execution_denied');
+    } finally {
+      if (!transferred && registeredRef != null && revokePreviewPage != null) {
+        await revokePreviewPage(registeredRef, parentContext);
+      }
     }
   }
 
@@ -173,6 +266,7 @@ final class RegisteredCatalogPreviewExecution {
     ContractPayload frame,
     OperationContext context,
     RegisteredQueryPlanBinding binding,
+    PageRequest page,
   ) {
     if (frame.schemaVersion != 1 ||
         frame.fields['requestId'] != context.requestId ||
@@ -185,8 +279,8 @@ final class RegisteredCatalogPreviewExecution {
     return payload['planId'] == binding.planIdentity &&
         payload['limit'] == binding.plan.limit &&
         payload['page'] is Map &&
-        (payload['page'] as Map)['limit'] == binding.page.limit &&
-        (payload['page'] as Map)['cursor'] == null &&
+        (payload['page'] as Map)['limit'] == page.limit &&
+        (payload['page'] as Map)['cursor'] == page.cursor &&
         scopes is List &&
         scopes.length == 1 &&
         scopes.single is Map &&
@@ -203,6 +297,8 @@ final class RegisteredCatalogPreviewExecution {
       left.planIdentity == right.planIdentity &&
       left.session.value == right.session.value &&
       left.generation == right.generation &&
+      left.page.limit == right.page.limit &&
+      left.page.cursor == right.page.cursor &&
       left.authority.schema.revision == right.authority.schema.revision &&
       left.authority.schema.fingerprint == right.authority.schema.fingerprint &&
       left.authority.privacy.generation == right.authority.privacy.generation &&
@@ -284,6 +380,12 @@ final class RegisteredCatalogPreviewExecution {
     }
     return expiry;
   }
+
+  bool _validCursor(String cursor) =>
+      cursor.length == 43 && RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(cursor);
+
+  bool _validProviderCursor(String cursor) =>
+      cursor.isNotEmpty && cursor.length <= 2048 && !cursor.contains('\u0000');
 
   String _newReference() =>
       base64UrlEncode(List<int>.generate(32, (_) => _random.nextInt(256)))
