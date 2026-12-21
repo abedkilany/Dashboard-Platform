@@ -9,6 +9,8 @@ import 'package:dashboard_security_engine/security_engine.dart';
 import 'package:dashboard_transformation_engine/transformation_engine.dart';
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
 
+import 'scoped_registered_query_cache.dart';
+
 /// Application composition for the available SQL Server, catalog and D03
 /// query paths. All authorization callbacks are backed by caller supplied
 /// project stores and policy authorities; missing authorities fail closed.
@@ -333,6 +335,7 @@ final class SqlServerW02Composition {
       resolveFrame: frameBinder.resolveFrame,
       executeProviderPage: (session, plan, page, context) =>
           connector.execute(session, plan, context, page: page),
+      cache: SqlServerRegisteredQueryExecutionCache(cache),
     );
     final previewExecution = RegisteredCatalogPreviewExecution(
       previews: previews,

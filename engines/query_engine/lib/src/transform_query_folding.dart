@@ -57,6 +57,7 @@ final class _TransformQueryFolding {
       final knownSteps = <String>{};
       var currentInputId = sourceId;
       var cumulativeProjectionWork = 0;
+      var foldedGlobalAggregate = false;
       for (final step in plan.steps) {
         context.checkActive();
         if (!step.isStructured || step.inputRefs.length != 1) {
@@ -112,6 +113,9 @@ final class _TransformQueryFolding {
             };
           }
         } else if (step.operator == 'filterRows') {
+          if (foldedGlobalAggregate) {
+            return _failure('folding.unsupportedSemantics');
+          }
           if (step.structuredArgs.length != 1 ||
               step.structuredArgs['predicate'] is! RecordTransformArgument) {
             return _failure('folding.invalidArguments');
@@ -131,6 +135,25 @@ final class _TransformQueryFolding {
             'input': relation,
             'predicate': folded,
           };
+        } else if (step.operator == 'group') {
+          if (foldedGlobalAggregate) {
+            return _failure('folding.unsupportedSemantics');
+          }
+          final folded = _globalAggregate(
+            step,
+            availableColumnTypes: <String, String>{
+              for (final id in projection) id: columnsById[id]!.logicalType,
+            },
+          );
+          if (folded == null) return _failure('folding.unsupportedSemantics');
+          relation = <String, Object?>{
+            'op': 'aggregate',
+            'input': relation,
+            'groups': const <String>[],
+            'measures': folded.measures,
+          };
+          projection = folded.outputIds;
+          foldedGlobalAggregate = true;
         } else {
           return _failure('folding.unsupportedSemantics');
         }
@@ -145,10 +168,11 @@ final class _TransformQueryFolding {
           context.modelRevision! < 0) {
         return _failure('folding.securityContextRequired');
       }
-      final requestedRows = context.budget?.maxRows ?? 1000;
-      if (requestedRows < 1 || requestedRows > 1000) {
+      final rowBudget = context.budget?.maxRows ?? 1000;
+      if (rowBudget < 1 || rowBudget > 1000) {
         return _failure('folding.invalidBudget');
       }
+      final requestedRows = foldedGlobalAggregate ? 1 : rowBudget;
       context.checkActive();
       return EngineResult<QueryPlan>.success(
         QueryPlan(
@@ -175,6 +199,139 @@ final class _TransformQueryFolding {
       return _failure('folding.invalidPlan');
     }
   }
+
+  _FoldedGlobalAggregate? _globalAggregate(
+    TransformStep step, {
+    required Map<String, String> availableColumnTypes,
+  }) {
+    final args = step.structuredArgs;
+    if (args.length != 3 ||
+        args['keyColumnIds'] is! ListTransformArgument ||
+        args['aggregates'] is! ListTransformArgument ||
+        args['maxGroups'] is! ScalarTransformArgument) {
+      return null;
+    }
+    final keys = (args['keyColumnIds']! as ListTransformArgument).values;
+    final aggregates = (args['aggregates']! as ListTransformArgument).values;
+    final maxGroupsArg = args['maxGroups']! as ScalarTransformArgument;
+    if (keys.isNotEmpty ||
+        aggregates.isEmpty ||
+        (maxGroupsArg.value is! NullValue &&
+            (maxGroupsArg.value is! IntegerValue ||
+                (maxGroupsArg.value as IntegerValue).value <= 0))) {
+      // Grouped output can exceed the row bound and the SQL plan cannot encode
+      // the local operator's maxGroups failure without changing semantics.
+      return null;
+    }
+
+    final measures = <Map<String, Object?>>[];
+    final outputIds = <String>{};
+    final outputNames = <String>{};
+    for (final raw in aggregates) {
+      if (raw is! RecordTransformArgument ||
+          raw.fields.length != 3 ||
+          !raw.fields.keys.toSet().containsAll(const <String>{
+            'output',
+            'operation',
+            'sourceColumnId',
+          })) {
+        return null;
+      }
+      final outputArg = raw.fields['output'];
+      final operationArg = raw.fields['operation'];
+      final sourceArg = raw.fields['sourceColumnId'];
+      if (outputArg is! RecordTransformArgument ||
+          outputArg.fields.length != 4 ||
+          !outputArg.fields.keys.toSet().containsAll(const <String>{
+            'id',
+            'name',
+            'logicalType',
+            'nullable',
+          }) ||
+          operationArg is! ScalarTransformArgument ||
+          operationArg.value is! TextValue ||
+          sourceArg is! ScalarTransformArgument) {
+        return null;
+      }
+      final outputId = _textField(outputArg.fields['id']);
+      final outputName = _textField(outputArg.fields['name']);
+      final outputType = _textField(outputArg.fields['logicalType']);
+      final nullableArg = outputArg.fields['nullable'];
+      if (outputId == null ||
+          outputName == null ||
+          outputType == null ||
+          outputId.isEmpty ||
+          outputId.length > 128 ||
+          outputId.contains(RegExp(r'[\x00-\x1f\x7f]')) ||
+          outputName.isEmpty ||
+          nullableArg is! ScalarTransformArgument ||
+          nullableArg.value is! BooleanValue ||
+          availableColumnTypes.containsKey(outputId) ||
+          !outputIds.add(outputId) ||
+          !outputNames.add(outputName)) {
+        return null;
+      }
+      final operation = (operationArg.value as TextValue).value;
+      final sourceColumnId = sourceArg.value is NullValue
+          ? null
+          : (sourceArg.value is TextValue
+                ? (sourceArg.value as TextValue).value
+                : null);
+      if (sourceArg.value is! NullValue && sourceColumnId == null) return null;
+
+      if (operation == 'countRows') {
+        if (sourceColumnId != null || outputType != 'integer') return null;
+        measures.add(<String, Object?>{'fn': 'countRows', 'alias': outputId});
+        continue;
+      }
+      final sourceType = sourceColumnId == null
+          ? null
+          : availableColumnTypes[sourceColumnId];
+      if (sourceType == null) return null;
+      if (operation == 'countValues') {
+        if (outputType != 'integer' ||
+            !const <String>{
+              'boolean',
+              'integer',
+              'decimal',
+              'binary',
+              'date',
+              'time',
+              'datetime',
+            }.contains(sourceType)) {
+          return null;
+        }
+        measures.add(<String, Object?>{
+          'fn': 'count',
+          'columnId': sourceColumnId,
+          'alias': outputId,
+        });
+        continue;
+      }
+      if ((operation == 'min' || operation == 'max') &&
+          sourceType == 'integer' &&
+          outputType == sourceType) {
+        measures.add(<String, Object?>{
+          'fn': operation,
+          'columnId': sourceColumnId,
+          'alias': outputId,
+        });
+        continue;
+      }
+      // SQL numeric SUM can overflow or change decimal precision differently
+      // from the exact typed local accumulator. Keep those operations local.
+      return null;
+    }
+    return _FoldedGlobalAggregate(
+      measures: List<Map<String, Object?>>.unmodifiable(measures),
+      outputIds: List<String>.unmodifiable(outputIds),
+    );
+  }
+
+  String? _textField(Object? value) =>
+      value is ScalarTransformArgument && value.value is TextValue
+      ? (value.value as TextValue).value
+      : null;
 
   Map<String, Object?>? _integerPredicate(
     RecordTransformArgument predicate, {
@@ -219,4 +376,13 @@ final class _TransformQueryFolding {
           message: 'Transformation cannot be folded safely.',
         ),
       );
+}
+
+final class _FoldedGlobalAggregate {
+  const _FoldedGlobalAggregate({
+    required this.measures,
+    required this.outputIds,
+  });
+  final List<Map<String, Object?>> measures;
+  final List<String> outputIds;
 }

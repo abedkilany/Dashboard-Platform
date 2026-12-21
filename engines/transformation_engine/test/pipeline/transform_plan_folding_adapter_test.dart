@@ -143,6 +143,71 @@ void main() {
       expect(delegatedPlan.single, same(filter));
     });
 
+    test('folding forwards global group to its typed query delegate', () async {
+      var delegatedPlan = <TransformStep>[];
+      final expected = QueryPlan(
+        sourceScopes: const ['Source'],
+        ast: RelationalQueryAst(schemaVersion: 2, fields: const {'op': 'scan'}),
+        parameterValues: const [],
+        projection: const [],
+        filters: const [],
+        aggregates: const [],
+        order: const [],
+        limit: 1,
+        securityScope: const SecurityScope(principalId: 'principal'),
+        revision: 0,
+      );
+      final adapter = TransformPlanFoldingAdapter(
+        engine: StructuredTransformationEngine(
+          handlers: const {},
+          foldPlan: (plan, schemas, context) {
+            delegatedPlan = plan.steps;
+            return EngineResult<QueryPlan>.success(expected);
+          },
+        ),
+      );
+      final group = TransformStep.structured(
+        id: 'global-count',
+        operator: 'group',
+        structuredArgs: {
+          'keyColumnIds': ListTransformArgument(const []),
+          'aggregates': ListTransformArgument([
+            RecordTransformArgument({
+              'output': RecordTransformArgument({
+                'id': const ScalarTransformArgument(TextValue('row-count')),
+                'name': const ScalarTransformArgument(TextValue('Row count')),
+                'logicalType': const ScalarTransformArgument(
+                  TextValue('integer'),
+                ),
+                'nullable': const ScalarTransformArgument(BooleanValue(false)),
+              }),
+              'operation': const ScalarTransformArgument(
+                TextValue('countRows'),
+              ),
+              'sourceColumnId': const ScalarTransformArgument(NullValue()),
+            }),
+          ]),
+          'maxGroups': const ScalarTransformArgument(IntegerValue(1)),
+        },
+        inputRefs: const [
+          TransformInputRef(kind: TransformInputKind.source, id: 'Source'),
+        ],
+      );
+      final result = await adapter.foldStructured(
+        TransformPlan(
+          schemaVersion: 2,
+          revision: 0,
+          declaredInputs: const ['Source'],
+          steps: [group],
+        ),
+        {'Source': _foldSchema()},
+        _context(),
+      );
+
+      expect(result, isA<EngineSuccess<QueryPlan>>());
+      expect(delegatedPlan.single, same(group));
+    });
+
     test(
       'folding forwards unsupported filter shapes for typed delegate rejection',
       () async {

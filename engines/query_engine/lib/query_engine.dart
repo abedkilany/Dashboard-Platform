@@ -12,6 +12,8 @@ export 'src/imported_dataset_query.dart';
 export 'src/project_query_plan_authorizer.dart';
 export 'src/provider_execute_frame_binder.dart';
 export 'src/provider_query_diagnostics.dart';
+export 'src/query_plan_snapshot.dart'
+    show QueryPlanSnapshot, RegisteredQueryPlanIntent;
 export 'src/registered_catalog_preview.dart';
 export 'src/registered_catalog_preview_execution.dart';
 export 'src/registered_quality_reports.dart';

@@ -42,6 +42,23 @@ typedef RecordQueryExecutionDiagnostic = Future<void> Function({
   required OperationContext context,
 });
 
+/// Optional read-through cache boundary for one complete single-page query.
+/// Implementations must key every security and data identity component and
+/// reauthorize on both lookup and insertion. The executor never trusts a
+/// cache result beyond the exact registered plan binding supplied here.
+abstract interface class RegisteredQueryExecutionCache {
+  Future<QueryBatch?> lookup({
+    required RegisteredQueryExecutionBinding binding,
+    required OperationContext context,
+  });
+
+  Future<void> store({
+    required RegisteredQueryExecutionBinding binding,
+    required QueryBatch batch,
+    required OperationContext context,
+  });
+}
+
 /// Bounded B01 executor. Provider cursors stay inside this execution and each
 /// result page is registered as one lease in the same immutable page chain.
 final class RegisteredQueryExecution {
@@ -50,6 +67,7 @@ final class RegisteredQueryExecution {
     required this.authorityResolver,
     required this.resolveFrame,
     required this.executeProviderPage,
+    this.cache,
     this.recordDiagnostic,
     this.maxPageBytes = 1024 * 1024,
   }) {
@@ -62,6 +80,7 @@ final class RegisteredQueryExecution {
   final CurrentQueryAuthorityResolver authorityResolver;
   final ResolveProviderExecuteFrame resolveFrame;
   final ExecuteProviderPage executeProviderPage;
+  final RegisteredQueryExecutionCache? cache;
   final RecordQueryExecutionDiagnostic? recordDiagnostic;
   final int maxPageBytes;
   final Random _random = Random.secure();
@@ -77,6 +96,7 @@ final class RegisteredQueryExecution {
     final stopwatch = Stopwatch();
     var succeeded = false;
     final registeredRefs = <QueryResultRef>[];
+    final deliveredRefs = <String>{};
     try {
       parentContext.checkActive();
       if (parentContext.projectId == null ||
@@ -112,6 +132,56 @@ final class RegisteredQueryExecution {
         return;
       }
 
+      stopwatch.start();
+      final queryCache = cache;
+      if (queryCache != null) {
+        final cached = await queryCache.lookup(
+          binding: binding,
+          context: parentContext,
+        );
+        if (cached != null) {
+          final measuredPage = ErrorAwareResultPage(
+            maskedBatch: cached,
+            issues: const <ResultCellIssue>[],
+          );
+          if (cached.partial ||
+              cached.continuation != null ||
+              cached.rows.length > binding.page.limit ||
+              cached.rows.length > rowBudget ||
+              !_checks.matchesProjection(cached, binding.plan.projection) ||
+              measuredPage.measuredBytes > byteBudget) {
+            yield _denied('query.cache_entry_invalid');
+            return;
+          }
+          final current = await _reauthorize(binding, parentContext);
+          if (current is! EngineSuccess<CurrentQueryAuthority> ||
+              !_checks.sameAuthority(binding.authority, current.value)) {
+            yield _denied('query.current_authority_changed');
+            return;
+          }
+          final lease = _leasePage(
+            binding: binding,
+            page: measuredPage,
+            context: parentContext,
+            executionId: _newReference(),
+            pageOrdinal: 0,
+            requestedCursor: null,
+          );
+          final registered = await registerPage(lease, parentContext);
+          if (registered is! EngineSuccess<QueryResultRef>) {
+            yield EngineResult<QueryResultRef>.failure(
+              (registered as EngineFailed<QueryResultRef>).failure,
+            );
+            return;
+          }
+          registeredRefs.add(registered.value);
+          succeeded = true;
+          deliveredRefs.add(registered.value.value);
+          yield EngineResult<QueryResultRef>.success(registered.value);
+          return;
+        }
+      }
+
       final pages = <ResultPageLease>[];
       final seenCursors = <String>{};
       final executionId = _newReference();
@@ -119,7 +189,6 @@ final class RegisteredQueryExecution {
       var totalRows = 0;
       var totalBytes = 0;
       List<QueryColumn>? firstColumns;
-      stopwatch.start();
       for (var ordinal = 0; ordinal < 256; ordinal++) {
         final pageRequest = PageRequest(
           limit: binding.page.limit,
@@ -204,49 +273,27 @@ final class RegisteredQueryExecution {
           return;
         }
         context.checkActive();
-        final schema = binding.authority.schema;
-        final leaseExpiry = _leaseExpiry(
-          parentContext,
-          binding.authority.grants,
-        );
         pages.add(
-          ResultPageLease(
-            ref: QueryResultRef(_newReference()),
-            requestId: parentContext.requestId,
-            projectId: parentContext.projectId!,
-            principalId: parentContext.principalId!,
-            roleId: parentContext.roleId,
-            modelRevision: parentContext.modelRevision!,
-            intent: ResultReadIntent.query,
-            schemas: <ResultSchemaProvenance>[
-              ResultSchemaProvenance(
-                session: binding.session,
-                generation: binding.generation,
-                databaseId: binding.databaseId,
-                schemaRevision: schema.revision,
-                schemaFingerprint: schema.fingerprint,
-                privacy: binding.authority.privacy,
-                grants: binding.authority.grants
-                    .map((grant) => grant.ref)
-                    .toList(),
-              ),
-            ],
-            authorizedColumnIds: binding.plan.projection.toSet(),
-            parentResults: const <QueryResultRef>[],
+          _leasePage(
+            binding: binding,
             page: measuredPage,
-            expiresAt: leaseExpiry,
+            context: parentContext,
             executionId: executionId,
             pageOrdinal: ordinal,
             requestedCursor: cursor,
-            queryPlanIdentity: QueryPlanIdentity(
-              planId: binding.planIdentity,
-              revision: binding.plan.revision,
-              schemaFingerprint: schema.fingerprint,
-            ),
           ),
         );
         final next = batch.continuation;
-        if (next == null) break;
+        if (next == null) {
+          if (queryCache != null && ordinal == 0 && !batch.partial) {
+            await queryCache.store(
+              binding: binding,
+              batch: batch,
+              context: parentContext,
+            );
+          }
+          break;
+        }
         if (totalRows >= rowBudget ||
             !seenCursors.add(next) ||
             ordinal == 255) {
@@ -266,15 +313,18 @@ final class RegisteredQueryExecution {
         }
         registeredRefs.add(registered.value);
       }
+      succeeded = true;
       for (final ref in registeredRefs) {
+        deliveredRefs.add(ref.value);
         yield EngineResult<QueryResultRef>.success(ref);
       }
-      succeeded = true;
     } on Object {
       yield _denied('query.execution_denied');
     } finally {
-      if (!succeeded && revokePage != null) {
-        for (final ref in registeredRefs) {
+      if (revokePage != null) {
+        for (final ref in registeredRefs.where(
+          (ref) => !deliveredRefs.contains(ref.value),
+        )) {
           try {
             await revokePage(ref, parentContext);
           } on Object {
@@ -305,6 +355,49 @@ final class RegisteredQueryExecution {
             left[index].logicalType == right[index].logicalType &&
             left[index].nullable == right[index].nullable,
       ).every((same) => same);
+
+  ResultPageLease _leasePage({
+    required RegisteredQueryExecutionBinding binding,
+    required ErrorAwareResultPage page,
+    required OperationContext context,
+    required String executionId,
+    required int pageOrdinal,
+    required String? requestedCursor,
+  }) {
+    final schema = binding.authority.schema;
+    return ResultPageLease(
+      ref: QueryResultRef(_newReference()),
+      requestId: context.requestId,
+      projectId: context.projectId!,
+      principalId: context.principalId!,
+      roleId: context.roleId,
+      modelRevision: context.modelRevision!,
+      intent: ResultReadIntent.query,
+      schemas: <ResultSchemaProvenance>[
+        ResultSchemaProvenance(
+          session: binding.session,
+          generation: binding.generation,
+          databaseId: binding.databaseId,
+          schemaRevision: schema.revision,
+          schemaFingerprint: schema.fingerprint,
+          privacy: binding.authority.privacy,
+          grants: binding.authority.grants.map((grant) => grant.ref).toList(),
+        ),
+      ],
+      authorizedColumnIds: binding.plan.projection.toSet(),
+      parentResults: const <QueryResultRef>[],
+      page: page,
+      expiresAt: _leaseExpiry(context, binding.authority.grants),
+      executionId: executionId,
+      pageOrdinal: pageOrdinal,
+      requestedCursor: requestedCursor,
+      queryPlanIdentity: QueryPlanIdentity(
+        planId: binding.planIdentity,
+        revision: binding.plan.revision,
+        schemaFingerprint: schema.fingerprint,
+      ),
+    );
+  }
 
   Future<EngineResult<RegisteredQueryExecutionBinding>> resolveBinding(
     AuthorizedPlan plan,

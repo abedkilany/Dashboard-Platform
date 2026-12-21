@@ -25,6 +25,136 @@ void main() {
     );
   });
 
+  test('stores a complete single-page query in the cache', () async {
+    final fixture = await _Fixture.create();
+    final cache = _QueryExecutionCache();
+    final output = await fixture
+        .execution(cache: cache)
+        .execute(
+          fixture.authorized,
+          fixture.context,
+          (page, context) async => EngineResult.success(page.ref),
+        )
+        .toList();
+
+    expect(output, hasLength(1));
+    expect(output.single, isA<EngineSuccess<QueryResultRef>>());
+    expect(cache.lookupCalls, 1);
+    expect(cache.storeCalls, 1);
+    expect(cache.stored?.partial, isFalse);
+    expect(cache.stored?.continuation, isNull);
+  });
+
+  test('serves a complete cache hit without calling the provider', () async {
+    final fixture = await _Fixture.create();
+    fixture.providerFailure = true;
+    final cache = _QueryExecutionCache(hit: _cachedQueryBatch());
+    ResultPageLease? registeredPage;
+    final output = await fixture.execution(cache: cache).execute(
+      fixture.authorized,
+      fixture.context,
+      (page, context) async {
+        registeredPage = page;
+        return EngineResult.success(page.ref);
+      },
+    ).toList();
+
+    expect(output, hasLength(1));
+    expect(output.single, isA<EngineSuccess<QueryResultRef>>());
+    expect(fixture.providerRequestIds, isEmpty);
+    expect(cache.lookupCalls, 1);
+    expect(cache.storeCalls, 0);
+    expect(registeredPage?.pageOrdinal, 0);
+    expect(
+      registeredPage?.page.requireCleanBatch().rows,
+      const <List<TypedValue>>[
+        <TypedValue>[IntegerValue(7)],
+      ],
+    );
+  });
+
+  test(
+    'keeps the cache-hit lease published after a first-page consumer stops',
+    () async {
+      final fixture = await _Fixture.create();
+      final cache = _QueryExecutionCache(hit: _cachedQueryBatch());
+      final results = fixture.results(cache: cache);
+      final issued = await results
+          .executeWithProvenance(fixture.authorized, fixture.context)
+          .first;
+      expect(issued, isA<EngineSuccess<QueryResultRef>>());
+      final ref = (issued as EngineSuccess<QueryResultRef>).value;
+      expect(
+        await results.resolveCurrentResultPage(ref, fixture.context),
+        isA<EngineSuccess<ResultPageLease>>(),
+      );
+      expect(fixture.providerRequestIds, isEmpty);
+    },
+  );
+
+  test(
+    'revokes undisclosed page leases when a multi-page consumer stops',
+    () async {
+      final fixture = await _Fixture.create();
+      fixture.multiplePages = true;
+      final results = fixture.results();
+      final issued = await results
+          .executeWithProvenance(fixture.authorized, fixture.context)
+          .first;
+      expect(issued, isA<EngineSuccess<QueryResultRef>>());
+      final ref = (issued as EngineSuccess<QueryResultRef>).value;
+      final first = await results.resolveCurrentResultPage(
+        ref,
+        fixture.context,
+      );
+      expect(first, isA<EngineSuccess<ResultPageLease>>());
+      expect(
+        results.retainedBytes,
+        (first as EngineSuccess<ResultPageLease>).value.page.measuredBytes,
+      );
+    },
+  );
+
+  test('does not store a partial multi-page provider result', () async {
+    final fixture = await _Fixture.create();
+    fixture.multiplePages = true;
+    final cache = _QueryExecutionCache();
+    final output = await fixture
+        .execution(cache: cache)
+        .execute(
+          fixture.authorized,
+          fixture.context,
+          (page, context) async => EngineResult.success(page.ref),
+        )
+        .toList();
+
+    expect(output, hasLength(2));
+    expect(cache.lookupCalls, 1);
+    expect(cache.storeCalls, 0);
+  });
+
+  test('rejects a cache hit if authority changes during lookup', () async {
+    final fixture = await _Fixture.create();
+    final cache = _QueryExecutionCache(
+      hit: _cachedQueryBatch(),
+      onLookup: () => fixture.authorization.revoked = true,
+    );
+    var registrations = 0;
+    final output = await fixture.execution(cache: cache).execute(
+      fixture.authorized,
+      fixture.context,
+      (page, context) async {
+        registrations++;
+        return EngineResult.success(page.ref);
+      },
+    ).toList();
+
+    expect(output, hasLength(1));
+    expect(output.single, isA<EngineFailed<QueryResultRef>>());
+    expect(registrations, 0);
+    expect(fixture.providerRequestIds, isEmpty);
+  });
+
   test('follows provider cursors into one ordered page lease chain', () async {
     final fixture = await _Fixture.create();
     fixture.multiplePages = true;
@@ -413,7 +543,7 @@ final class _Fixture {
         ),
       );
 
-  RegisteredQueryExecution execution() {
+  RegisteredQueryExecution execution({RegisteredQueryExecutionCache? cache}) {
     final binder = ProviderExecuteFrameBinder(
       resolveBinding: (plan, context) => planRegistry.resolveExecutionBinding(
         authorized: plan,
@@ -475,11 +605,52 @@ final class _Fixture {
           ),
         );
       },
+      cache: cache,
     );
   }
 
-  RegisteredQueryResults results() =>
-      RegisteredQueryResults(execution: execution());
+  RegisteredQueryResults results({RegisteredQueryExecutionCache? cache}) =>
+      RegisteredQueryResults(execution: execution(cache: cache));
+}
+
+QueryBatch _cachedQueryBatch() => QueryBatch(
+  columns: const [
+    QueryColumn(id: 'column-1', name: 'Id', logicalType: 'integer'),
+  ],
+  rows: const [
+    <TypedValue>[IntegerValue(7)],
+  ],
+  partial: false,
+);
+
+final class _QueryExecutionCache implements RegisteredQueryExecutionCache {
+  _QueryExecutionCache({this.hit, this.onLookup});
+
+  final QueryBatch? hit;
+  final void Function()? onLookup;
+  int lookupCalls = 0;
+  int storeCalls = 0;
+  QueryBatch? stored;
+
+  @override
+  Future<QueryBatch?> lookup({
+    required RegisteredQueryExecutionBinding binding,
+    required OperationContext context,
+  }) async {
+    lookupCalls++;
+    onLookup?.call();
+    return hit;
+  }
+
+  @override
+  Future<void> store({
+    required RegisteredQueryExecutionBinding binding,
+    required QueryBatch batch,
+    required OperationContext context,
+  }) async {
+    storeCalls++;
+    stored = batch;
+  }
 }
 
 final class _Authorization implements PermissionAuthorizationPort {

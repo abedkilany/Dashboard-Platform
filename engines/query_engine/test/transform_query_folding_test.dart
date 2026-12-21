@@ -186,6 +186,74 @@ void main() {
     expect(query.parameterValues, isEmpty);
   });
 
+  test(
+    'folds a bounded global count aggregate with matching NULL semantics',
+    () {
+      final plan = _globalGroupPlan(<TransformArgument>[
+        _aggregate('countRows', 'rows-count', 'integer', null),
+        _aggregate('countValues', 'total-count', 'integer', 'column-total'),
+        _aggregate('min', 'minimum-id', 'integer', 'column-id'),
+        _aggregate('max', 'maximum-id', 'integer', 'column-id'),
+      ]);
+      final result = foldTransformPlan(plan, <String, SchemaSnapshot>{
+        'source-1': schema,
+      }, context);
+
+      expect(result, isA<EngineSuccess<QueryPlan>>());
+      final query = (result as EngineSuccess<QueryPlan>).value;
+      expect(query.limit, 1);
+      expect(query.projection, <String>[
+        'rows-count',
+        'total-count',
+        'minimum-id',
+        'maximum-id',
+      ]);
+      expect(query.ast.fields, containsPair('op', 'aggregate'));
+      expect(query.ast.fields['groups'], isEmpty);
+      expect(query.ast.fields['measures'], <Map<String, Object?>>[
+        <String, Object?>{'fn': 'countRows', 'alias': 'rows-count'},
+        <String, Object?>{
+          'fn': 'count',
+          'columnId': 'column-total',
+          'alias': 'total-count',
+        },
+        <String, Object?>{
+          'fn': 'min',
+          'columnId': 'column-id',
+          'alias': 'minimum-id',
+        },
+        <String, Object?>{
+          'fn': 'max',
+          'columnId': 'column-id',
+          'alias': 'maximum-id',
+        },
+      ]);
+    },
+  );
+
+  test('keeps grouped and sum operations local when parity is not proven', () {
+    final grouped = _globalGroupPlan(
+      <TransformArgument>[
+        _aggregate('countRows', 'rows-count', 'integer', null),
+      ],
+      keys: const <String>['column-id'],
+    );
+    final sum = _globalGroupPlan(<TransformArgument>[
+      _aggregate('sum', 'sum-total', 'decimal', 'column-total'),
+    ]);
+
+    for (final plan in <TransformPlan>[grouped, sum]) {
+      final result = foldTransformPlan(plan, <String, SchemaSnapshot>{
+        'source-1': schema,
+      }, context);
+      expect(result, isA<EngineFailed<QueryPlan>>());
+      expect(
+        (result as EngineFailed<QueryPlan>).failure.code,
+        'folding.unsupportedSemantics',
+      );
+    }
+  });
+
   test('keeps non-integer and invalid-reference filters local', () {
     for (final predicate in <Map<String, TransformArgument>>[
       {
@@ -295,3 +363,46 @@ void main() {
     );
   });
 }
+
+TransformPlan _globalGroupPlan(
+  List<TransformArgument> aggregates, {
+  List<String> keys = const <String>[],
+}) => TransformPlan(
+  schemaVersion: 2,
+  revision: 3,
+  declaredInputs: const <String>['source-1'],
+  steps: <TransformStep>[
+    TransformStep.structured(
+      id: 'step-group',
+      operator: 'group',
+      inputRefs: const <TransformInputRef>[
+        TransformInputRef(kind: TransformInputKind.source, id: 'source-1'),
+      ],
+      structuredArgs: <String, TransformArgument>{
+        'keyColumnIds': ListTransformArgument(<TransformArgument>[
+          for (final key in keys) ScalarTransformArgument(TextValue(key)),
+        ]),
+        'aggregates': ListTransformArgument(aggregates),
+        'maxGroups': const ScalarTransformArgument(IntegerValue(100)),
+      },
+    ),
+  ],
+);
+
+RecordTransformArgument _aggregate(
+  String operation,
+  String outputId,
+  String outputType,
+  String? sourceColumnId,
+) => RecordTransformArgument(<String, TransformArgument>{
+  'output': RecordTransformArgument(<String, TransformArgument>{
+    'id': ScalarTransformArgument(TextValue(outputId)),
+    'name': ScalarTransformArgument(TextValue(outputId)),
+    'logicalType': ScalarTransformArgument(TextValue(outputType)),
+    'nullable': const ScalarTransformArgument(BooleanValue(true)),
+  }),
+  'operation': ScalarTransformArgument(TextValue(operation)),
+  'sourceColumnId': ScalarTransformArgument(
+    sourceColumnId == null ? const NullValue() : TextValue(sourceColumnId),
+  ),
+});

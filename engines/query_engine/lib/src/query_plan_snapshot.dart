@@ -43,6 +43,11 @@ final class QueryPlanSnapshot {
   bool same(QueryPlan left, QueryPlan right) =>
       _fingerprint(left) == _fingerprint(right);
 
+  /// Stable canonical identity for cache keys and other in-process lookups.
+  /// Includes the AST, parameter values, security identity, model revision,
+  /// projection, filters, aggregates, order, and row limit.
+  String canonicalFingerprint(QueryPlan plan) => _fingerprint(plan);
+
   Map<String, Object?> _freezeMap(Map<String, Object?> fields) =>
       Map<String, Object?>.unmodifiable({
         for (final entry in fields.entries) entry.key: _freeze(entry.value),

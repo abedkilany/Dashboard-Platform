@@ -12,6 +12,7 @@ final class TransformPlanFoldingAdapter {
   static const Set<String> _foldableOperators = <String>{
     'selectColumns',
     'filterRows',
+    'group',
   };
 
   final StructuredTransformationEngine engine;

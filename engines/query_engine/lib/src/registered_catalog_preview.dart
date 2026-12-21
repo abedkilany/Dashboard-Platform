@@ -398,6 +398,11 @@ final class RegisteredCatalogPreviews {
     for (final token in tokens) {
       _entries.remove(token);
     }
+    _continuations.removeWhere(
+      (_, continuation) =>
+          continuation.session.value == session.value &&
+          continuation.generation == generation,
+    );
     return tokens.length;
   }
 

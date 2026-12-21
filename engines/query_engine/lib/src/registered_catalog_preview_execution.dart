@@ -231,10 +231,34 @@ final class RegisteredCatalogPreviewExecution {
         );
         return;
       }
-      registeredRef = registered.value;
+      final registeredValue = registered.value;
+      registeredRef = registeredValue;
+      parentContext.checkActive();
+      if (registeredValue.value != lease.ref.value) {
+        if (revokePreviewPage != null) {
+          await revokePreviewPage(registeredValue, parentContext);
+        }
+        registeredRef = lease.ref;
+        if (appCursor != null) previews.invalidateContinuation(appCursor);
+        pendingContinuation = null;
+        yield _denied('preview.registration_reference_mismatch');
+        return;
+      }
+      final afterRegistration = await previews.resolveProviderBinding(
+        plan,
+        parentContext,
+      );
+      if (afterRegistration is! EngineSuccess<RegisteredQueryPlanBinding> ||
+          !_sameBinding(binding, afterRegistration.value)) {
+        if (appCursor != null) previews.invalidateContinuation(appCursor);
+        pendingContinuation = null;
+        yield _denied('preview.current_authority_changed');
+        return;
+      }
+      parentContext.checkActive();
       pendingContinuation = null;
       transferred = true;
-      yield EngineResult<QueryResultRef>.success(registeredRef);
+      yield EngineResult<QueryResultRef>.success(registeredValue);
     } on OperationCancelled {
       if (pendingContinuation != null) {
         previews.invalidateContinuation(pendingContinuation);

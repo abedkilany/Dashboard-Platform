@@ -124,7 +124,10 @@ final class ChartVisual extends StatelessWidget {
               for (var index = 0; index < model.series.length; index++)
                 _legendItem(
                   ChartPalette.colorAt(index),
-                  model.series[index].label,
+                  model.kind == 'combo'
+                      ? '${model.series[index].label} '
+                            '(${model.series[index].axis} scale)'
+                      : model.series[index].label,
                 ),
             if ((model.kind == 'pie' || model.kind == 'donut') &&
                 model.series.single.points.length > 12)

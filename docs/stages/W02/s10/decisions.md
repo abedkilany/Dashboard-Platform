@@ -11,7 +11,7 @@
 
 `SOURCE_COMPLETE` means the reviewed production source and authored tests cover the source-level G0 criterion. It does not mean functional acceptance. Every test remains NOT RUN and every functional acceptance remains NOT ACCEPTED during Part A.
 
-S10 changed six source rows from PARTIAL to SOURCE_COMPLETE (F007, F049, F081, F082, F088, F142). It changed F008 and F125 from SOURCE_COMPLETE to PARTIAL after identifying missing application integration evidence. Final source totals are 58 SOURCE_COMPLETE, 8 PARTIAL, 0 BLOCKED, and 0 NOT_IMPLEMENTED.
+S10 changed seven source rows from PARTIAL to SOURCE_COMPLETE (F007, F049, F081, F082, F088, F125, F142). It changed F008 from SOURCE_COMPLETE to PARTIAL after identifying missing end-to-end DirectQuery refresh evidence. Final source totals are 59 SOURCE_COMPLETE, 7 PARTIAL, 0 BLOCKED, and 0 NOT_IMPLEMENTED. F124 now folds global countRows/countValues and integer min/max; grouped output and SUM remain local until their bounds and numeric parity can be proven.
 
 ## Scope boundary
 

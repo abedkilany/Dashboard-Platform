@@ -175,6 +175,14 @@ void main() {
     'invalidated session rejects a previously issued preview plan',
     () async {
       final fixture = await _Fixture.create();
+      fixture.execute = (page, context) => Stream.value(
+        EngineResult<QueryBatch>.success(
+          _batch(rows: 2, cursor: 'provider-next'),
+        ),
+      );
+      final first = (await fixture.run(fixture.firstPlan))!;
+      final cursor =
+          first.page.maskedBatchForErrorAwareProcessing.continuation!;
       fixture.previews.invalidateSession(fixture.session, fixture.generation);
       var providerCalls = 0;
       fixture.execute = (page, context) {
@@ -184,6 +192,38 @@ void main() {
 
       expect(await fixture.run(fixture.firstPlan), isNull);
       expect(providerCalls, 0);
+      expect(await fixture.issue(cursor), isA<EngineFailed<AuthorizedPlan>>());
+    },
+  );
+
+  test(
+    'revokes a registered page if authority changes during registration',
+    () async {
+      final fixture = await _Fixture.create();
+      final revoked = <QueryResultRef>[];
+      final binder = ProviderExecuteFrameBinder(
+        resolveBinding: fixture.previews.resolveProviderBinding,
+      );
+      final execution = RegisteredCatalogPreviewExecution(
+        previews: fixture.previews,
+        resolveFrame: binder.resolveFrame,
+        executeProviderPage: (session, plan, page, context) =>
+            fixture.execute(page, context),
+      );
+
+      final output = await execution.execute(
+        fixture.firstPlan,
+        fixture.context,
+        (page, context) async {
+          fixture.authorization.revoked = true;
+          return EngineResult.success(page.ref);
+        },
+        revokePreviewPage: (ref, context) async => revoked.add(ref),
+      ).toList();
+
+      expect(output, hasLength(1));
+      expect(output.single, isA<EngineFailed<QueryResultRef>>());
+      expect(revoked, hasLength(1));
     },
   );
 

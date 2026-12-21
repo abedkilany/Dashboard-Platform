@@ -111,4 +111,56 @@ void main() {
     expect(model.accessibleSummary, contains('Maximum 100'));
     expect(model.accessibleSummary, contains('Target 75'));
   });
+
+  test('combo accessibility summary identifies each labeled scale', () {
+    final model = parseChartVisualData(
+      fixtures.chartVisualSpec(type: 'combo'),
+      fixtures.chartVisualData(
+        kind: 'combo',
+        series: <Object?>[
+          fixtures.chartVisualSeries(
+            id: 'Revenue',
+            renderKind: 'column',
+            points: <Object?>[
+              fixtures.chartVisualPoint(
+                category: 'Jan',
+                sourceRow: 0,
+                value: 125.0,
+                displayValue: '125',
+              ),
+            ],
+          ),
+          fixtures.chartVisualSeries(
+            id: 'Units',
+            renderKind: 'line',
+            axis: 'secondary',
+            points: <Object?>[
+              fixtures.chartVisualPoint(
+                category: 'Jan',
+                sourceRow: 0,
+                value: 25.0,
+                displayValue: '25',
+              ),
+            ],
+          ),
+        ],
+        options: const <String, Object?>{
+          'primaryRange': null,
+          'secondaryRange': <String, Object?>{'minimum': 0.0, 'maximum': 100.0},
+          'gaugeMinimum': null,
+          'gaugeMaximum': null,
+          'gaugeTarget': null,
+        },
+      ),
+    );
+
+    expect(
+      model.accessibleSummary,
+      contains('Revenue on primary scale: Jan: 125'),
+    );
+    expect(
+      model.accessibleSummary,
+      contains('Units on secondary scale: Jan: 25'),
+    );
+  });
 }

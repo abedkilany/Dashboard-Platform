@@ -48,7 +48,8 @@ final class ChartVisualModel {
       final suffix = entry.points.length > 20
           ? '; ' + (entry.points.length - 20).toString() + ' additional points'
           : '';
-      parts.add(_short(entry.label) + ': ' + shown + suffix);
+      final scale = kind == 'combo' ? ' on ${entry.axis} scale' : '';
+      parts.add(_short(entry.label) + scale + ': ' + shown + suffix);
     }
     if (warnings.isNotEmpty) parts.add(warnings.map(_short).join('; '));
     return parts.join(' ');
