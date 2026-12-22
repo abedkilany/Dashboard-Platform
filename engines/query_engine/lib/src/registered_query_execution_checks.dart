@@ -126,7 +126,10 @@ final class RegisteredQueryExecutionChecks {
         }) &&
         _sameJson(payload['ast'] as Map<String, Object?>, {
           'schemaVersion': 2,
-          'fields': binding.plan.ast.fields,
+          'fields': encodeProviderAst(
+            binding.plan.ast.fields,
+            maxGroups: binding.foldedGroupOverflowGuard?.maxGroups,
+          ),
         }) &&
         _sameJson(page, {
           'limit': requestedPage.limit,

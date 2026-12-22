@@ -57,7 +57,7 @@ void main() {
       authorizeApiCredential: (_, _, _) async => false,
       authorizeSqliteSnapshot: (_, _, _, _) async => false,
     );
-    final sources = await bundle.registry.list(_context([_sourceIds().first]));
+    final sources = await bundle.registry.list(_context(_sourceIds()));
 
     expect(sources.map((source) => source.providerId).toSet(), {
       'postgresql',
@@ -69,10 +69,22 @@ void main() {
       (source) => source.providerId == 'postgresql',
     );
     final mysql = sources.singleWhere((source) => source.providerId == 'mysql');
+    // Listing project metadata is not authority to expand an operation.
+    expect(
+      await bundle.registry.sourceContext(
+        mysql,
+        _context([postgres.sourceId]),
+      ),
+      isNull,
+    );
+    expect(
+      await bundle.registry.sourceContext(postgres, _context(const [])),
+      isNull,
+    );
     for (final source in [postgres, mysql]) {
       final scoped = await bundle.registry.sourceContext(
         source,
-        _context([_sourceIds().first]),
+        _context(_sourceIds()),
       );
       expect(scoped, isNotNull);
       final result = await bundle.registry.relationalCatalog(
@@ -89,7 +101,7 @@ void main() {
     for (final source in [postgres, mysql]) {
       final scoped = await bundle.registry.sourceContext(
         source,
-        _context([_sourceIds().first]),
+        _context(_sourceIds()),
       );
       expect(scoped, isNotNull);
       final result = await bundle.registry.relationalSample(

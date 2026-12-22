@@ -28,7 +28,15 @@ final class ProfileCredentialService {
       if (context.projectId == null || context.projectId != draft.projectId) {
         throw const ProfileProjectScopeException();
       }
-      reference = await vault.put(draft.id, secret, context);
+      final currentVault = vault;
+      reference = currentVault is ProviderCredentialVaultPort
+          ? await currentVault.putForProvider(
+              draft.providerId, draft.id, secret, context,
+            )
+          : await currentVault.put(draft.id, secret, context);
+      if (reference.providerId != draft.providerId) {
+        throw const ProfilePersistenceInvariantException();
+      }
       final profile = await profileLifecycle.create(
         draft.withCredential(reference),
         context,

@@ -126,6 +126,7 @@ final class ProjectSourceRegistry {
     if (authenticatedContext.projectId != source.generation.projectId ||
         authenticatedContext.principalId?.isNotEmpty != true ||
         authenticatedContext.roleId?.isNotEmpty != true ||
+        !authenticatedContext.sourceScope.contains(source.sourceId) ||
         _bindings[source.sourceId] != source) {
       return null;
     }

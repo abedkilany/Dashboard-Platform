@@ -1,4 +1,4 @@
-import 'package:dashboard_connection_engine/src/modes/query_mode_policy.dart';
+import 'package:dashboard_connection_engine/connection_engine.dart';
 import 'package:dashboard_query_engine/src/authorized_derived_result_evaluator.dart';
 import 'package:dashboard_query_engine/src/current_transform_pipeline_resolver.dart';
 import 'package:dashboard_query_engine/src/registered_query_lineage.dart';
@@ -336,7 +336,7 @@ void main() {
         plan: _compositePlan(),
       );
       final imported = _inputLeaseForSecondSource();
-      final direct = _inputLease();
+      final direct = _inputLease(withCatalogGrants: true);
       final results = _Results()
         ..lease = imported
         ..additionalLeases[direct.ref.value] = direct;
@@ -565,7 +565,11 @@ final class _Transformation implements ErrorAwareTransformationPort {
   }
 }
 
-ResultPageLease _inputLease({bool partial = false, String? continuation}) {
+ResultPageLease _inputLease({
+  bool partial = false,
+  String? continuation,
+  bool withCatalogGrants = false,
+}) {
   const generation = SourceGenerationStamp(
     projectId: 'project-1',
     profileId: 'profile-1',
@@ -611,7 +615,13 @@ ResultPageLease _inputLease({bool partial = false, String? continuation}) {
         schemaRevision: 1,
         schemaFingerprint: 'fingerprint-1',
         privacy: privacy,
-        grants: [PermissionGrantRef('opaque_grant_reference_001')],
+        grants: [
+          if (withCatalogGrants) ...[
+            PermissionGrantRef('opaque_source_catalog_001'),
+            PermissionGrantRef('opaque_database_catalog_001'),
+          ],
+          PermissionGrantRef('opaque_grant_reference_001'),
+        ],
       ),
     ],
     authorizedColumnIds: const {'column-1'},
@@ -731,6 +741,16 @@ _CompositeAuthority _compositeAuthority(
           ? ReadPermissionOperations.importRead
           : ReadPermissionOperations.queryRead;
       for (final ref in schema.grants) {
+        final kind = ref.value.contains('source_catalog')
+            ? ReadPermissionOperations.sourceResource
+            : ref.value.contains('database_catalog')
+                ? ReadPermissionOperations.databaseResource
+                : ReadPermissionOperations.tableResource;
+        final id = kind == ReadPermissionOperations.sourceResource
+            ? source
+            : kind == ReadPermissionOperations.databaseResource
+                ? schema.databaseId
+                : 'table-$source';
         grants[ref.value] = PermissionGrantSnapshot(
           ref: ref,
           session: schema.session,
@@ -740,10 +760,14 @@ _CompositeAuthority _compositeAuthority(
           scope: RequiredScope(
             schemaVersion: 1,
             resource: SecurityResource(
-              kind: ReadPermissionOperations.tableResource,
-              id: 'table-$source',
+              kind: kind,
+              id: id,
             ),
-            operations: <String>[operation],
+            operations: <String>[
+              kind == ReadPermissionOperations.tableResource
+                  ? operation
+                  : ReadPermissionOperations.catalogRead,
+            ],
           ),
           policyRevision: 1,
           grantRevision: 1,

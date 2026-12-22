@@ -137,7 +137,13 @@ final class ProviderExecuteFrameBinder {
           'revision': checked.schemaRevision,
           'fingerprint': checked.schemaFingerprint,
         },
-        'ast': <String, Object?>{'schemaVersion': 2, 'fields': checked.root},
+        'ast': <String, Object?>{
+          'schemaVersion': 2,
+          'fields': encodeProviderAst(
+            checked.root,
+            maxGroups: binding.foldedGroupOverflowGuard?.maxGroups,
+          ),
+        },
         'parameters': encodeProviderParameters(
           checked.parameters.entries.map(
             (entry) => QueryParameter(name: entry.key, value: entry.value),

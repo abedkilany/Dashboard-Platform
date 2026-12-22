@@ -261,6 +261,11 @@ final class RegisteredQueryExecution {
           pageRequest,
           context,
         )) {
+          if (result is EngineFailed<QueryBatch> &&
+              result.failure.code == 'operation_timeout') {
+            yield _denied('query.operation_timeout');
+            return;
+          }
           context.checkActive();
           if (result is! EngineSuccess<QueryBatch> || batch != null) {
             yield _denied('query.provider_page_denied');
@@ -355,6 +360,10 @@ final class RegisteredQueryExecution {
         deliveredRefs.add(ref.value);
         yield EngineResult<QueryResultRef>.success(ref);
       }
+    } on OperationDeadlineExceeded {
+      yield _denied('query.operation_timeout');
+    } on OperationCancelled {
+      yield _denied('query.operation_cancelled');
     } on Object {
       yield _denied('query.execution_denied');
     } finally {

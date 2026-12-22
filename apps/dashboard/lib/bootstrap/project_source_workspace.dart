@@ -19,6 +19,8 @@ final class ProjectSourceWorkspace extends StatefulWidget {
     required this.newContext,
     this.localImport,
     this.sqlServerPool,
+    this.openSqlCatalog,
+    this.openTransformEditor,
   });
 
   final ProjectSourceRegistry registry;
@@ -26,6 +28,8 @@ final class ProjectSourceWorkspace extends StatefulWidget {
   final OperationContext Function() newContext;
   final Widget? localImport;
   final ProjectSqlServerSessionPool? sqlServerPool;
+  final Widget Function(ProjectSqlServerBinding)? openSqlCatalog;
+  final Widget Function()? openTransformEditor;
 
   @override
   State<ProjectSourceWorkspace> createState() => _ProjectSourceWorkspaceState();
@@ -86,12 +90,23 @@ final class _ProjectSourceWorkspaceState extends State<ProjectSourceWorkspace> {
     appBar: AppBar(
       title: const Text('Project sources'),
       actions: [
+        if (widget.openTransformEditor case final editor?)
+          IconButton(
+            tooltip: 'Open project M editor',
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => editor()),
+            ),
+            icon: const Icon(Icons.code_outlined),
+          ),
         if (widget.localImport case final workspace?)
           IconButton(
             tooltip: 'Open local import',
             onPressed: () =>
                 Navigator.of(context)
-                    .push<void>(MaterialPageRoute(builder: (_) => workspace)),
+                    .push<void>(MaterialPageRoute(builder: (_) => Scaffold(
+                      appBar: AppBar(title: const Text('Import local data')),
+                      body: workspace,
+                    ))),
             icon: const Icon(Icons.file_open),
           ),
         IconButton(
@@ -118,6 +133,8 @@ final class _ProjectSourceWorkspaceState extends State<ProjectSourceWorkspace> {
                         ? 'SQL Server · connected to current profile generation'
                         : 'SQL Server · independent session available',
                   ),
+                  onTap: widget.openSqlCatalog == null || _busy
+                      ? null : () => _openSql(profile.id),
                   trailing: IconButton(
                     tooltip: _connectedSqlProfiles.contains(profile.id)
                         ? 'Close SQL Server session'
@@ -154,6 +171,26 @@ final class _ProjectSourceWorkspaceState extends State<ProjectSourceWorkspace> {
             ],
           ),
   );
+
+  Future<void> _openSql(String profileId) async {
+    final pool = widget.sqlServerPool;
+    final open = widget.openSqlCatalog;
+    if (pool == null || open == null) return;
+    try {
+      final binding = await pool.connect(profileId, widget.newContext());
+      if (!mounted) return;
+      if (binding == null) {
+        setState(() => _error = 'SQL Server session is unavailable.');
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => open(binding)),
+      );
+      if (mounted) await _load();
+    } on Object {
+      if (mounted) setState(() => _error = 'SQL Server catalog is unavailable.');
+    }
+  }
 
   Future<void> _toggleSqlSession(String profileId) async {
     final pool = widget.sqlServerPool;

@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:dashboard_cache_engine/cache_engine.dart';
-import 'package:dashboard_connection_engine/src/modes/query_mode_policy.dart'
+import 'package:dashboard_connection_engine/connection_engine.dart'
     show QueryModePolicy;
 import 'package:dashboard_connector_sql_server/sql_server.dart';
 import 'package:dashboard_discovery_engine/discovery_engine.dart';

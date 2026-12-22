@@ -1,8 +1,6 @@
 import 'dart:io';
 
 import 'package:dashboard_connection_engine/connection_engine.dart';
-import 'package:dashboard_connector_sql_server/sql_server.dart'
-    show sqlServerProviderId;
 import 'package:dashboard_connector_web_api/web_api.dart'
     show AuthorizeApiPolicyWrite;
 import 'package:dashboard_permission_engine/permission_engine.dart';
@@ -15,6 +13,7 @@ import 'package:dashboard_visualization_engine/visualization_engine.dart';
 import 'host/durable_project_store.dart';
 import 'local_import_registration.dart';
 import 'start_dashboard_w02.dart';
+import 'sources/project_credential_vault.dart';
 
 /// Production application entry for an already authenticated project session.
 ///
@@ -43,7 +42,7 @@ final class AuthenticatedW02Host {
     this.resolveAuthorizedVisualResults,
     this.resolveTransformInputs,
     this.closeOwnedHostResources,
-  }) : vault = _resolveVault(vault, credentialOwners, sourceInvalidator);
+  }) : vault = _resolveVault(vault, credentialOwners, sourceInvalidator, profiles);
 
   final StoragePort storage;
   final ConnectionProfilePort profiles;
@@ -96,10 +95,10 @@ final class AuthenticatedW02Host {
       return AuthenticatedW02Host(
         storage: store.storage,
         profiles: store.profiles,
-        vault: CredentialVaultAdapter(
+        vault: ProjectCredentialVault.protected(
+          profiles: store.profiles,
           store: protectedStore,
-          providerId: sqlServerProviderId,
-          ownerResolver: ConnectionProfileCredentialOwnerResolver(
+          owners: ConnectionProfileCredentialOwnerResolver(
             store.profiles,
           ),
           invalidator: sourceInvalidator,
@@ -163,10 +162,10 @@ final class AuthenticatedW02Host {
     return AuthenticatedW02Host(
       storage: storage,
       profiles: profiles,
-      vault: CredentialVaultAdapter(
+      vault: ProjectCredentialVault.protected(
+        profiles: profiles,
         store: protectedStore,
-        providerId: sqlServerProviderId,
-        ownerResolver: ConnectionProfileCredentialOwnerResolver(profiles),
+        owners: ConnectionProfileCredentialOwnerResolver(profiles),
         invalidator: sourceInvalidator,
       ),
       authorizePrivacyWrite: authorizePrivacyWrite,
@@ -196,6 +195,7 @@ final class AuthenticatedW02Host {
     CredentialVaultPort? supplied,
     CredentialOwnerResolver? owners,
     SourceInvalidationPort? invalidator,
+    ConnectionProfilePort profiles,
   ) {
     if (supplied != null) return supplied;
     if (owners == null || invalidator == null) {
@@ -203,10 +203,10 @@ final class AuthenticatedW02Host {
         'A secure credential vault needs project owner and invalidation services.',
       );
     }
-    return CredentialVaultAdapter(
+    return ProjectCredentialVault.protected(
+      profiles: profiles,
       store: createSecureSecretStore(),
-      providerId: sqlServerProviderId,
-      ownerResolver: owners,
+      owners: owners,
       invalidator: invalidator,
     );
   }

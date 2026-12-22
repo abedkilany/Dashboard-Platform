@@ -31,9 +31,10 @@ final class MEditorFoldUnavailable extends MEditorFoldAttempt {
 
 /// The callback completed a registered, authorized folded execution.
 final class MEditorFoldExecuted extends MEditorFoldAttempt {
-  const MEditorFoldExecuted(this.result);
+  const MEditorFoldExecuted(this.result, {this.queryIdentity});
 
   final QueryResultRef result;
+  final QueryPlanIdentity? queryIdentity;
 }
 
 /// Folding or its authorization failed. The workspace must not retry locally.
@@ -52,6 +53,7 @@ class MEditorWorkspace extends StatefulWidget {
     required this.results,
     required this.resolveInputs,
     this.tryFold,
+    this.contextForPipeline,
     required Map<String, String> sourceAliases,
   }) : sourceAliases = Map<String, String>.unmodifiable(sourceAliases);
 
@@ -59,6 +61,7 @@ class MEditorWorkspace extends StatefulWidget {
   final ErrorAwareQueryResultsPort results;
   final ResolveMEditorInputs resolveInputs;
   final TryMEditorFold? tryFold;
+  final OperationContext Function(StoredTransformPipeline)? contextForPipeline;
   final Map<String, String> sourceAliases;
 
   @override
@@ -72,6 +75,7 @@ class _MEditorWorkspaceState extends State<MEditorWorkspace> {
   ResultPageLease? _output;
   OperationContext? _derivedContext;
   StreamSubscription<QueryResultRevocation>? _revocations;
+  Timer? _expiry;
   bool _busy = false;
   String? _status;
   bool _readOnly = false;
@@ -172,19 +176,38 @@ class _MEditorWorkspaceState extends State<MEditorWorkspace> {
       _busy = true;
       _status = null;
     });
-    final context = widget.session.newContext();
+    final OperationContext context;
+    try {
+      context = widget.contextForPipeline?.call(pipeline) ??
+          widget.session.newContext();
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _status = 'Current transformation inputs are unavailable.';
+        });
+      }
+      return;
+    }
     _releaseDerived();
     _revoked = false;
     _derivedContext = context;
     _watchRevocations(context);
     var received = false;
+    QueryPlanIdentity? foldedIdentity;
+    String? localFallback;
     final tryFold = widget.tryFold;
     try {
       context.checkActive();
       if (pipeline.plan.declaredInputs.length == 1 && tryFold != null) {
         final attempt = await tryFold(pipeline, context);
-        if (attempt case MEditorFoldExecuted(:final result)) {
+        if (attempt case MEditorFoldExecuted(:final result, :final queryIdentity)) {
+          if (!mounted || _revoked) {
+            await _releaseSafely(result, context);
+            return;
+          }
           _derived.add(result);
+          foldedIdentity = queryIdentity;
           received = true;
         } else if (attempt case MEditorFoldRejected(:final failure)) {
           _releaseDerived();
@@ -195,6 +218,9 @@ class _MEditorWorkspaceState extends State<MEditorWorkspace> {
             });
           }
           return;
+        }
+        if (attempt case MEditorFoldUnavailable(:final code)) {
+          localFallback = code;
         }
         // MEditorFoldUnavailable deliberately falls through to the bounded
         // local route. Failures are represented as Rejected and never fall
@@ -296,13 +322,19 @@ class _MEditorWorkspaceState extends State<MEditorWorkspace> {
         _releaseDerived();
         return;
       }
+      final currentPipeline = await widget.session.pipelines.loadPipeline(
+        pipeline.pipelineId, context,
+      );
+      if (!mounted) {
+        _releaseDerived();
+        return;
+      }
       if (_revoked ||
+          currentPipeline is! EngineSuccess<StoredTransformPipeline> ||
+          currentPipeline.value.identity.revision != pipeline.identity.revision ||
           output is! EngineSuccess<ResultPageLease> ||
           output.value.ref.value != outputRef.value ||
-          output.value.transformPlanIdentity?.pipelineId !=
-              pipeline.identity.pipelineId ||
-          output.value.transformPlanIdentity?.revision !=
-              pipeline.identity.revision) {
+          !_matchesOutput(output.value, pipeline.identity, foldedIdentity)) {
         _releaseDerived();
         setState(() {
           _busy = false;
@@ -311,11 +343,19 @@ class _MEditorWorkspaceState extends State<MEditorWorkspace> {
         return;
       }
       _output = output.value;
+      final delay = output.value.expiresAt.difference(DateTime.now().toUtc());
+      _expiry = Timer(delay.isNegative ? Duration.zero : delay, () {
+        if (!mounted) return;
+        _releaseDerived();
+        setState(() => _status = 'Execution access expired.');
+      });
       setState(() {
         _busy = false;
-        _status = output.value.page.complete
-            ? 'Authorized execution completed.'
-            : 'Authorized execution returned a bounded page.';
+        _status = localFallback != null
+            ? 'Authorized local execution completed ($localFallback).'
+            : output.value.page.complete
+                ? 'Authorized execution completed.'
+                : 'Authorized execution returned a bounded page.';
       });
     } on Object {
       _releaseDerived();
@@ -326,6 +366,25 @@ class _MEditorWorkspaceState extends State<MEditorWorkspace> {
         });
       }
     }
+  }
+
+  bool _matchesOutput(
+    ResultPageLease page,
+    TransformPlanIdentity pipeline,
+    QueryPlanIdentity? folded,
+  ) {
+    if (folded == null) {
+      return page.transformPlanIdentity?.pipelineId == pipeline.pipelineId &&
+          page.transformPlanIdentity?.revision == pipeline.revision;
+    }
+    final identity = page.queryPlanIdentity;
+    return page.intent == ResultReadIntent.query &&
+        page.transformPlanIdentity == null &&
+        page.page.complete &&
+        identity != null &&
+        identity.planId == folded.planId &&
+        identity.revision == folded.revision &&
+        identity.schemaFingerprint == folded.schemaFingerprint;
   }
 
   void _watchRevocations(OperationContext context) {
@@ -345,6 +404,8 @@ class _MEditorWorkspaceState extends State<MEditorWorkspace> {
     final context = _derivedContext;
     final refs = List<QueryResultRef>.of(_derived);
     _derived.clear();
+    _expiry?.cancel();
+    _expiry = null;
     _output = null;
     _derivedContext = null;
     unawaited(_revocations?.cancel());

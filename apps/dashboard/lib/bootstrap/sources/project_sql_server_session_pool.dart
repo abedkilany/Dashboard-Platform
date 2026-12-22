@@ -159,9 +159,9 @@ final class ProjectSqlServerSessionPool {
     required this.profiles,
     required this.vault,
     this.requestTlsConsent,
-    required ProjectSqlServerBinding initial,
+    ProjectSqlServerBinding? initial,
   }) {
-    _bindings[initial.sourceId] = initial;
+    if (initial != null) _bindings[initial.sourceId] = initial;
   }
 
   final ProjectSqlServerSessionLifecycle lifecycle;
@@ -213,11 +213,13 @@ final class ProjectSqlServerSessionPool {
       return null;
     }
     final sourceId = _sourceId(profile);
+    if (!parent.sourceScope.contains(sourceId)) return null;
     final existing = await current(profileId, parent);
     if (existing != null) return existing;
     final context = _childContext(parent, sourceId);
     final credential = profile.credential;
     SecretMaterial? secret;
+    SessionRef? opened;
     try {
       var requestCertificatePin = false;
       final requestConsent = requestTlsConsent;
@@ -244,15 +246,15 @@ final class ProjectSqlServerSessionPool {
         context,
         requestCertificatePin: requestCertificatePin,
       );
-      context.checkActive();
       if (result is! EngineSuccess<SessionRef>) return null;
+      opened = result.value;
+      context.checkActive();
       final generation = await lifecycle.generationForSession(
         result.value,
         context,
       );
       context.checkActive();
       if (generation == null || generation.sourceId != sourceId) {
-        await lifecycle.closeSession(result.value, context);
         return null;
       }
       final binding = ProjectSqlServerBinding(
@@ -263,10 +265,13 @@ final class ProjectSqlServerSessionPool {
         generation: generation,
         session: result.value,
       );
+      if (_closed || _bindings.containsKey(sourceId)) return null;
       _bindings[sourceId] = binding;
+      opened = null;
       return binding;
     } finally {
       secret?.dispose();
+      if (opened != null) await lifecycle.closeSession(opened, context);
     }
   }
 
@@ -281,6 +286,8 @@ final class ProjectSqlServerSessionPool {
     );
     if (matches.length != 1) return null;
     final binding = matches.single;
+    if (parent.projectId != binding.profile.projectId ||
+        !parent.sourceScope.contains(binding.sourceId)) return null;
     final context = _childContext(parent, binding.sourceId);
     if (parent.principalId != binding.principalId ||
         parent.roleId != binding.roleId) {
@@ -311,6 +318,8 @@ final class ProjectSqlServerSessionPool {
         .where((binding) => binding.profile.id == profileId)
         .toList(growable: false);
     for (final binding in matches) {
+      if (parent.projectId != binding.profile.projectId ||
+          !parent.sourceScope.contains(binding.sourceId)) continue;
       final context = _childContext(parent, binding.sourceId);
       if (parent.principalId != binding.principalId ||
           parent.roleId != binding.roleId) {
@@ -326,11 +335,28 @@ final class ProjectSqlServerSessionPool {
 
   Future<void> closeAll(OperationContext Function() newContext) async {
     if (_closed) return;
-    for (final binding in _bindings.values.toList(growable: false)) {
-      final parent = newContext();
-      await _closeBinding(binding, _childContext(parent, binding.sourceId));
-    }
     _closed = true;
+    var failed = false;
+    for (final binding in _bindings.values.toList(growable: false)) {
+      // Final project cleanup is allowed to revoke already-owned sessions
+      // even when the interactive authorization session has expired. This
+      // context is never used to acquire a credential or read a source.
+      final owner = OperationContext(
+        correlationId: 'project-session-cleanup',
+        cancellation: CancellationToken(),
+        deadline: DateTime.now().toUtc().add(const Duration(seconds: 30)),
+        projectId: binding.profile.projectId,
+        principalId: binding.principalId,
+        roleId: binding.roleId,
+        sourceScope: [binding.sourceId],
+      );
+      try {
+        await _closeBinding(binding, owner);
+      } on Object {
+        failed = true;
+      }
+    }
+    if (failed) throw StateError('Project session cleanup was incomplete.');
   }
 
   Future<void> _closeBinding(
@@ -339,8 +365,11 @@ final class ProjectSqlServerSessionPool {
   ) async {
     if (!identical(_bindings[binding.sourceId], binding)) return;
     _bindings.remove(binding.sourceId);
-    lifecycle.invalidateSession(binding, context);
-    await lifecycle.closeSession(binding.session, context);
+    try {
+      lifecycle.invalidateSession(binding, context);
+    } finally {
+      await lifecycle.closeSession(binding.session, context);
+    }
   }
 
   static String _sourceId(ConnectionProfile profile) =>

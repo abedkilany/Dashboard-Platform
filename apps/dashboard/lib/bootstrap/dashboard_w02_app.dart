@@ -3,7 +3,7 @@ import 'dart:math' show min;
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/query_engine.dart'
-    show CurrentQueryAuthority;
+    show CurrentQueryAuthority, RegisteredQueryExecutionBinding;
 import 'package:material_ui/material_ui.dart' hide Page;
 
 import '../features/catalog/catalog_selection_panel.dart';
@@ -33,6 +33,11 @@ final class DashboardW02App extends StatelessWidget {
     this.loadVisual,
     this.resolveTransformInputs,
     this.sqlServerPool,
+    this.projectContext,
+    this.openSqlCatalog,
+    this.openTransformEditor,
+    this.adoptTransformInput,
+    this.embedded = false,
   });
   final SqlServerW02Runtime runtime;
   final String profileId;
@@ -45,15 +50,21 @@ final class DashboardW02App extends StatelessWidget {
   final LoadDashboardVisual? loadVisual;
   final ResolveTransformInputs? resolveTransformInputs;
   final ProjectSqlServerSessionPool? sqlServerPool;
+  final OperationContext Function()? projectContext;
+  final Widget Function(ProjectSqlServerBinding)? openSqlCatalog;
+  final Widget Function()? openTransformEditor;
+  final Future<bool> Function(String, QueryResultRef, OperationContext)?
+      adoptTransformInput;
+  final bool embedded;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Dashboard',
-    home: _CatalogWorkspace(
+  Widget build(BuildContext context) {
+    final workspace = _CatalogWorkspace(
       key: ValueKey(generation.projectId + ':' + session.value),
       app: this,
-    ),
-  );
+    );
+    return embedded ? workspace : MaterialApp(title: 'Dashboard', home: workspace);
+  }
 }
 
 final class _CatalogWorkspace extends StatefulWidget {
@@ -74,6 +85,8 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
   String? previewCursor;
   QueryResultRef? ref;
   OperationContext? previewContext;
+  bool directResult = false;
+  Timer? resultExpiry;
   OperationContext? activePreviewRequest;
   StreamSubscription<QueryResultRevocation>? revocations;
   bool busy = false;
@@ -92,6 +105,10 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
     activePreviewRequest = null;
     final old = ref;
     final context = previewContext;
+    final wasDirect = directResult;
+    directResult = false;
+    resultExpiry?.cancel();
+    resultExpiry = null;
     ref = null;
     previewContext = null;
     unawaited(revocations?.cancel());
@@ -99,10 +116,29 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
     preview = null;
     previewCursor = null;
     if (old != null && context != null) {
-      unawaited(
-        widget.app.runtime.catalogPreview.releasePreviewResult(old, context),
-      );
+      unawaited(wasDirect
+          ? widget.app.runtime.results.releaseResult(old, context)
+          : widget.app.runtime.catalogPreview.releasePreviewResult(old, context));
+
     }
+  }
+
+
+  void armResultExpiry(ResultPageLease lease) {
+    resultExpiry?.cancel();
+    final remaining = lease.expiresAt.difference(DateTime.now().toUtc());
+    resultExpiry = Timer(
+      remaining.isNegative ? Duration.zero : remaining,
+      () {
+        if (!mounted || ref?.value != lease.ref.value) return;
+        ++epoch;
+        releasePreview();
+        setState(() {
+          busy = false;
+          error = 'Result access expired.';
+        });
+      },
+    );
   }
 
   Future<void> loadDatabases({String? cursor}) async {
@@ -266,6 +302,7 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
         ref = produced;
         previewContext = context;
         produced = null;
+        armResultExpiry(resolved.value);
         final owned = ref!;
         revocations = app.runtime.catalogPreview
             .watchPreviewRevocations(owned, context)
@@ -351,12 +388,21 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
         issued.value,
         context,
       )) {
-        context.checkActive();
-        if (!current(version)) return;
+        if (result is EngineFailed<QueryResultRef>) {
+          if (result.failure.code == 'query.operation_timeout') {
+            throw const OperationDeadlineExceeded();
+          }
+          if (result.failure.code == 'query.operation_cancelled') {
+            throw const OperationCancelled();
+          }
+          throw StateError('DirectQuery refresh was denied.');
+        }
         if (result is! EngineSuccess<QueryResultRef>) {
           throw StateError('DirectQuery refresh was denied.');
         }
         produced = result.value;
+        context.checkActive();
+        if (!current(version)) return;
         final resolved = await app.runtime.results.resolveCurrentResultPage(
           produced,
           context,
@@ -370,6 +416,8 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
         ref = produced;
         produced = null;
         previewContext = context;
+        directResult = true;
+        armResultExpiry(resolved.value);
         preview = resolved.value.page.maskedBatchForErrorAwareProcessing;
         previewCursor = null;
         if (prior != null && priorContext != null) {
@@ -398,7 +446,19 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
           error = 'DirectQuery returned no registered result.';
         });
       }
-    } on Object {
+    } on Object catch (failure) {
+      if (current(version)) {
+        releasePreview();
+        setState(() {
+          busy = false;
+          error = failure is OperationDeadlineExceeded
+              ? 'DirectQuery refresh timed out.'
+              : failure is OperationCancelled
+                  ? 'DirectQuery refresh cancelled.'
+                  : 'DirectQuery refresh is unavailable.';
+        });
+      }
+    } finally {
       if (produced != null) {
         try {
           await app.runtime.results.releaseResult(produced, context);
@@ -406,15 +466,37 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
           // Failed or revoked pages are already hidden by the registry.
         }
       }
-      if (current(version)) {
-        setState(() {
-          busy = false;
-          error = 'DirectQuery refresh is unavailable.';
-        });
-      }
-    } finally {
       if (identical(activePreviewRequest, context)) activePreviewRequest = null;
     }
+  }
+
+  Future<void> selectCurrentResult() async {
+    final inputId = table;
+    final selected = ref;
+    final owner = previewContext;
+    final adopt = widget.app.adoptTransformInput;
+    if (!directResult || inputId == null || selected == null ||
+        owner == null || adopt == null || busy) return;
+    final version = ++epoch;
+    setState(() => busy = true);
+    var accepted = false;
+    try {
+      accepted = await adopt(inputId, selected, owner);
+    } on Object {
+      accepted = false;
+    }
+    if (!current(version)) return;
+    if (accepted) {
+      // Ownership moved to the project. Clear the UI without revoking it.
+      ref = null;
+      releasePreview();
+    }
+    setState(() {
+      busy = false;
+      error = accepted
+          ? 'Current complete query selected for M transformations.'
+          : 'Only a complete, currently authorized query can be selected.';
+    });
   }
 
   Future<MEditorFoldAttempt> _tryFoldPipeline(
@@ -598,32 +680,52 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
         (authorized as EngineFailed<AuthorizedPlan>).failure,
       );
     }
+    final binding = await runtime.queryExecution.resolveBinding(
+      authorized.value, operation,
+    );
+    if (binding is! EngineSuccess<RegisteredQueryExecutionBinding>) {
+      return const MEditorFoldRejected(EngineFailure(
+        code: 'folding.binding_unavailable',
+        message: 'Current folded query binding is unavailable.',
+      ));
+    }
+    final identity = QueryPlanIdentity(
+      planId: binding.value.planIdentity,
+      revision: binding.value.plan.revision,
+      schemaFingerprint: binding.value.authority.schema.fingerprint,
+    );
     final results = <QueryResultRef>[];
-    EngineFailure? failure;
-    await for (final result in runtime.results.executeFreshWithProvenance(
-      authorized.value,
-      operation,
-    )) {
-      operation.checkActive();
-      if (result is EngineSuccess<QueryResultRef>) {
-        results.add(result.value);
-      } else if (result is EngineFailed<QueryResultRef>) {
-        failure = result.failure;
+    var handedOff = false;
+    try {
+      EngineFailure? failure;
+      await for (final result in runtime.results.executeFreshWithProvenance(
+        authorized.value,
+        operation,
+      )) {
+        if (result is EngineSuccess<QueryResultRef>) {
+          results.add(result.value);
+        } else if (result is EngineFailed<QueryResultRef>) {
+          failure = result.failure;
+        }
+        operation.checkActive();
+      }
+      if (failure != null || results.length != 1) {
+        return MEditorFoldRejected(
+          failure ?? const EngineFailure(
+            code: 'folding.result_unavailable',
+            message: 'Current folded result is unavailable.',
+          ),
+        );
+      }
+      handedOff = true;
+      return MEditorFoldExecuted(results.single, queryIdentity: identity);
+    } finally {
+      if (!handedOff) {
+        for (final ref in results) {
+          await runtime.results.releaseResult(ref, operation);
+        }
       }
     }
-    if (failure != null || results.length != 1) {
-      for (final ref in results) {
-        await runtime.results.releaseResult(ref, operation);
-      }
-      return MEditorFoldRejected(
-        failure ??
-            const EngineFailure(
-              code: 'folding.result_unavailable',
-              message: 'Current folded result is unavailable.',
-            ),
-      );
-    }
-    return MEditorFoldExecuted(results.single);
   }
 
   int? _foldedMaxGroups(Map<String, Object?> ast) {
@@ -726,6 +828,21 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
             tooltip: 'Open visual',
             icon: const Icon(Icons.insert_chart_outlined),
           ),
+        if (widget.app.openTransformEditor case final editor?)
+          IconButton(
+            tooltip: 'Open project M editor',
+            onPressed: busy ? null : () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => editor()),
+            ),
+            icon: const Icon(Icons.playlist_add_check),
+          ),
+        if (widget.app.adoptTransformInput != null)
+          IconButton(
+            tooltip: 'Select current complete DirectQuery for transformations',
+            onPressed: busy || !directResult || ref == null
+                ? null : selectCurrentResult,
+            icon: const Icon(Icons.playlist_add),
+          ),
         if (widget.app.resolveTransformInputs case final resolveInputs?)
           IconButton(
             onPressed: busy
@@ -827,8 +944,11 @@ final class _CatalogWorkspaceState extends State<_CatalogWorkspace> {
                     builder: (_) => ProjectSourceWorkspace(
                       registry: widget.app.sourceBundle.registry,
                       apiRoutes: widget.app.sourceBundle.apiRoutes,
-                      newContext: widget.app.newContext,
+                      newContext: widget.app.projectContext ?? widget.app.newContext,
                       sqlServerPool: widget.app.sqlServerPool,
+                      localImport: widget.app.localImport,
+                      openSqlCatalog: widget.app.openSqlCatalog,
+                      openTransformEditor: widget.app.openTransformEditor,
                     ),
                   ),
                 ),

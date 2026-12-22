@@ -9,11 +9,14 @@ import 'package:dashboard_security_engine/security_engine.dart';
 import 'package:dashboard_visualization_engine/visualization_engine.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/transformation/m_editor/m_editor_session.dart';
+import '../features/transformation/m_editor/m_editor_workspace.dart';
 import 'dashboard_w02_app.dart';
 import 'local_import_registration.dart';
 import 'local_import_workspace.dart';
 import 'native_local_import.dart';
 import 'project_source_workspace.dart';
+import 'project_transform_inputs.dart';
 import 'project_visual_loader.dart';
 import 'source_privacy_router.dart';
 import 'sources/project_source_bundle.dart';
@@ -92,6 +95,7 @@ Future<void> startDashboardW02({
           newContext: newContext,
         );
   SqlServerW02Runtime? sql;
+  ProjectTransformInputs? transformInputs;
   var importedResultRegistrationAvailable = false;
   final localWorkspace = importService == null
       ? null
@@ -118,6 +122,8 @@ Future<void> startDashboardW02({
             }
           },
           canRegisterDataset: () => importedResultRegistrationAvailable,
+          adoptRegisteredResult: (datasetId, result, operation) async =>
+              await transformInputs?.adopt(datasetId, result, operation) ?? false,
         );
   final profilePrivacy = ProjectSourcePrivacyAuthority(
     storage: storage,
@@ -198,78 +204,30 @@ Future<void> startDashboardW02({
     },
   );
   var handedOff = false;
-  SecretMaterial? secret;
-  SessionRef? session;
   ProjectSqlServerSessionPool? sqlPool;
-  try {
-    if (profileId == null) {
-      if (context.projectId?.isNotEmpty != true ||
-          context.principalId?.isNotEmpty != true ||
-          context.roleId?.isNotEmpty != true) {
-        throw StateError('Current project source context is unavailable.');
+  Future<void> closeResources() async {
+    try {
+      await transformInputs?.close();
+    } finally {
+      try {
+        await sqlPool?.closeAll(newContext);
+      } finally {
+        try {
+          await importService?.close();
+        } finally {
+          try {
+            sourceBundle.close();
+          } finally {
+            await closeOwnedHostResources?.call();
+          }
+        }
       }
-      checkCurrentContext();
-      runApp(
-        _W02ResourceOwner(
-          close: () async {
-            try {
-              await importService?.close();
-            } finally {
-              try {
-                sourceBundle.close();
-              } finally {
-                await closeOwnedHostResources?.call();
-              }
-            }
-          },
-          child: MaterialApp(
-            title: 'Dashboard',
-            home: ProjectSourceWorkspace(
-              registry: sourceBundle.registry,
-              apiRoutes: sourceBundle.apiRoutes,
-              newContext: newContext,
-              localImport: localWorkspace,
-            ),
-          ),
-        ),
-      );
-      handedOff = true;
-      return;
     }
-
-    final profile = await profiles.getById(profileId, context);
-    checkCurrentContext();
-    if (profile == null || profile.projectId != context.projectId) {
-      throw StateError('Current connection profile is unavailable.');
-    }
-    if (profile.providerId != 'sql_server') {
-      runApp(
-        _W02ResourceOwner(
-          close: () async {
-            try {
-              await importService?.close();
-            } finally {
-              try {
-                sourceBundle.close();
-              } finally {
-                await closeOwnedHostResources?.call();
-              }
-            }
-          },
-          child: MaterialApp(
-            title: 'Dashboard',
-            home: ProjectSourceWorkspace(
-              registry: sourceBundle.registry,
-              apiRoutes: sourceBundle.apiRoutes,
-              newContext: newContext,
-              localImport: localWorkspace,
-            ),
-          ),
-        ),
-      );
-      handedOff = true;
-      return;
-    }
+  }
+  try {
+    // Compose the project-owned result/query/transform services independent
+    // of whether an initial SQL Server session has been selected. The SQL
+    // connector opens its provider transport only on explicit connection.
     final runtime = sql = SqlServerW02Composition.composeProject(
       storage: storage,
       profiles: profiles,
@@ -285,127 +243,95 @@ Future<void> startDashboardW02({
       readImportedDataset: localDatasetAuthority?.readDataset,
       localPermissionAuthority: localDatasetAuthority,
     );
-    importedResultRegistrationAvailable =
-        runtime.importedDatasetExecution != null;
-    if (requestSqlServerTlsConsent != null) {
-      final consent = await requestSqlServerTlsConsent(profile, context);
-      checkCurrentContext();
-      if (consent != null &&
-          !runtime.tlsConsentDecisions.approve(profile, consent, context)) {
-        throw StateError('Certificate consent is unavailable.');
-      }
-    }
-    final credential = profile.credential;
-    if (credential != null) secret = await vault.read(credential, context);
-    checkCurrentContext();
-    final result = await runtime.connector.connect(profile, secret, context);
-    if (result is! EngineSuccess<SessionRef>) {
-      checkCurrentContext();
-      throw StateError('SQL Server connection is unavailable.');
-    }
-    final ownedSession = session = result.value;
-    checkCurrentContext();
-    final generation = await runtime.sessions.generationForSession(
-      ownedSession,
-      context,
+    final inputs = transformInputs = ProjectTransformInputs(
+      results: runtime.results,
+      permissions: runtime.permissions,
     );
-    checkCurrentContext();
-    if (generation == null ||
-        generation.sourceId == null ||
-        !context.sourceScope.contains(generation.sourceId)) {
-      throw StateError('Current source generation is unavailable.');
-    }
-    sqlPool = ProjectSqlServerSessionPool(
+    importedResultRegistrationAvailable = runtime.importedDatasetExecution != null;
+    final pool = sqlPool = ProjectSqlServerSessionPool(
       lifecycle: RuntimeProjectSqlServerSessionLifecycle(runtime),
       profiles: profiles,
       vault: vault,
       requestTlsConsent: requestSqlServerTlsConsent,
-      initial: ProjectSqlServerBinding(
-        profile: profile,
-        principalId: context.principalId!,
-        roleId: context.roleId,
-        sourceId: generation.sourceId!,
-        generation: generation,
-        session: ownedSession,
+    );
+    Widget openEditor() => MEditorWorkspace(
+      session: MEditorSession(
+        pipelines: runtime.transformPipelines,
+        newContext: newContext,
+        resolveProjectRevision: runtime.resolveProjectRevision,
+        resolveCompiler: inputs.compiler,
+      ),
+      results: runtime.results,
+      sourceAliases: inputs.aliases,
+      resolveInputs: inputs.resolve,
+      contextForPipeline: (pipeline) => inputs.operationFor(pipeline, newContext()),
+    );
+
+    Widget openSqlCatalog(ProjectSqlServerBinding binding, {bool embedded = true}) {
+      final loadVisual = visualId == null
+          ? null
+          : ProjectVisualLoader(
+              visualId: visualId,
+              resolveAuthorizedResults: (spec, operation) => resolveVisualResults!(
+                runtime, binding.session, binding.generation, spec, operation,
+              ),
+            ).call;
+      return DashboardW02App(
+        runtime: runtime,
+        session: binding.session,
+        sourceBundle: sourceBundle,
+        generation: binding.generation,
+        profileId: binding.profile.id,
+        visualId: visualId,
+        newContext: () => _singleSourceContext(newContext(), binding.sourceId),
+        projectContext: newContext,
+        localImport: localWorkspace,
+        loadVisual: loadVisual,
+        resolveTransformInputs: resolveTransformInputs == null
+            ? inputs.resolve
+            : (pipeline, operation) => resolveTransformInputs(
+                runtime, binding.session, binding.generation, pipeline, operation,
+              ),
+        sqlServerPool: pool,
+        openSqlCatalog: (binding) => openSqlCatalog(binding),
+        openTransformEditor: openEditor,
+        adoptTransformInput: inputs.adopt,
+        embedded: embedded,
+      );
+    }
+
+    Widget child = MaterialApp(
+      title: 'Dashboard',
+      home: ProjectSourceWorkspace(
+        registry: sourceBundle.registry,
+        apiRoutes: sourceBundle.apiRoutes,
+        newContext: newContext,
+        localImport: localWorkspace,
+        sqlServerPool: pool,
+        openSqlCatalog: (binding) => openSqlCatalog(binding),
+        openTransformEditor: openEditor,
       ),
     );
-    checkCurrentContext();
-    final loadVisual = visualId == null
-        ? null
-        : ProjectVisualLoader(
-            visualId: visualId,
-            resolveAuthorizedResults: (spec, context) => resolveVisualResults!(
-              runtime,
-              ownedSession,
-              generation,
-              spec,
-              context,
-            ),
-          ).call;
-    final transformResolver = resolveTransformInputs == null
-        ? null
-        : (StoredTransformPipeline pipeline, OperationContext context) =>
-              resolveTransformInputs(
-                runtime,
-                ownedSession,
-                generation,
-                pipeline,
-                context,
-              );
-    runApp(
-      _W02ResourceOwner(
-        close: () async {
-          try {
-            await sqlPool!.closeAll(newContext);
-          } finally {
-            try {
-              await importService?.close();
-            } finally {
-              try {
-                sourceBundle.close();
-              } finally {
-                await closeOwnedHostResources?.call();
-              }
-            }
-          }
-        },
-        child: DashboardW02App(
-          runtime: runtime,
-          session: ownedSession,
-          sourceBundle: runtime.sourceBundle,
-          generation: generation,
-          profileId: profileId,
-          visualId: visualId,
-          newContext: newContext,
-          localImport: localWorkspace,
-          loadVisual: loadVisual,
-          resolveTransformInputs: transformResolver,
-          sqlServerPool: sqlPool,
-        ),
-      ),
-    );
-    handedOff = true;
-  } finally {
-    secret?.dispose();
-    if (!handedOff) {
-      try {
-        if (sqlPool != null) {
-          await sqlPool.closeAll(newContext);
-        } else if (session != null) {
-          await _closeSql(sql!, session, newContext);
+    if (profileId != null) {
+      final profile = await profiles.getById(profileId, context);
+      checkCurrentContext();
+      if (profile == null || profile.projectId != context.projectId) {
+        throw StateError('Current connection profile is unavailable.');
+      }
+      if (profile.providerId == 'sql_server') {
+        final binding = await pool.connect(profileId, context);
+        checkCurrentContext();
+        if (binding == null) {
+          throw StateError('SQL Server connection is unavailable.');
         }
-      } finally {
-        try {
-          await importService?.close();
-        } finally {
-          try {
-            sourceBundle.close();
-          } finally {
-            await closeOwnedHostResources?.call();
-          }
-        }
+        child = openSqlCatalog(binding, embedded: false);
       }
     }
+    checkCurrentContext();
+    runApp(_W02ResourceOwner(close: closeResources, child: child));
+    handedOff = true;
+  } finally {
+    if (!handedOff) await closeResources();
   }
 }
 
@@ -466,20 +392,6 @@ OperationContext _singleSourceContext(
     budget: context.budget,
     modelRevision: context.modelRevision,
   );
-}
-
-Future<void> _closeSql(
-  SqlServerW02Runtime runtime,
-  SessionRef session,
-  OperationContext Function() newContext,
-) async {
-  try {
-    final closed = await runtime.connector.close(session, newContext());
-    if (closed is EngineSuccess<void>) return;
-  } on Object {
-    // Closing an owned host must still work after the app identity expired.
-  }
-  await runtime.sessions.discard(session.value);
 }
 
 final class _W02ResourceOwner extends StatefulWidget {

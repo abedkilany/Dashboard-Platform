@@ -9,6 +9,21 @@ import 'package:dashboard_query_engine/src/trusted_query_plan_registry.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('preserves typed provider timeout without registering rows', () async {
+    final fixture = await _Fixture.create();
+    fixture.providerTimeout = true;
+    var registered = 0;
+    final output = await fixture.execution().execute(
+      fixture.authorized, fixture.context, (page, context) async {
+        registered++;
+        return EngineResult.success(page.ref);
+      },
+    ).toList();
+    expect(registered, 0);
+    expect((output.single as EngineFailed<QueryResultRef>).failure.code,
+        'query.operation_timeout');
+  });
+
   test('executes one bound page and publishes an R2 reference', () async {
     final fixture = await _Fixture.create();
     final results = fixture.results();
@@ -714,6 +729,7 @@ final class _Fixture {
   bool changePrivacyDuringProviderCall = false;
   bool revokePermissionDuringProviderCall = false;
   bool providerFailure = false;
+  bool providerTimeout = false;
   bool cancelDuringProviderCall = false;
   bool multiplePages = false;
   bool privacyChanged = false;
@@ -768,6 +784,12 @@ final class _Fixture {
       executeProviderPage: (session, plan, page, context) async* {
         providerRequestIds.add(context.requestId);
         providerTimeouts.add(context.budget!.timeout.inMilliseconds);
+        if (providerTimeout) {
+          yield const EngineResult<QueryBatch>.failure(
+            EngineFailure(code: 'operation_timeout', message: 'Timed out.'),
+          );
+          return;
+        }
         if (providerFailure) {
           yield const EngineResult<QueryBatch>.failure(
             EngineFailure(

@@ -15,6 +15,7 @@ final class LocalImportWorkspace extends StatefulWidget {
     this.registerDataset,
     this.releaseRegisteredResult,
     this.canRegisterDataset,
+    this.adoptRegisteredResult,
   });
 
   final NativeLocalImport localImport;
@@ -27,6 +28,9 @@ final class LocalImportWorkspace extends StatefulWidget {
   final Future<void> Function(QueryResultRef, OperationContext)?
   releaseRegisteredResult;
   final bool Function()? canRegisterDataset;
+  final Future<bool> Function(
+    String datasetId, QueryResultRef ref, OperationContext context,
+  )? adoptRegisteredResult;
 
   @override
   State<LocalImportWorkspace> createState() => _LocalImportWorkspaceState();
@@ -136,12 +140,26 @@ final class _LocalImportWorkspaceState extends State<LocalImportWorkspace> {
     QueryResultRef? produced;
     try {
       final result = await register(dataset.id, context);
+      if (result is EngineSuccess<QueryResultRef>) produced = result.value;
       context.checkActive();
       if (result is! EngineSuccess<QueryResultRef>) {
-        setState(() => _status = 'Import result registration was denied.');
+        if (mounted) setState(() => _status = 'Import result registration was denied.');
         return;
       }
-      produced = result.value;
+      if (!mounted) return;
+      final adopt = widget.adoptRegisteredResult;
+      if (adopt != null) {
+        if (!await adopt(dataset.id, result.value, context)) {
+          if (mounted) setState(() => _status = 'Import selection was denied.');
+          return;
+        }
+        // The project selection now owns this lease across route lifetimes.
+        produced = null;
+        if (mounted) {
+          setState(() => _status = 'Import selected for M transformations.');
+        }
+        return;
+      }
       final old = _registered;
       final oldContext = _registeredContext;
       _registered = produced;

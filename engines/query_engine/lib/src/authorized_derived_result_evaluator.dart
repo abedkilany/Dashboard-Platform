@@ -1,4 +1,5 @@
-import 'package:dashboard_connection_engine/src/modes/query_mode_policy.dart';
+import 'package:dashboard_connection_engine/connection_engine.dart'
+    show CompositeSourceGrantSet, QueryExecutionMode, QueryModePolicy;
 import 'package:dashboard_security_engine/security_engine.dart';
 
 import 'current_transform_pipeline_resolver.dart';
@@ -339,6 +340,7 @@ final class AuthorizedDerivedResultEvaluator {
           sourceId,
           () => <String, PermissionGrantRef>{},
         );
+        var hasTableGrant = false;
         for (final reference in schema.grants) {
           sourceContext.checkActive();
           final result = await authorization.resolveCurrentGrant(
@@ -357,14 +359,36 @@ final class AuthorizedDerivedResultEvaluator {
               grant.generation != schema.generation ||
               grant.principalId != context.principalId ||
               grant.roleId != context.roleId ||
-              grant.scope.resource.kind !=
-                  ReadPermissionOperations.tableResource ||
               grant.scope.resource.id.isEmpty ||
+              grant.scope.schemaVersion != 1 ||
               grant.scope.operations.length != 1 ||
+              grant.checkedAt.isAfter(DateTime.now().toUtc()) ||
+              !grant.expiresAt.isAfter(DateTime.now().toUtc())) {
+            return _denied('result.derived_materialization_denied');
+          }
+          // Real SQL leases retain source and database catalog grants as
+          // well as table grants. Resolve and validate those catalog grants
+          // before reading; only table grants belong in the mode policy.
+          final resource = grant.scope.resource;
+          if (resource.kind == ReadPermissionOperations.sourceResource ||
+              resource.kind == ReadPermissionOperations.databaseResource) {
+            final expectedId =
+                resource.kind == ReadPermissionOperations.sourceResource
+                    ? sourceId
+                    : schema.databaseId;
+            if (resource.id != expectedId ||
+                grant.scope.operations.single !=
+                    ReadPermissionOperations.catalogRead) {
+              return _denied('result.derived_materialization_denied');
+            }
+            continue;
+          }
+          if (resource.kind != ReadPermissionOperations.tableResource ||
               grant.scope.operations.single != operation) {
             return _denied('result.derived_materialization_denied');
           }
-          final tableId = grant.scope.resource.id;
+          hasTableGrant = true;
+          final tableId = resource.id;
           final previousScope = sourceScopes[tableId];
           final previousGrant = sourceGrants[tableId];
           if (previousScope != null &&
@@ -384,6 +408,9 @@ final class AuthorizedDerivedResultEvaluator {
           }
           sourceScopes[tableId] = grant.scope;
           sourceGrants[tableId] = reference;
+        }
+        if (!hasTableGrant) {
+          return _denied('result.derived_materialization_denied');
         }
       }
     }

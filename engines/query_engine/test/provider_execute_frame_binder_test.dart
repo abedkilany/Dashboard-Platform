@@ -1,3 +1,4 @@
+import 'package:dashboard_query_engine/src/provider_query_wire_values.dart';
 import 'dart:convert';
 
 import 'package:dashboard_contracts/dashboard_contracts.dart';
@@ -8,6 +9,22 @@ import 'package:dashboard_query_engine/src/trusted_query_plan_registry.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('retains grouped sentinel in registry but not provider AST', () {
+    final ast = <String, Object?>{
+      'op': 'aggregate',
+      'input': <String, Object?>{'op': 'scan', 'tableId': 'table-1'},
+      'groups': <String>['column-1'],
+      'measures': <Object?>[],
+      'maxGroups': 10,
+    };
+    final encoded = encodeProviderAst(ast, maxGroups: 10);
+    expect(encoded.containsKey('maxGroups'), isFalse);
+    expect(ast['maxGroups'], 10);
+    expect(encoded['groups'], ast['groups']);
+    expect(() => encodeProviderAst(ast, maxGroups: 11), throwsFormatException);
+    expect(() => encodeProviderAst(ast, maxGroups: null), throwsFormatException);
+  });
+
   test('builds bounded immutable single-table Execute V2 frame', () async {
     final f = _Fixture();
     final binder = f.binder();

@@ -3,6 +3,19 @@ import 'package:dashboard_connector_sql_server/sql_server.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('cannot connect outside the authenticated source scope', () async {
+    final lifecycle = _Lifecycle();
+    final vault = _Vault();
+    final pool = ProjectSqlServerSessionPool(
+      lifecycle: lifecycle,
+      profiles: _Profiles([_profile('two')]),
+      vault: vault,
+    );
+    expect(await pool.connect('two', _context(sources: const [])), isNull);
+    expect(vault.readIds, isEmpty);
+    expect(lifecycle.connectedProfiles, isEmpty);
+  });
+
   test(
     'isolates SQL profiles and closes only the generation that changed',
     () async {
@@ -155,6 +168,7 @@ ProjectSqlServerBinding _binding(ConnectionProfile profile, String sessionId) {
 OperationContext _context({
   String principal = 'principal-1',
   String role = 'role-1',
+  List<String>? sources,
 }) => OperationContext(
   correlationId: 'sql-pool-test',
   cancellation: CancellationToken(),
@@ -162,8 +176,10 @@ OperationContext _context({
   projectId: 'project-1',
   principalId: principal,
   roleId: role,
-  sourceScope: const [
+  sourceScope: sources ?? const [
     'sql_server:project-1:one:11111111111111111111111111111111',
+    'sql_server:project-1:two:22222222222222222222222222222222',
+    'sql_server:project-1:three:22222222222222222222222222222222',
   ],
 );
 
