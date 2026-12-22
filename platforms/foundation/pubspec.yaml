@@ -10,4 +10,4 @@ dependencies:
   dashboard_security_engine: {path: ../../engines/security_engine}
   flutter_secure_storage: 11.2.0
 dev_dependencies:
-  test: 1.27.0
+  test: 1.32.0

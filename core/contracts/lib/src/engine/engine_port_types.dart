@@ -1,3 +1,5 @@
+part 'structured_transform_types.dart';
+
 /// Nominal identifiers keep references explicit at engine boundaries.
 typedef SourceId = String;
 typedef DatabaseId = String;
@@ -195,15 +197,23 @@ final class SchemaColumn {
   final int? scale;
 }
 
+/// A catalog object kind must be supplied by provider metadata, never an ID.
+enum SchemaObjectKind { unknown, table, view }
+
+/// Overall catalog visibility is distinct from the current page's contents.
+enum SchemaVisibility { unknown, authorizedSubset, complete }
+
 final class SchemaTable {
   SchemaTable({
     required this.id,
     required this.physicalName,
     required List<SchemaColumn> columns,
+    this.objectKind = SchemaObjectKind.unknown,
   }) : columns = List<SchemaColumn>.unmodifiable(columns);
   final TableId id;
   final String physicalName;
   final List<SchemaColumn> columns;
+  final SchemaObjectKind objectKind;
 }
 
 final class SchemaKey {
@@ -219,7 +229,9 @@ final class SchemaKey {
   final bool isPrimary;
 }
 
-/// Stable source/database snapshot with an explicit schema fingerprint.
+/// Stable source/database snapshot with explicit revision and page metadata.
+/// V1 is legacy/unknown visibility. V2 carries provider-observed visibility and
+/// an opaque cursor bound to this source, database and snapshot revision.
 final class SchemaSnapshot {
   SchemaSnapshot({
     required this.sourceId,
@@ -229,9 +241,31 @@ final class SchemaSnapshot {
     required List<SchemaKey> keys,
     required this.revision,
     required this.fingerprint,
+    this.schemaVersion = 1,
+    this.visibility = SchemaVisibility.unknown,
+    this.nextCursor,
   }) : tables = List<SchemaTable>.unmodifiable(tables),
        columns = List<SchemaColumn>.unmodifiable(columns),
-       keys = List<SchemaKey>.unmodifiable(keys);
+       keys = List<SchemaKey>.unmodifiable(keys) {
+    if (schemaVersion != 1 && schemaVersion != 2) {
+      throw ArgumentError('Unsupported schema snapshot version.');
+    }
+    final cursor = nextCursor;
+    if (cursor != null &&
+        (cursor.isEmpty || cursor.length > 2048 || cursor.contains('\u0000'))) {
+      throw ArgumentError('Invalid schema continuation cursor.');
+    }
+    if (schemaVersion == 1 &&
+        (visibility != SchemaVisibility.unknown ||
+            cursor != null ||
+            tables.any(
+              (table) => table.objectKind != SchemaObjectKind.unknown,
+            ))) {
+      throw ArgumentError('Catalog metadata requires schema snapshot V2.');
+    }
+  }
+
+  final int schemaVersion;
   final SourceId sourceId;
   final DatabaseId databaseId;
   final List<SchemaTable> tables;
@@ -239,6 +273,8 @@ final class SchemaSnapshot {
   final List<SchemaKey> keys;
   final int revision;
   final String fingerprint;
+  final SchemaVisibility visibility;
+  final String? nextCursor;
 }
 
 enum SchemaChangeKind { added, removed, logicalTypeChanged }
@@ -334,6 +370,74 @@ final class TextValue extends TypedValue {
 final class DateTimeValue extends TypedValue {
   const DateTimeValue(this.value);
   final DateTime value;
+}
+
+/// Calendar date without a time or timezone. The ISO value is validated at
+/// construction and retained byte-for-byte as its canonical representation.
+final class DateOnlyValue extends TypedValue
+    implements Comparable<DateOnlyValue> {
+  DateOnlyValue(this.value) {
+    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(value);
+    if (match == null) throw ArgumentError.value(value, 'value');
+    final year = int.parse(match.group(1)!);
+    final month = int.parse(match.group(2)!);
+    final day = int.parse(match.group(3)!);
+    final date = DateTime.utc(year, month, day);
+    if (date.year != year || date.month != month || date.day != day) {
+      throw ArgumentError.value(value, 'value');
+    }
+  }
+
+  final String value;
+
+  @override
+  int compareTo(DateOnlyValue other) => value.compareTo(other.value);
+
+  @override
+  bool operator ==(Object other) =>
+      other is DateOnlyValue && value == other.value;
+
+  @override
+  int get hashCode => value.hashCode;
+}
+
+/// Time of day without a date or timezone. Fractional seconds retain up to
+/// nine digits so storage and transport do not truncate source precision.
+final class TimeOnlyValue extends TypedValue
+    implements Comparable<TimeOnlyValue> {
+  TimeOnlyValue(this.value) {
+    final match = RegExp(r'^(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?$')
+        .firstMatch(value);
+    if (match == null ||
+        int.parse(match.group(1)!) > 23 ||
+        int.parse(match.group(2)!) > 59 ||
+        int.parse(match.group(3)!) > 59) {
+      throw ArgumentError.value(value, 'value');
+    }
+  }
+
+  final String value;
+
+  BigInt get nanosecondsSinceMidnight {
+    final parts = value.split('.');
+    final time = parts.first.split(':').map(int.parse).toList();
+    final fraction = parts.length == 1 ? '' : parts[1];
+    final nanos = int.parse((fraction + '000000000').substring(0, 9));
+    return BigInt.from(((time[0] * 60 + time[1]) * 60 + time[2])) *
+            BigInt.from(1000000000) +
+        BigInt.from(nanos);
+  }
+
+  @override
+  int compareTo(TimeOnlyValue other) =>
+      nanosecondsSinceMidnight.compareTo(other.nanosecondsSinceMidnight);
+
+  @override
+  bool operator ==(Object other) =>
+      other is TimeOnlyValue && compareTo(other) == 0;
+
+  @override
+  int get hashCode => nanosecondsSinceMidnight.hashCode;
 }
 
 final class BinaryValue extends TypedValue {
@@ -519,17 +623,45 @@ final class JoinPath extends ContractPayload {
   JoinPath({required super.schemaVersion, required super.fields});
 }
 
+/// V1 scalar step remains available for legacy fixtures and explicit migration.
+/// V2 uses the structured constructor, never mixing V1 and V2 fields.
 final class TransformStep {
   TransformStep({
     required this.id,
     required this.operator,
     required Map<String, TypedValue> args,
     this.inputRef,
-  }) : args = Map<String, TypedValue>.unmodifiable(args);
+  }) : args = Map<String, TypedValue>.unmodifiable(args),
+       structuredArgs = const <String, TransformArgument>{},
+       inputRefs = const <TransformInputRef>[],
+       isStructured = false;
+
+  TransformStep.structured({
+    required this.id,
+    required this.operator,
+    required Map<String, TransformArgument> structuredArgs,
+    required List<TransformInputRef> inputRefs,
+  }) : args = const <String, TypedValue>{},
+       inputRef = null,
+       structuredArgs = Map<String, TransformArgument>.unmodifiable(
+         _boundedFields(structuredArgs),
+       ),
+       inputRefs = _boundedInputRefs(inputRefs),
+       isStructured = true {
+    if (!_validTransformIdentifier(id) ||
+        !_validTransformIdentifier(operator)) {
+      throw ArgumentError('Invalid transform step identity.');
+    }
+    _TransformArgumentBudget().addFields(this.structuredArgs, 1);
+  }
+
   final String id;
   final String operator;
   final Map<String, TypedValue> args;
   final String? inputRef;
+  final Map<String, TransformArgument> structuredArgs;
+  final List<TransformInputRef> inputRefs;
+  final bool isStructured;
 }
 
 final class TransformPlan {
@@ -537,14 +669,28 @@ final class TransformPlan {
     required List<TransformStep> steps,
     required this.revision,
     this.schemaVersion = 1,
-  }) : steps = List<TransformStep>.unmodifiable(steps) {
-    if (schemaVersion < 1) {
-      throw ArgumentError.value(schemaVersion, 'schemaVersion');
+    List<String> declaredInputs = const <String>[],
+  }) : steps = _boundedSteps(steps),
+       declaredInputs = _boundedSourceInputs(declaredInputs) {
+    if (schemaVersion != 1 && schemaVersion != 2) {
+      throw ArgumentError('Unsupported transform plan version.');
+    }
+    if (schemaVersion == 1) {
+      if (this.declaredInputs.isNotEmpty ||
+          this.steps.any((step) => step.isStructured)) {
+        throw ArgumentError('Structured transforms require plan V2.');
+      }
+    } else {
+      if (revision < 0) {
+        throw ArgumentError('Invalid transform plan revision.');
+      }
+      _validateStructuredPlan(this);
     }
   }
 
   final int schemaVersion;
   final List<TransformStep> steps;
+  final List<String> declaredInputs;
   final int revision;
 }
 

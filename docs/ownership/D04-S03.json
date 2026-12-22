@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "stage": "D04",
+  "session": "S03",
+  "baselineSha": "4f659e37ea060d98a1275ec36c053050299c2991",
+  "pinnedParentSha": "4f659e37ea060d98a1275ec36c053050299c2991",
+  "contractVersion": "W02-R2 / D04-S03",
+  "reservationAuthority": "Owner-authorized D04/W02/S03 continuation in current conversation; manager Luna 6 High owner/UI-selected (not independently verified); expiry re-anchored from preserved M ce5c6119faf565dde652c59da1a29c1d1c7cb85b, grants unchanged",
+  "requiredWorkers": [
+    "W1",
+    "W2",
+    "W3"
+  ],
+  "expiresAtUtc": "2026-12-18T18:24:04Z",
+  "reservedPaths": [
+    "docs/ownership/**",
+    "docs/stages/D04/s03/integration/**",
+    "docs/g0/**",
+    "docs/checkpoints/**",
+    "docs/traceability/**",
+    "core/**",
+    "tools/**",
+    "packages/**",
+    "platforms/**",
+    ".github/**",
+    "pubspec.yaml",
+    "pubspec.lock",
+    "analysis_options.yaml",
+    "apps/dashboard/pubspec.yaml",
+    "apps/dashboard/lib/app/**",
+    "apps/dashboard/lib/bootstrap/**",
+    "apps/dashboard/lib/localization/**",
+    "engines/transformation_engine/pubspec.yaml"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "featureIds": [
+        "F018-F025",
+        "F033"
+      ],
+      "paths": [
+        "engines/transformation_engine/lib/src/basic/**",
+        "engines/transformation_engine/test/basic/**",
+        "apps/dashboard/lib/features/transformation/basic/**",
+        "apps/dashboard/test/features/transformation/basic/**",
+        "docs/stages/D04/s03/w1/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "featureIds": [
+        "F026-F032"
+      ],
+      "paths": [
+        "engines/transformation_engine/lib/src/advanced/**",
+        "engines/transformation_engine/test/advanced/**",
+        "apps/dashboard/lib/features/transformation/advanced/**",
+        "apps/dashboard/test/features/transformation/advanced/**",
+        "docs/stages/D04/s03/w2/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "featureIds": [
+        "F034-F035"
+      ],
+      "paths": [
+        "engines/transformation_engine/lib/src/pipeline/**",
+        "engines/transformation_engine/lib/src/m_language/**",
+        "engines/transformation_engine/lib/src/operator_protocol.dart",
+        "engines/transformation_engine/lib/transformation_engine.dart",
+        "engines/transformation_engine/test/pipeline/**",
+        "engines/transformation_engine/test/m_language/**",
+        "apps/dashboard/lib/features/transformation/pipeline/**",
+        "apps/dashboard/lib/features/transformation/m_editor/**",
+        "apps/dashboard/test/features/transformation/pipeline/**",
+        "apps/dashboard/test/features/transformation/m_editor/**",
+        "docs/stages/D04/s03/w3/**"
+      ]
+    }
+  ]
+}

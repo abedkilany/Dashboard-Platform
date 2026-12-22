@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "stage": "D02",
+  "session": "S08",
+  "baselineSha": "34c9f019a2631f91415baf96f0935a8aa9f1a4d9",
+  "pinnedParentSha": "34c9f019a2631f91415baf96f0935a8aa9f1a4d9",
+  "contractVersion": "W02 S07 public contracts",
+  "reservationAuthority": "Owner S08 parallel application binding request",
+  "requiredWorkers": [
+    "W1"
+  ],
+  "expiresAtUtc": "2026-12-20T17:40:00Z",
+  "reservedPaths": [
+    "docs/**",
+    ".github/**",
+    "engines/**",
+    "core/**",
+    "tools/**",
+    "pubspec.lock",
+    "pubspec.yaml"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "apps/dashboard/lib/bootstrap/start_dashboard_w02.dart",
+        "apps/dashboard/lib/bootstrap/sql_server_w02_composition.dart",
+        "apps/dashboard/lib/bootstrap/authenticated_w02_host.dart",
+        "apps/dashboard/pubspec.yaml",
+        "apps/dashboard/test/s08_host_test.dart"
+      ]
+    }
+  ]
+}

@@ -29,3 +29,15 @@ abstract interface class CredentialVaultPort {
     OperationContext context,
   );
 }
+
+/// Optional explicit provider dispatch for project-level vaults. Creation
+/// happens before a profile exists, so the provider must come from its draft.
+abstract interface class ProviderCredentialVaultPort
+    implements CredentialVaultPort {
+  Future<CredentialReference> putForProvider(
+    String providerId,
+    String profileId,
+    SecretMaterial secret,
+    OperationContext context,
+  );
+}
