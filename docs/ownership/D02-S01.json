@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "stage": "D02",
+  "session": "S01",
+  "baselineSha": "89aaa179ca5cf72052dc89d258cdffcc0f613cb3",
+  "pinnedParentSha": "89aaa179ca5cf72052dc89d258cdffcc0f613cb3",
+  "contractVersion": "D01-contracts-0.2.0",
+  "reservationAuthority": "owner-approved W02-R1 issuecomment-7823556271; D02 mission issuecomment-7822748779; W02 common authority issuecomment-7822722974; final reservation clarification issuecomment-7822758395",
+  "requiredWorkers": ["W1", "W2", "W3"],
+  "expiresAtUtc": "2026-12-18T01:44:44Z",
+  "reservedPaths": [
+    "main",
+    "docs/ownership/**",
+    "docs/checkpoints/**",
+    "docs/traceability/**",
+    "docs/stages/D02/s01/integration/**",
+    "docs/g0/**",
+    "docs/PARALLEL_EXECUTION.md",
+    "docs/ENGINEERING_GOVERNANCE.md",
+    "docs/DEVELOPMENT_PLAN.md",
+    ".github/**",
+    "tools/**",
+    "core/**",
+    "packages/**",
+    "platforms/**",
+    "distribution/**",
+    "pubspec.yaml",
+    "pubspec.lock",
+    "analysis_options.yaml",
+    "connectors/sql_server/pubspec.yaml",
+    "connectors/sql_server/lib/sql_server_connector.dart",
+    "connectors/sql_server/host/SqlServerHost.csproj",
+    "connectors/sql_server/host/Program.cs",
+    "connectors/sql_server/host/HostRegistry.cs",
+    "connectors/sql_server/host_tests/SqlServerHost.Tests.csproj",
+    "connectors/sql_server/host_tests/Program.cs",
+    "engines/security_engine/pubspec.yaml",
+    "engines/security_engine/lib/security_engine.dart",
+    "engines/discovery_engine/pubspec.yaml",
+    "engines/discovery_engine/lib/discovery_engine.dart",
+    "engines/permission_engine/pubspec.yaml",
+    "engines/permission_engine/lib/permission_engine.dart",
+    "apps/dashboard/pubspec.yaml",
+    "apps/dashboard/lib/app/router.dart",
+    "apps/dashboard/lib/bootstrap/**",
+    "apps/dashboard/lib/l10n/**",
+    "apps/dashboard/lib/main.dart"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "connectors/sql_server/lib/src/connection/**",
+        "connectors/sql_server/lib/src/transport/**",
+        "connectors/sql_server/host/src/connection/**",
+        "connectors/sql_server/test/connection/**",
+        "connectors/sql_server/host_tests/src/cases/connection/**",
+        "engines/security_engine/lib/src/source_auth/**",
+        "engines/security_engine/test/source_auth/**",
+        "apps/dashboard/lib/features/connection/**",
+        "docs/stages/D02/s01/w1/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "connectors/sql_server/lib/src/catalog/**",
+        "connectors/sql_server/host/src/catalog/**",
+        "connectors/sql_server/test/catalog/**",
+        "connectors/sql_server/host_tests/src/cases/catalog/**",
+        "engines/discovery_engine/lib/src/**",
+        "engines/discovery_engine/test/**",
+        "apps/dashboard/lib/features/catalog/**",
+        "docs/stages/D02/s01/w2/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "paths": [
+        "connectors/sql_server/lib/src/permissions/**",
+        "connectors/sql_server/host/src/permissions/**",
+        "connectors/sql_server/test/permissions/**",
+        "connectors/sql_server/host_tests/src/cases/permissions/**",
+        "engines/permission_engine/lib/src/**",
+        "engines/permission_engine/test/**",
+        "apps/dashboard/lib/features/permissions/**",
+        "docs/stages/D02/s01/w3/**"
+      ]
+    }
+  ]
+}

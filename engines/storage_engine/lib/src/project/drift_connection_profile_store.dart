@@ -53,10 +53,10 @@ final class DriftConnectionProfileStore {
           'WHERE project_id = ? AND id = ? AND '
           '(incarnation_id IS NULL OR incarnation_id = ?)',
           [
-            Variable.withString(_newIncarnationId()),
-            Variable.withString(row.data['project_id']! as String),
-            Variable.withString(row.data['id']! as String),
-            Variable.withString(''),
+            _newIncarnationId(),
+            row.data['project_id']! as String,
+            row.data['id']! as String,
+            '',
           ],
         );
       }
@@ -170,19 +170,19 @@ final class DriftConnectionProfileStore {
     return changed == 1;
   }
 
-  List<Variable<Object>> _variables(ConnectionProfile profile) => [
-    Variable.withString(profile.projectId),
-    Variable.withString(profile.id),
-    Variable.withString(profile.incarnationId),
-    Variable.withString(profile.name),
-    Variable.withString(profile.name.trim().toLowerCase()),
-    Variable.withString(profile.providerId),
-    Variable.withString(profile.endpoint.toString()),
-    _nullableString(profile.database),
-    _nullableString(profile.credential?.id),
-    _nullableString(profile.credential?.providerId),
-    Variable.withString(jsonEncode(_encodeParameters(profile.parameters))),
-    Variable.withInt(profile.revision),
+  List<Object?> _variables(ConnectionProfile profile) => [
+    profile.projectId,
+    profile.id,
+    profile.incarnationId,
+    profile.name,
+    profile.name.trim().toLowerCase(),
+    profile.providerId,
+    profile.endpoint.toString(),
+    profile.database,
+    profile.credential?.id,
+    profile.credential?.providerId,
+    jsonEncode(_encodeParameters(profile.parameters)),
+    profile.revision,
   ];
 
   Variable<Object> _nullableString(String? value) =>

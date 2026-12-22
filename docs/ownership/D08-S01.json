@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "stage": "D08",
+  "session": "S01",
+  "baselineSha": "89aaa179ca5cf72052dc89d258cdffcc0f613cb3",
+  "pinnedParentSha": "89aaa179ca5cf72052dc89d258cdffcc0f613cb3",
+  "contractVersion": "D01-contracts-0.2.0",
+  "reservationAuthority": "Owner authorization: issuecomment-7822722974; D08 mission: issuecomment-7822751377; W02 path refinement: issuecomment-7822758395; restart amendment R1: issuecomment-7823556271; owner Luna 6 High attestation in this manager conversation.",
+  "requiredWorkers": ["W1", "W2", "W3"],
+  "expiresAtUtc": "2026-12-18T01:45:03Z",
+  "reservedPaths": [
+    ".github/**",
+    "AGENTS.md",
+    "analysis_options.yaml",
+    "apps/dashboard/lib/app/**",
+    "apps/dashboard/lib/bootstrap/**",
+    "apps/dashboard/lib/localization/**",
+    "apps/dashboard/lib/main.dart",
+    "apps/dashboard/lib/routes/**",
+    "apps/dashboard/lib/theme/**",
+    "apps/dashboard/pubspec.yaml",
+    "core/**",
+    "docs/DEVELOPMENT_PLAN.md",
+    "docs/ENGINEERING_GOVERNANCE.md",
+    "docs/PARALLEL_EXECUTION.md",
+    "docs/checkpoints/**",
+    "docs/g0/**",
+    "docs/ownership/**",
+    "docs/traceability/**",
+    "distribution/**",
+    "engines/visualization_engine/lib/visualization_engine.dart",
+    "engines/visualization_engine/pubspec.yaml",
+    "packages/**",
+    "platforms/**",
+    "pubspec.lock",
+    "pubspec.yaml",
+    "tools/**"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "engines/visualization_engine/lib/src/tabular/**",
+        "engines/visualization_engine/lib/src/format/**",
+        "engines/visualization_engine/test/tabular/**",
+        "engines/visualization_engine/test/format/**",
+        "apps/dashboard/lib/features/visuals/tabular/**",
+        "apps/dashboard/lib/features/visuals/format/**",
+        "docs/stages/D08/s01/w1/**"
+      ]
+    },
+    {
+      "worker": "W2",
+      "paths": [
+        "engines/visualization_engine/lib/src/charts/**",
+        "engines/visualization_engine/test/charts/**",
+        "apps/dashboard/lib/features/visuals/charts/**",
+        "docs/stages/D08/s01/w2/**"
+      ]
+    },
+    {
+      "worker": "W3",
+      "paths": [
+        "engines/visualization_engine/lib/src/advanced/**",
+        "engines/visualization_engine/lib/src/registry/**",
+        "engines/visualization_engine/lib/src/interaction/**",
+        "engines/visualization_engine/test/advanced/**",
+        "engines/visualization_engine/test/registry/**",
+        "engines/visualization_engine/test/interaction/**",
+        "apps/dashboard/lib/features/visuals/advanced/**",
+        "apps/dashboard/lib/features/visuals/registry/**",
+        "apps/dashboard/lib/features/visuals/interaction/**",
+        "docs/stages/D08/s01/w3/**"
+      ]
+    }
+  ]
+}

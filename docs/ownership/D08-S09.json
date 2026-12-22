@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "stage": "D08",
+  "session": "S09",
+  "baselineSha": "4838a037da04b1067ad56945968ea47b093d6188",
+  "pinnedParentSha": "4838a037da04b1067ad56945968ea47b093d6188",
+  "contractVersion": "W02 S08 public contracts",
+  "reservationAuthority": "Owner W02 closure",
+  "requiredWorkers": [
+    "W1"
+  ],
+  "expiresAtUtc": "2026-12-20T18:03:00Z",
+  "reservedPaths": [
+    "docs/**",
+    ".github/**",
+    "core/**",
+    "tools/**",
+    "pubspec.lock",
+    "pubspec.yaml"
+  ],
+  "assignments": [
+    {
+      "worker": "W1",
+      "paths": [
+        "apps/dashboard/lib/features/visuals/**",
+        "apps/dashboard/lib/bootstrap/dashboard_visual_page.dart",
+        "apps/dashboard/lib/bootstrap/dashboard_w02_app.dart",
+        "apps/dashboard/lib/bootstrap/project_visual_loader.dart",
+        "apps/dashboard/test/s09_visual/**",
+        "engines/visualization_engine/**",
+        "apps/dashboard/lib/features/catalog/catalog_selection_panel.dart"
+      ]
+    }
+  ]
+}
