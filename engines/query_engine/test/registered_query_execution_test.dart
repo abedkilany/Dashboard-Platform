@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dashboard_contracts/dashboard_contracts.dart';
 import 'package:dashboard_query_engine/src/current_query_authority_resolver.dart';
 import 'package:dashboard_query_engine/src/project_query_plan_authorizer.dart';
@@ -22,6 +24,45 @@ void main() {
     expect(registered, 0);
     expect((output.single as EngineFailed<QueryResultRef>).failure.code,
         'query.operation_timeout');
+  });
+
+  test('times out and cancels a provider stream with no first page', () async {
+    final fixture = await _Fixture.create();
+    fixture.providerStalls = true;
+    final context = OperationContext(
+      correlationId: fixture.context.correlationId,
+      requestId: fixture.context.requestId,
+      cancellation: fixture.context.cancellation,
+      deadline: DateTime.now().toUtc().add(const Duration(seconds: 1)),
+      projectId: fixture.context.projectId,
+      principalId: fixture.context.principalId,
+      roleId: fixture.context.roleId,
+      sourceScope: fixture.context.sourceScope,
+      modelRevision: fixture.context.modelRevision,
+      budget: const ExecutionBudget(
+        maxRows: 25,
+        maxBytes: 256 * 1024,
+        timeout: Duration(milliseconds: 10),
+        maxConcurrency: 1,
+      ),
+    );
+    var registrations = 0;
+    final output = await fixture.execution().execute(
+      fixture.authorized,
+      context,
+      (page, context) async {
+        registrations++;
+        return EngineResult.success(page.ref);
+      },
+    ).toList();
+
+    expect(output, hasLength(1));
+    expect(output.single, isA<EngineFailed<QueryResultRef>>());
+    expect(
+      (output.single as EngineFailed<QueryResultRef>).failure.code,
+      'query.operation_timeout',
+    );
+    expect(registrations, 0);
   });
 
   test('executes one bound page and publishes an R2 reference', () async {
@@ -399,6 +440,13 @@ void main() {
     }
     expect(pages[0].pageOrdinal, 0);
     expect(pages[1].pageOrdinal, 1);
+    expect(
+      pages.map(
+        (page) => page.page.maskedBatchForErrorAwareProcessing.rows.single
+            .single,
+      ),
+      <TypedValue>[IntegerValue(1), IntegerValue(2)],
+    );
     expect(pages[0].executionId, pages[1].executionId);
     expect(
       pages[0].page.maskedBatchForErrorAwareProcessing.continuation,
@@ -730,6 +778,7 @@ final class _Fixture {
   bool revokePermissionDuringProviderCall = false;
   bool providerFailure = false;
   bool providerTimeout = false;
+  bool providerStalls = false;
   bool cancelDuringProviderCall = false;
   bool multiplePages = false;
   bool privacyChanged = false;
@@ -789,6 +838,9 @@ final class _Fixture {
             EngineFailure(code: 'operation_timeout', message: 'Timed out.'),
           );
           return;
+        }
+        if (providerStalls) {
+          await Completer<void>().future;
         }
         if (providerFailure) {
           yield const EngineResult<QueryBatch>.failure(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -255,23 +256,31 @@ final class RegisteredQueryExecution {
         }
         context.checkActive();
         QueryBatch? batch;
-        await for (final result in executeProviderPage(
-          binding.session,
-          plan,
-          pageRequest,
-          context,
-        )) {
-          if (result is EngineFailed<QueryBatch> &&
-              result.failure.code == 'operation_timeout') {
-            yield _denied('query.operation_timeout');
-            return;
+        final providerIterator = StreamIterator<EngineResult<QueryBatch>>(
+          executeProviderPage(
+            binding.session,
+            plan,
+            pageRequest,
+            context,
+          ),
+        );
+        try {
+          while (await _moveProviderPage(providerIterator, context)) {
+            final result = providerIterator.current;
+            if (result is EngineFailed<QueryBatch> &&
+                result.failure.code == 'operation_timeout') {
+              yield _denied('query.operation_timeout');
+              return;
+            }
+            context.checkActive();
+            if (result is! EngineSuccess<QueryBatch> || batch != null) {
+              yield _denied('query.provider_page_denied');
+              return;
+            }
+            batch = result.value;
           }
-          context.checkActive();
-          if (result is! EngineSuccess<QueryBatch> || batch != null) {
-            yield _denied('query.provider_page_denied');
-            return;
-          }
-          batch = result.value;
+        } finally {
+          await _cancelProviderPage(providerIterator);
         }
         if (batch == null) {
           yield _denied('query.provider_page_incomplete');
@@ -554,6 +563,58 @@ final class RegisteredQueryExecution {
       budget: childBudget,
       modelRevision: parent.modelRevision,
     );
+  }
+
+  Future<bool> _moveProviderPage(
+    StreamIterator<EngineResult<QueryBatch>> iterator,
+    OperationContext context,
+  ) async {
+    context.checkActive();
+    final timeout = context.budget?.timeout ?? const Duration(seconds: 30);
+    final watch = Stopwatch()..start();
+    final queryRemaining = timeout - watch.elapsed;
+    final operationRemaining = context.deadlineUtc.difference(
+      DateTime.now().toUtc(),
+    );
+    if (queryRemaining <= Duration.zero ||
+        operationRemaining <= Duration.zero) {
+      context.checkActive();
+      throw const OperationDeadlineExceeded();
+    }
+    final remaining = operationRemaining < queryRemaining
+        ? operationRemaining
+        : queryRemaining;
+    final operationDeadlineFirst = operationRemaining <= queryRemaining;
+    final interrupted = Completer<void>();
+    void wake() {
+      if (!interrupted.isCompleted) interrupted.complete();
+    }
+
+    context.cancellation.addListener(wake);
+    final timer = Timer(remaining, wake);
+    try {
+      return await Future.any<bool>([
+        iterator.moveNext(),
+        interrupted.future.then((_) {
+          context.checkActive();
+          if (operationDeadlineFirst) context.checkActive();
+          throw const OperationDeadlineExceeded();
+        }),
+      ]);
+    } finally {
+      timer.cancel();
+      context.cancellation.removeListener(wake);
+    }
+  }
+
+  Future<void> _cancelProviderPage(
+    StreamIterator<EngineResult<QueryBatch>> iterator,
+  ) async {
+    try {
+      await iterator.cancel().timeout(const Duration(milliseconds: 250));
+    } on TimeoutException {
+      // Provider transports own their hard-close path if cancellation stalls.
+    }
   }
 
   DateTime _leaseExpiry(
